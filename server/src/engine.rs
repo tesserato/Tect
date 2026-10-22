@@ -1,4 +1,4 @@
-//! # Tect Logic Engine
+//! # MADRE HAIL - Tect logic engine: simulates token flow through the declared functions
 //!
 //! Orchestrates the architectural simulation by consuming a [ProgramStructure].
 //! It tracks the movement of tokens through pools and handles branching.
@@ -306,6 +306,9 @@ impl Flow {
         // 3. Process Leftovers and Lazily Add Boundary Nodes
         let mut has_terminal_flow = false;
         let mut has_error_flow = false;
+        // Branches multiply, so one unhandled error can reach the end in many of them.
+        // The warning is about the definition, so it is said once per (error, producer).
+        let mut reported_errors: HashSet<(u32, u32)> = HashSet::new();
 
         for pool in &self.pools {
             let leftovers = pool.get_leftover_tokens();
@@ -336,6 +339,9 @@ impl Flow {
 
                     // STRICT MODE: Unhandled errors are warnings.
                     // Locate the function definition that produced this error to attach the warning.
+                    if !reported_errors.insert((err.kind.uid(), origin.function.uid)) {
+                        continue;
+                    }
                     if let Some(meta) = structure.symbol_table.get(&origin.function.uid) {
                         self.diagnostics.push(DiagnosticWithContext {
                             file_id: meta.definition_span.file_id,
