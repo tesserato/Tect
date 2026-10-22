@@ -1,4 +1,4 @@
-//! # MADRE HAIL - Formatter regression test against the dsbg example
+//! # MADRE HAIL - Formatter tests: the dsbg snapshot and line-ending preservation
 use super::common::assert_output;
 use crate::formatter::format_tect_source;
 use std::fs::{self, File};
@@ -20,5 +20,28 @@ fn test_format_dsbg() {
     assert_output(
         "../examples/expected_outputs/formatted_dsbg.tect",
         formatted,
+    );
+}
+
+const SOURCE: &str = "# Docs\nvariable A\n\ngroup G\n\n# More\nG function F A\n    > A\nF\n";
+
+#[test]
+fn a_crlf_source_is_formatted_with_crlf_throughout() {
+    let formatted =
+        format_tect_source(&SOURCE.replace('\n', "\r\n")).expect("Failed to format content");
+    assert!(formatted.contains('\n'));
+    assert_eq!(
+        formatted.matches('\n').count(),
+        formatted.matches("\r\n").count(),
+        "mixed line endings: {formatted:?}"
+    );
+}
+
+#[test]
+fn an_lf_source_is_formatted_without_carriage_returns() {
+    let formatted = format_tect_source(SOURCE).expect("Failed to format content");
+    assert!(
+        !formatted.contains('\r'),
+        "carriage return in: {formatted:?}"
     );
 }
