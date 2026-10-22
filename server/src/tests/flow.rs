@@ -16,29 +16,31 @@ fn simulate(label: &str, source: &str) -> crate::analyzer::Workspace {
 #[test]
 fn an_unhandled_error_is_reported_once_however_many_branches_carry_it() {
     // `Fork` splits every branch in two, so `Fail`'s error reaches the end in two of them.
-    let workspace = simulate(
-        "unhandled-once",
-        "variable Value
+    let source = "\
+variable Value
 variable Left
 variable Right
 error Broken
 group G
-         G function Fail
+G function Fail
     > Value
     | Broken
-         G function Fork
+G function Fork
     > Left
     > Right
-         Fail
+Fail
 Fork
-",
-    );
+";
+    let workspace = simulate("unhandled-once", source);
     let unhandled: Vec<String> = messages(&workspace, DiagnosticSeverity::WARNING)
         .into_iter()
         .filter(|m| m.starts_with("Unhandled Error"))
         .collect();
     assert_eq!(
         unhandled,
-        vec!["Unhandled Error: 'Broken' is produced by 'Fail' but never consumed (rescued).".to_string()]
+        vec![
+            "Unhandled Error: 'Broken' is produced by 'Fail' but never consumed (rescued)."
+                .to_string()
+        ]
     );
 }

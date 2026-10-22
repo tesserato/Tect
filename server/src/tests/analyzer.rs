@@ -8,16 +8,10 @@ fn a_group_declared_in_an_imported_file_is_usable_in_the_importing_one() {
     let workspace = analyze_files(
         "imported-group",
         &[
-            ("lib.tect", "group Storage
-variable Record
-"),
+            ("lib.tect", "group Storage\nvariable Record\n"),
             (
                 "root.tect",
-                "import \"./lib.tect\"
-Storage function Load
-    > Record
-Load
-",
+                "import \"./lib.tect\"\nStorage function Load\n    > Record\nLoad\n",
             ),
         ],
         "root.tect",
@@ -32,9 +26,7 @@ Load
 fn a_group_used_before_any_file_declares_it_is_still_an_error() {
     let workspace = analyze_files(
         "undeclared-group",
-        &[("root.tect", "Storage function Load
-Load
-")],
+        &[("root.tect", "Storage function Load\nLoad\n")],
         "root.tect",
     );
     assert_eq!(
