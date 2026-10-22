@@ -1,4 +1,3 @@
-//! # MADRE HAIL - Formatter tests: the dsbg snapshot and line-ending preservation
 use super::common::assert_output;
 use crate::formatter::format_tect_source;
 use std::fs::{self, File};

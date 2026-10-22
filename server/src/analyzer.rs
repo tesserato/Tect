@@ -1,4 +1,4 @@
-//! # MADRE HAIL - Tect semantic analyzer: parsing, import resolution and symbol linking
+//! # Tect Semantic Analyzer
 //!
 //! Responsible for parsing, dependency resolution, and semantic analysis.
 //! Uses a SourceManager to handle multi-file projects and builds a global

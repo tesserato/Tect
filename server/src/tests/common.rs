@@ -1,4 +1,3 @@
-//! # MADRE HAIL - Test helpers: expected-output comparison and multi-file analysis
 use crate::analyzer::Workspace;
 use std::fs;
 use std::path::Path;

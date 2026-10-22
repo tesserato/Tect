@@ -1,4 +1,4 @@
-//! # MADRE HAIL - Flow simulation tests: diagnostics the engine reports
+//! Flow simulation tests: diagnostics the engine reports
 
 use super::common::{analyze_files, messages};
 use crate::engine::Flow;

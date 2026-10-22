@@ -1,4 +1,4 @@
-//! # MADRE HAIL - Command line tests: what `tect --version` and `--help` report
+//! Command line tests: what `tect --version` and `--help` report
 
 use crate::Cli;
 use clap::CommandFactory;

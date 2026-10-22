@@ -1,4 +1,4 @@
-//! # MADRE HAIL - Analyzer tests: symbol resolution across imported files
+//! Analyzer tests: symbol resolution across imported files
 
 use super::common::{analyze_files, messages};
 use tower_lsp::lsp_types::DiagnosticSeverity;

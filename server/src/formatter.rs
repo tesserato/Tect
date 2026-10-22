@@ -1,4 +1,4 @@
-//! # MADRE HAIL - Tect code formatter: standardizes the visual style of Tect sources
+//! # Tect Code Formatter
 //!
 //! Responsible for standardizing the visual style of Tect source files.
 //! Handles indentation, spacing, and token list normalization.

@@ -1,4 +1,3 @@
-//! # MADRE HAIL - Tect command line: check, build, format and serve the language server
 use anyhow::{Context, Result};
 use clap::{Parser as ClapParser, Subcommand};
 use colored::Colorize;

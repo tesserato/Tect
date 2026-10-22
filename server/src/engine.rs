@@ -1,4 +1,4 @@
-//! # MADRE HAIL - Tect logic engine: simulates token flow through the declared functions
+//! # Tect Logic Engine
 //!
 //! Orchestrates the architectural simulation by consuming a [ProgramStructure].
 //! It tracks the movement of tokens through pools and handles branching.

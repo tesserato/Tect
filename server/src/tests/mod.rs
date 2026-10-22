@@ -1,4 +1,3 @@
-//! # MADRE HAIL - Test modules
 mod analyzer;
 mod cli;
 mod common;
