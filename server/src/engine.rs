@@ -183,6 +183,15 @@ impl TokenPool {
     }
 }
 
+/// Whether some function declares `token_name` among the outputs of any of its branches.
+fn is_produced_by_any_function(structure: &ProgramStructure, token_name: &str) -> bool {
+    structure
+        .catalog
+        .values()
+        .flat_map(|function| function.produces.iter().flatten())
+        .any(|token| token.kind.name() == token_name)
+}
+
 /// Manages the full architectural flow simulation.
 pub struct Flow {
     /// Ordered list of nodes derived from the simulation.
@@ -284,12 +293,32 @@ impl Flow {
             }
 
             if !step_executed_at_least_once && !func.consumes.is_empty() {
-                let missing_list: Vec<String> = missing_tokens_examples.into_iter().collect();
-                let msg = format!(
+                let mut missing_list: Vec<String> = missing_tokens_examples.into_iter().collect();
+                missing_list.sort();
+                let mut msg = format!(
                     "Flow Error: Function '{}' could not execute. Missing inputs: [{}]",
                     func.name,
                     missing_list.join(", ")
                 );
+                // A token nobody produces cannot arrive by reordering the flow, and the
+                // seeding rule that decides it is not obvious from the language.
+                let unproduced: Vec<String> = missing_list
+                    .iter()
+                    .filter(|name| !is_produced_by_any_function(structure, name))
+                    .map(|name| format!("'{}'", name))
+                    .collect();
+                if !unproduced.is_empty() {
+                    msg.push_str(&format!(
+                        ". {} never produced by any function: only the inputs of the first step \
+                         of a file are available from the start, so add a function that \
+                         produces {}",
+                        match unproduced.as_slice() {
+                            [only] => format!("{only} is"),
+                            _ => format!("{} are", unproduced.join(", ")),
+                        },
+                        if unproduced.len() == 1 { "it" } else { "them" },
+                    ));
+                }
 
                 self.diagnostics.push(DiagnosticWithContext {
                     file_id: step.span.file_id,
