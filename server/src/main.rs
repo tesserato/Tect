@@ -1,3 +1,4 @@
+//! # MADRE HAIL - Tect command line: check, build, format and serve the language server
 use anyhow::{Context, Result};
 use clap::{Parser as ClapParser, Subcommand};
 use colored::Colorize;
@@ -26,7 +27,7 @@ mod tests;
 #[command(
     name = "tect",
     author = "Tesserato",
-    version = "0.0.4",
+    version,
     propagate_version = true,
     about = "Architectural specification language & visualizer",
     long_about = r#"
