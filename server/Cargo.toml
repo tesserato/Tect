@@ -24,6 +24,12 @@ categories = [
     "visualization",
 ]
 
+# The package keeps its crates.io name (`Tect`); the command is `tect`, which is what the
+# README, the release workflow and the VS Code extension all use.
+[[bin]]
+name = "tect"
+path = "src/main.rs"
+
 [dependencies]
 tower-lsp = "0.20.0"
 tokio = { version = "1.49", features = ["full"] }
