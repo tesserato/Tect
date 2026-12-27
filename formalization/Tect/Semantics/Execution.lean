@@ -131,17 +131,44 @@ def step (program : Program) (state : State)
   | some function => advance program state function
 
 /--
+Derive external input tokens from the first flow invocation encountered in
+each source file, matching the current flow builder's seeding rule.
+-/
+def seedTokens (program : Program) : List Token :=
+  let (_, tokens) :=
+    program.flow.foldl
+      (fun (seenFiles, accumulated) flowStep =>
+        if seenFiles.contains flowStep.fileId then
+          (seenFiles, accumulated)
+        else
+          let seenFiles := flowStep.fileId :: seenFiles
+          match program.findFunction flowStep.functionId with
+          | none => (seenFiles, accumulated)
+          | some function => (seenFiles, accumulated ++ function.consumes))
+      ([], [])
+  tokens
+
+/-- Initial runtime state derived from the resolved program's flow. -/
+def initialState (program : Program) : State :=
+  { available := seedTokens program }
+
+/--
 Evaluate an ordered flow over a collection of active pools.
 
 Every step sees the complete state produced by all earlier steps. Tokens not
 consumed by a function remain in that pool, and outputs are appended to it.
 Alternative outputs fork the pool into independent successor states.
 -/
-def run (program : Program) : List State → List FunctionId → List State
+def run (program : Program) : List State → List FlowStep → List State
   | states, [] => states
-  | states, functionId :: remainingFlow =>
+  | states, flowStep :: remainingFlow =>
       let nextStates :=
-        states.flatMap (fun state => step program state functionId)
+        states.flatMap (fun state =>
+          step program state flowStep.functionId)
       run program nextStates remainingFlow
+
+/-- Evaluate a complete program from its derived initial token pool. -/
+def evaluate (program : Program) : List State :=
+  run program [initialState program] program.flow
 
 end Tect.Semantics
