@@ -3,7 +3,8 @@
 ## 1. Language entities
 
 A resolved Tect program contains artifact declarations, group declarations,
-function definitions, and an ordered flow of function identifiers.
+function definitions, and an ordered flow of function invocations. Each flow
+invocation retains its source-file identity.
 
 An artifact declaration has an identifier, a name, and one of the three
 language-defined kinds:
@@ -21,7 +22,17 @@ The model retains token occurrence identifiers and cardinality. Contracts are
 matched by artifact identifier, as in the Rust engine, rather than by token
 occurrence identifier.
 
-## 2. Cumulative state
+## 2. Initial state
+
+The current Rust flow builder seeds the initial pool from the first flow
+invocation encountered in each source file. The formalization represents
+source-file identity on each flow step and derives the initial token list using
+that same rule.
+
+This makes initial external inputs part of the resolved-program semantics,
+rather than an application-specific example supplied by the user.
+
+## 3. Cumulative state
 
 A runtime state contains the complete pool of currently available tokens.
 It is not a message containing only the immediately preceding function's
@@ -44,9 +55,9 @@ All unmatched tokens remain in the pool. Newly produced tokens are appended
 to that same pool. Constants cannot satisfy two inputs in one invocation
 unless two distinct occurrences are available.
 
-## 3. Ordered flow and branching
+## 4. Ordered flow and branching
 
-The program's flow is an ordered list of function references. Each flow step
+The program's flow is an ordered list of function invocations. Each flow step
 is applied to every active pool:
 
 - if a function can match all its inputs in a pool, that pool advances;
@@ -57,7 +68,7 @@ is applied to every active pool:
 Consequently, a step can execute on some active pools while other pools
 survive without executing it. The next flow step sees all resulting pools.
 
-## 4. Cardinality and expansion
+## 5. Cardinality and expansion
 
 A unitary input matched against an available collection token marks the
 consuming function as expanded. Outputs produced by an expanded function are
@@ -67,18 +78,13 @@ carried into successor pools.
 This captures the collection/re-entry behavior implemented by the current
 engine without introducing concurrency or a general-purpose scheduler.
 
-## 5. Boundaries
+## 6. Boundaries
 
-The evaluator accepts an explicit initial state. The current Rust flow builder
-derives external inputs from the first flow function encountered in each
-source file. That source-file seeding rule belongs to elaboration of the
-resolved program and should be formalized separately if the Lean model is
-extended to cover the complete analyzer pipeline.
-
-Likewise, source parsing, import discovery and cycle detection, source spans,
-graph nodes/edges, origin tracking, and user-facing diagnostics are not part
-of the core transition relation. They can be specified as separate layers
-without complicating the language's execution semantics.
+The formalization describes the resolved program and its execution. Source
+parsing, import discovery and cycle detection, source spans, graph nodes and
+edges, origin tracking, and user-facing diagnostics remain separate compiler
+and visualization layers. They can be specified separately without
+complicating the core transition relation.
 
 The Lean model is a specification, not a proof that the Rust implementation
 refines it. Such a refinement claim would require a separately defined
