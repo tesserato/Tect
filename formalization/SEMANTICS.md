@@ -78,7 +78,30 @@ carried into successor pools.
 This captures the collection/re-entry behavior implemented by the current
 engine without introducing concurrency or a general-purpose scheduler.
 
-## 6. Boundaries
+
+## 6. Proved properties
+
+The Lean development proves the following facts about the executable model:
+
+- **Consumption rule:** matching a constant leaves the pool unchanged;
+  matching a variable or error applies one occurrence erasure. A theorem for
+  the single-input matcher connects this rule to the actual matching
+  implementation and proves that constants are recorded as used.
+- **Leftover preservation:** production appends outputs and preserves every
+  previously available token. A failed function attempt leaves its pool
+  unchanged.
+- **Branch independence:** every successor has the original input pool plus
+  only the adjusted outputs of its own branch. Branching preserves the
+  expansion and used-constant metadata.
+- **Cardinality:** outputs of a function not marked as expanded retain their
+  declared cardinalities; outputs of an expanded function are collections.
+- **Empty flow:** evaluating no flow steps leaves the active states unchanged.
+
+These are proofs in Lean, not tests or comments. The proofs establish
+properties of the definitions in this formalization. They do not yet establish
+that the Rust implementation refines those definitions.
+
+## 7. Boundaries
 
 The formalization describes the resolved program and its execution. Source
 parsing, import discovery and cycle detection, source spans, graph nodes and
