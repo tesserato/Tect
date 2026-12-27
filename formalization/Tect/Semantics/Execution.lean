@@ -90,17 +90,6 @@ When the producing function has previously been expanded, its outputs are
 represented as collections, matching the current engine's re-entry rule.
 Existing tokens are never replaced by the new outputs.
 -/
-def produce (state : State) (function : FunctionDefinition)
-    (outputs : List Token) : State :=
-  let adjustedOutputs :=
-    outputs.map (fun token =>
-      if state.expandedFunctions.contains function.id then
-        { token with cardinality := .collection }
-      else
-        token)
-  { state with available := state.available ++ adjustedOutputs }
-
-/-- The outputs appended by production are independent of the old pool. -/
 def adjustedOutputs (state : State) (function : FunctionDefinition)
     (outputs : List Token) : List Token :=
   outputs.map (fun token =>
@@ -108,6 +97,11 @@ def adjustedOutputs (state : State) (function : FunctionDefinition)
       { token with cardinality := .collection }
     else
       token)
+
+/-- Add one output branch to the cumulative pool. -/
+def produce (state : State) (function : FunctionDefinition)
+    (outputs : List Token) : State :=
+  { state with available := state.available ++ adjustedOutputs state function outputs }
 
 /-- Produce the alternative successor pools for a function invocation. -/
 def branchSuccessors (state : State) (function : FunctionDefinition)
