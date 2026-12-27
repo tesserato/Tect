@@ -12,6 +12,9 @@ abbrev FunctionId := Nat
 /-- Stable identity of a logical group. -/
 abbrev GroupId := Nat
 
+/-- Stable identity of a source file in the resolved flow. -/
+abbrev FileId := Nat
+
 /-- The three artifact categories understood by Tect. -/
 inductive ArtifactKind where
   | constant
@@ -72,6 +75,12 @@ structure FunctionDefinition where
   produces : List (List Token)
   deriving Repr
 
+/-- One ordered flow invocation, retaining its source-file identity. -/
+structure FlowStep where
+  functionId : FunctionId
+  fileId : FileId
+  deriving DecidableEq, Repr
+
 /--
 The resolved, whole-program representation.
 
@@ -83,7 +92,7 @@ structure Program where
   artifacts : List ArtifactDeclaration
   groups : List GroupDefinition
   functions : List FunctionDefinition
-  flow : List FunctionId
+  flow : List FlowStep
   deriving Repr
 
 /--
@@ -136,8 +145,8 @@ def WellFormed (program : Program) : Prop :=
     ∀ groupId,
       function.group = some groupId →
         (program.groups.any (fun group => group.id == groupId)) = true) ∧
-  (∀ functionId ∈ program.flow,
-    (program.findFunction functionId).isSome)
+  (∀ flowStep ∈ program.flow,
+    (program.findFunction flowStep.functionId).isSome)
 
 end Program
 end Tect
