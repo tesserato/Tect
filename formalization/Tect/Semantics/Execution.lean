@@ -4,13 +4,36 @@ namespace Tect.Semantics
 
 open Tect
 
-/--
-Find the declared kind of an artifact referenced by a token.
-An unresolved artifact makes matching fail; well-formed programs rule this out.
--/
+/-- Find the declared kind of an artifact referenced by a token. -/
 def artifactKind? (program : Program) (artifactId : ArtifactId) :
     Option ArtifactKind :=
   (program.findArtifact artifactId).map (fun artifact => artifact.kind)
+
+/--
+The pool effect of matching one token occurrence.
+
+Constants are read-only: they remain in the pool. Variables and errors are
+consumable: one matching occurrence is erased. Keeping this operation
+separate makes the language rule explicit and independently provable.
+-/
+def consumeMatched (kind : ArtifactKind) (available : List Token)
+    (actual : Token) : List Token :=
+  if kind == .constant then available else available.erase actual
+
+/-- Matching a constant never changes the available pool. -/
+theorem consumeMatched_constant (available : List Token) (actual : Token) :
+    consumeMatched .constant available actual = available := by
+  simp [consumeMatched]
+
+/-- Matching a variable applies exactly one list erasure. -/
+theorem consumeMatched_variable (available : List Token) (actual : Token) :
+    consumeMatched .variable available actual = available.erase actual := by
+  simp [consumeMatched]
+
+/-- Matching an error applies exactly one list erasure. -/
+theorem consumeMatched_error (available : List Token) (actual : Token) :
+    consumeMatched .error available actual = available.erase actual := by
+  simp [consumeMatched]
 
 /--
 Match a function's inputs against the cumulative available pool.
@@ -41,10 +64,7 @@ def matchInputs (program : Program) :
           | none => none
           | some kind =>
               let remainingAvailable :=
-                if kind == .constant then
-                  available
-                else
-                  available.erase actual
+                consumeMatched kind available actual
               let triggersExpansion :=
                 required.cardinality == .unitary &&
                 actual.cardinality == .collection
@@ -80,12 +100,26 @@ def produce (state : State) (function : FunctionDefinition)
         token)
   { state with available := state.available ++ adjustedOutputs }
 
+/-- The outputs appended by production are independent of the old pool. -/
+def adjustedOutputs (state : State) (function : FunctionDefinition)
+    (outputs : List Token) : List Token :=
+  outputs.map (fun token =>
+    if state.expandedFunctions.contains function.id then
+      { token with cardinality := .collection }
+    else
+      token)
+
+/-- Produce the alternative successor pools for a function invocation. -/
+def branchSuccessors (state : State) (function : FunctionDefinition)
+    (branches : List (List Token)) : List State :=
+  branches.map (produce state function)
+
 /--
 Execute a function against one pool.
 
 A successful function with no declared output branches has one successor
-containing only the post-consumption pool. Otherwise, each declared output
-branch creates an independent successor pool.
+containing only the post-input pool. Otherwise, each declared output branch
+creates an independent successor pool.
 
 The function's expansion marker is recorded before outputs are added, so
 outputs from the expansion-triggering invocation are collections.
@@ -108,7 +142,7 @@ def executeFunction (program : Program) (state : State)
       [[]]
     else
       function.produces
-  pure (outputBranches.map (produce nextState function))
+  pure (branchSuccessors nextState function outputBranches)
 
 /--
 Advance one pool through one function.
