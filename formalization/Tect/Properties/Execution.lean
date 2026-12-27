@@ -116,6 +116,28 @@ theorem error_matching_erases_matched_occurrence
       available.erase actual := by
   exact consumeMatched_error available actual
 
+
+/--
+For a single required input, successful matching applies exactly the
+artifact-kind-specific consumption rule and records a constant as used.
+This connects the abstract consumption operation to the actual matcher.
+-/
+theorem single_input_matching_effect
+    (program : Program) (required actual : Token) (available : List Token)
+    (kind : ArtifactKind)
+    (candidate :
+      available.find? (fun token =>
+        token.artifact == required.artifact &&
+        !([].contains token.id)) = some actual)
+    (resolvedKind : artifactKind? program actual.artifact = some kind) :
+    matchInputs program [required] available [] =
+      some
+        ( consumeMatched kind available actual
+        , required.cardinality == Cardinality.unitary &&
+            actual.cardinality == Cardinality.collection
+        , if kind == ArtifactKind.constant then [actual.id] else [] ) := by
+  simp [matchInputs, candidate, resolvedKind, consumeMatched]
+
 /--
 A failed function attempt leaves the pool unchanged.
 
