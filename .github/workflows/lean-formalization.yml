@@ -1,0 +1,21 @@
+name: Lean formalization
+
+on:
+  push:
+    paths:
+      - "formalization/**"
+      - ".github/workflows/lean-formalization.yml"
+  pull_request:
+    paths:
+      - "formalization/**"
+      - ".github/workflows/lean-formalization.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formalization
