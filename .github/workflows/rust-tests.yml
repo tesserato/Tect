@@ -27,10 +27,14 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
+      - name: Check xtask help
+        run: cargo xtask
       - name: Check formatting
         run: cargo fmt --package xtask -- --check
       - name: Lint xtask
         run: cargo clippy -p xtask --all-targets -- -D warnings
+      - name: Lint workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test xtask
         run: cargo test -p xtask --all-targets
       - name: Run workspace tests
