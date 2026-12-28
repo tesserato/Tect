@@ -360,7 +360,7 @@ impl Flow {
 
         let mut pending = VecDeque::new();
         pending.push_back(PendingExecution {
-            function: entry,
+            function: entry.clone(),
             pool: initial_pool.clone(),
         });
         let mut seen_configurations = HashSet::new();
