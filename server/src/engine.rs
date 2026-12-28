@@ -5,6 +5,7 @@
 //! successor with an explicit `next` target. Runtime exploration starts at
 //! the root `main` function and never treats an exhausted budget as success.
 
+use crate::invocation::checked_cartesian_count;
 use crate::models::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -270,6 +271,7 @@ pub struct ExpansionEstimate {
     pub cardinalities: Vec<Option<usize>>,
     pub has_repeated_artifact_dimensions: bool,
     pub combinations: Option<usize>,
+    pub resolution: ExpansionResolution,
 }
 
 /// Structural and abstract-analysis complexity counters for one simulation.
@@ -355,12 +357,24 @@ fn estimate_collection_expansions(
                 }
             })
             .collect();
-        let combinations = if has_repeated_artifact_dimensions {
-            None
+        let has_ambiguous_sources = source_candidates.iter()
+            .any(|candidates| candidates.len() != 1);
+        let known_cardinalities: Option<Vec<usize>> = resolved_cardinalities
+            .iter()
+            .copied()
+            .collect();
+
+        let (resolution, combinations) = if has_ambiguous_sources {
+            (ExpansionResolution::AmbiguousSources, None)
+        } else if has_repeated_artifact_dimensions {
+            (ExpansionResolution::RepeatedInput, None)
+        } else if let Some(sizes) = known_cardinalities {
+            match checked_cartesian_count(&sizes) {
+                Some(count) => (ExpansionResolution::Exact, Some(count)),
+                None => (ExpansionResolution::Overflow, None),
+            }
         } else {
-            resolved_cardinalities.iter().try_fold(1usize, |product, size| {
-                size.and_then(|size| product.checked_mul(size))
-            })
+            (ExpansionResolution::UnknownCardinality, None)
         };
 
         Some(ExpansionEstimate {
@@ -370,11 +384,12 @@ fn estimate_collection_expansions(
             cardinalities: resolved_cardinalities,
             has_repeated_artifact_dimensions,
             combinations,
+            resolution,
         })
     }).collect()
 }
 
-/// Manages the static architecture graph and bounded execution analysis.
+/// Manages the static architecture graph and bounded abstract analysis.
 pub struct Flow {
     pub nodes: Vec<Arc<Node>>,
     pub edges: Vec<Edge>,
@@ -410,10 +425,10 @@ impl Flow {
         self
     }
 
-    /// Supplies concrete collection sizes known by the host runtime.
+    /// Supplies collection cardinalities as architectural-analysis metadata.
     ///
     /// Keys identify producer output contracts, not source-language symbols.
-    /// Missing or ambiguous sizes remain symbolic in the expansion report.
+    /// Missing or ambiguous sizes remain unresolved in the expansion report.
     pub fn with_collection_cardinalities(
         mut self,
         cardinalities: HashMap<CollectionSource, usize>,
@@ -423,7 +438,7 @@ impl Flow {
     }
 
     /// Builds the source-order-independent architecture graph and explores it
-    /// from `main` up to the configured analysis budget.
+    /// from the root function up to the configured analysis budget.
     pub fn simulate(&mut self, structure: &ProgramStructure) -> Graph {
         self.nodes.clear();
         self.edges.clear();
@@ -874,6 +889,7 @@ impl Flow {
                         cardinalities: estimate.cardinalities.clone(),
                         has_repeated_artifact_dimensions: estimate.has_repeated_artifact_dimensions,
                         combinations: estimate.combinations,
+                        resolution: estimate.resolution,
                     })
                     .collect(),
             }),

@@ -414,18 +414,39 @@ pub struct Edge {
 }
 
 /// One consumer's potential Cartesian expansion in an analyzed graph.
+/// Why an expansion count is or is not exact.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpansionResolution {
+    /// At least one uniquely identified source has no supplied member count.
+    #[default]
+    UnknownCardinality,
+    /// Every source and cardinality is unambiguous and the product is representable.
+    Exact,
+    /// At least one input can be supplied by multiple collection sources.
+    AmbiguousSources,
+    /// Repeated artifact requirements cannot reuse one collection occurrence.
+    RepeatedInput,
+    /// The product of known cardinalities exceeds the supported integer range.
+    Overflow,
+}
+
+/// One consumer's potential Cartesian expansion in an analyzed graph.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct GraphExpansionEstimate {
     pub consumer_uid: u32,
     pub input_artifact_uids: Vec<u32>,
     /// Number of possible collection-producing contracts for each input dimension.
     pub source_candidate_counts: Vec<usize>,
-    /// Host-supplied cardinalities; None means unknown or ambiguous.
+    /// Supplied cardinalities; None means the source is unknown or ambiguous.
     pub cardinalities: Vec<Option<usize>>,
-    /// Repeated artifact inputs require distinct members and are not estimated as a simple product.
+    /// Repeated artifact inputs require distinct collection occurrences.
     pub has_repeated_artifact_dimensions: bool,
     /// Cartesian product when every dimension has one known source and size.
     pub combinations: Option<usize>,
+    /// Classification that distinguishes unknown, ambiguous, repeated, and overflowing cases.
+    #[serde(default)]
+    pub resolution: ExpansionResolution,
 }
 
 /// Structural and observed complexity information attached to an analyzed graph.

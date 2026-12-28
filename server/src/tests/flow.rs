@@ -321,6 +321,7 @@ function Combine Paragraph, Annotation
     assert_eq!(flow.metrics.expansion_estimates.len(), 1);
     assert_eq!(flow.metrics.expansion_estimates[0].cardinalities, vec![Some(3), Some(4)]);
     assert_eq!(flow.metrics.expansion_estimates[0].combinations, Some(12));
+    assert_eq!(flow.metrics.expansion_estimates[0].resolution, crate::models::ExpansionResolution::Exact);
     assert_eq!(flow.metrics.estimated_expansion_combinations, Some(12));
     let complexity = graph.complexity.expect("graph complexity is serialized");
     assert_eq!(complexity.expansion_estimates.len(), 1);
@@ -346,6 +347,7 @@ function Combine Paragraph, Annotation
     assert_eq!(flow.metrics.expansion_estimates.len(), 1);
     assert_eq!(flow.metrics.expansion_estimates[0].cardinalities, vec![None, None]);
     assert_eq!(flow.metrics.expansion_estimates[0].combinations, None);
+    assert_eq!(flow.metrics.expansion_estimates[0].resolution, crate::models::ExpansionResolution::UnknownCardinality);
     assert_eq!(flow.metrics.estimated_expansion_combinations, None);
 }
 
@@ -379,6 +381,7 @@ function Combine Paragraph
     assert_eq!(estimate.source_candidates[0].len(), 2);
     assert_eq!(estimate.cardinalities, vec![None]);
     assert_eq!(estimate.combinations, None);
+    assert_eq!(estimate.resolution, crate::models::ExpansionResolution::AmbiguousSources);
 }
 
 #[test]
@@ -404,6 +407,7 @@ function Combine Paragraph
     flow.simulate(&workspace.structure);
 
     assert_eq!(flow.metrics.expansion_estimates[0].combinations, Some(0));
+    assert_eq!(flow.metrics.expansion_estimates[0].resolution, crate::models::ExpansionResolution::Exact);
     assert_eq!(flow.metrics.estimated_expansion_combinations, Some(0));
 }
 
@@ -455,6 +459,49 @@ function Pair Item, Item
     assert_eq!(estimate.cardinalities, vec![Some(3), Some(3)]);
     assert!(estimate.has_repeated_artifact_dimensions);
     assert_eq!(estimate.combinations, None);
+    assert_eq!(estimate.resolution, crate::models::ExpansionResolution::RepeatedInput);
+}
+
+
+#[test]
+fn cardinality_product_overflow_is_reported_explicitly() {
+    let source = "\\
+variable Left
+variable Right
+variable Result
+function main
+    > [Left], [Right]
+function Combine Left, Right
+    > Result
+";
+    let cardinalities = HashMap::from([
+        (
+            CollectionSource {
+                producer_uid: hash_name("main"),
+                branch_index: 0,
+                artifact_uid: hash_name("Left"),
+            },
+            usize::MAX,
+        ),
+        (
+            CollectionSource {
+                producer_uid: hash_name("main"),
+                branch_index: 0,
+                artifact_uid: hash_name("Right"),
+            },
+            2,
+        ),
+    ]);
+    let workspace = analyze_files("cardinality-overflow", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    flow.simulate(&workspace.structure);
+
+    let estimate = flow.metrics.expansion_estimates.iter()
+        .find(|estimate| estimate.consumer_uid == hash_name("Combine"))
+        .expect("Combine should have an expansion estimate");
+    assert_eq!(estimate.combinations, None);
+    assert_eq!(estimate.resolution, crate::models::ExpansionResolution::Overflow);
+    assert_eq!(flow.metrics.estimated_expansion_combinations, None);
 }
 
 #[test]

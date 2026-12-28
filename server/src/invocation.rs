@@ -1,96 +1,132 @@
-//! Runtime invocation planning primitives.
+//! Lazy planning of logical component applications during architectural analysis.
 //!
-//! The architecture analyzer can estimate expansion sizes, but concrete
-//! invocations require collection member occurrence IDs supplied by a host.
-//! This module materializes those invocation records without executing
-//! components or changing the Tect source language.
+//! The planner works only with abstract artifact-occurrence identities. It
+//! does not hold artifact values, invoke components, or manage execution state.
 
 use std::collections::HashSet;
 
-pub type CollectionId = u64;
-pub type InvocationId = u64;
+/// Identity of one abstract artifact occurrence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ArtifactOccurrenceId(pub u64);
 
-/// One runtime collection instance produced by one producer invocation.
+/// Identity of one logical application of a component contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LogicalInvocationId(pub u64);
+
+/// Identity of one collection occurrence in an analysis path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CollectionInstanceId(pub u64);
+
+/// Identity shared by the logical applications derived from one expansion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ExpansionGroupId(pub u64);
+
+/// One abstract collection occurrence produced by a logical application.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectionInstance {
-    pub id: CollectionId,
-    pub producer_invocation_id: InvocationId,
+    pub id: CollectionInstanceId,
+    pub producer_invocation: LogicalInvocationId,
     pub producer_function_uid: u32,
     pub branch_index: usize,
     pub artifact_uid: u32,
-    /// Concrete runtime token occurrence IDs belonging to this instance.
-    pub members: Vec<u32>,
+    /// Abstract member occurrences. These identities do not refer to values.
+    pub members: Vec<ArtifactOccurrenceId>,
 }
 
-/// One contract input bound to a concrete runtime token occurrence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BoundInput {
-    pub input_index: usize,
-    pub token_occurrence_id: u32,
+/// How one function-contract input is bound for a logical application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InputBinding {
+    /// A unitary artifact occurrence supplied independently of expansion.
+    Occurrence {
+        input_index: usize,
+        occurrence: ArtifactOccurrenceId,
+    },
+    /// A collection supplied as a whole to a collection-valued input.
+    Collection {
+        input_index: usize,
+        collection: CollectionInstanceId,
+    },
+    /// One member selected from a collection for a unitary input.
+    CollectionMember {
+        input_index: usize,
+        collection: CollectionInstanceId,
+        occurrence: ArtifactOccurrenceId,
+    },
 }
 
-/// A collection instance assigned to one collection-derived function input.
+impl InputBinding {
+    pub fn input_index(self) -> usize {
+        match self {
+            Self::Occurrence { input_index, .. }
+            | Self::Collection { input_index, .. }
+            | Self::CollectionMember { input_index, .. } => input_index,
+        }
+    }
+}
+
+/// A collection instance assigned to one unitary function input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectionInput {
     pub input_index: usize,
     pub collection: CollectionInstance,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InvocationStatus {
-    Pending,
-    Running,
-    Completed,
-    Blocked,
-    Failed,
-}
-
-/// One concrete execution record. Function definitions remain static and may
-/// be referenced by many independent invocation records.
+/// One abstract application of a function contract to selected input bindings.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Invocation {
-    pub id: InvocationId,
+pub struct LogicalInvocation {
+    pub id: LogicalInvocationId,
     pub function_uid: u32,
     /// Sorted by the input position in the function contract.
-    pub inputs: Vec<BoundInput>,
-    pub parent: Option<InvocationId>,
-    /// Unique collection instances contributing to this invocation.
-    pub collection_context: Vec<CollectionId>,
-    pub status: InvocationStatus,
+    pub inputs: Vec<InputBinding>,
+    pub expansion_group: Option<ExpansionGroupId>,
+    /// Collection instances whose members define this expansion.
+    pub collection_context: Vec<CollectionInstanceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InvocationPlanError {
     DuplicateInputIndex(usize),
-    DuplicateOrdinaryOccurrence(u32),
-    DuplicateCollectionId(CollectionId),
-    DuplicateMemberOccurrenceAcrossInputs(u32),
+    DuplicateOrdinaryOccurrence(ArtifactOccurrenceId),
+    DuplicateOrdinaryCollection(CollectionInstanceId),
+    DuplicateCollectionId(CollectionInstanceId),
+    CollectionReusedAcrossInputs(CollectionInstanceId),
+    DuplicateMemberOccurrenceAcrossInputs(ArtifactOccurrenceId),
     DuplicateMemberWithinCollection {
-        collection_id: CollectionId,
-        occurrence_id: u32,
+        collection_id: CollectionInstanceId,
+        occurrence_id: ArtifactOccurrenceId,
     },
+    MemberBindingCannotBeOrdinaryInput(usize),
+    ExpansionGroupRequired,
+    UnexpectedExpansionGroup,
+    CombinationCountOverflow,
+    InvocationIdRangeOverflow,
 }
 
-/// Lazy Cartesian product over token occurrence IDs.
+/// Calculates the size of a Cartesian product without overflowing.
 ///
-/// The iterator stores one index per dimension and does not allocate all
-/// combinations. An empty dimension yields no combinations; zero dimensions
-/// yield one empty combination.
+/// Zero dimensions describe one ordinary binding. Any empty dimension makes
+/// the product empty.
+pub(crate) fn checked_cartesian_count(cardinalities: &[usize]) -> Option<usize> {
+    cardinalities
+        .iter()
+        .try_fold(1usize, |product, size| product.checked_mul(*size))
+}
+
+/// Lazy Cartesian product over abstract artifact occurrence identities.
 #[derive(Debug)]
 struct CartesianProduct {
-    dimensions: Vec<Vec<u32>>,
+    dimensions: Vec<Vec<ArtifactOccurrenceId>>,
     indices: Vec<usize>,
     started: bool,
     exhausted: bool,
 }
 
 impl CartesianProduct {
-    fn new(dimensions: Vec<Vec<u32>>) -> Self {
+    fn new(dimensions: Vec<Vec<ArtifactOccurrenceId>>) -> Self {
         let exhausted = dimensions.iter().any(Vec::is_empty);
-        let indices = vec![0; dimensions.len()];
         Self {
+            indices: vec![0; dimensions.len()],
             dimensions,
-            indices,
             started: false,
             exhausted,
         }
@@ -111,7 +147,7 @@ impl CartesianProduct {
 }
 
 impl Iterator for CartesianProduct {
-    type Item = Vec<u32>;
+    type Item = Vec<ArtifactOccurrenceId>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.exhausted {
@@ -137,83 +173,118 @@ impl Iterator for CartesianProduct {
     }
 }
 
-/// Lazily creates one invocation for each valid Cartesian input combination.
+/// Lazily derives logical applications for a set of already-resolved inputs.
 ///
-/// The constructor validates that collection instances and member occurrence IDs
-/// are disjoint across input dimensions. This preserves Tect's distinct-token
-/// matching rule while keeping the Cartesian iterator simple and lazy.
+/// Each collection instance can supply only one contract input. This preserves
+/// Tect's distinct-occurrence rule: a collection occurrence cannot be reused
+/// to satisfy two input slots. Separate collection instances remain separate
+/// dimensions and form a Cartesian product.
 #[derive(Debug)]
 pub struct InvocationPlanner {
     function_uid: u32,
-    ordinary_inputs: Vec<BoundInput>,
+    ordinary_inputs: Vec<InputBinding>,
     collection_inputs: Vec<CollectionInput>,
-    collection_context: Vec<CollectionId>,
+    collection_context: Vec<CollectionInstanceId>,
+    expansion_group: Option<ExpansionGroupId>,
     combinations: CartesianProduct,
-    next_id: Option<InvocationId>,
-    parent: Option<InvocationId>,
+    next_id: Option<LogicalInvocationId>,
+    remaining: usize,
 }
 
 impl InvocationPlanner {
     pub fn new(
-        start_id: InvocationId,
+        start_id: LogicalInvocationId,
         function_uid: u32,
-        parent: Option<InvocationId>,
-        mut ordinary_inputs: Vec<BoundInput>,
+        expansion_group: Option<ExpansionGroupId>,
+        mut ordinary_inputs: Vec<InputBinding>,
         mut collection_inputs: Vec<CollectionInput>,
     ) -> Result<Self, InvocationPlanError> {
-        let mut input_indices = HashSet::new();
-        let mut ordinary_occurrences = HashSet::new();
-
-        ordinary_inputs.sort_by_key(|input| input.input_index);
-        for input in &ordinary_inputs {
-            if !input_indices.insert(input.input_index) {
-                return Err(InvocationPlanError::DuplicateInputIndex(input.input_index));
-            }
-            if !ordinary_occurrences.insert(input.token_occurrence_id) {
-                return Err(InvocationPlanError::DuplicateOrdinaryOccurrence(
-                    input.token_occurrence_id,
-                ));
-            }
+        if collection_inputs.is_empty() && expansion_group.is_some() {
+            return Err(InvocationPlanError::UnexpectedExpansionGroup);
+        }
+        if !collection_inputs.is_empty() && expansion_group.is_none() {
+            return Err(InvocationPlanError::ExpansionGroupRequired);
         }
 
+        ordinary_inputs.sort_by_key(|input| input.input_index());
         collection_inputs.sort_by_key(|input| input.input_index);
-        let mut collection_ids = HashSet::new();
-        let mut all_occurrences = ordinary_occurrences.clone();
-        for input in &collection_inputs {
-            if !input_indices.insert(input.input_index) {
-                return Err(InvocationPlanError::DuplicateInputIndex(input.input_index));
+
+        let mut input_indices = HashSet::new();
+        let mut ordinary_occurrences = HashSet::new();
+        let mut ordinary_collections = HashSet::new();
+
+        for input in &ordinary_inputs {
+            if !input_indices.insert(input.input_index()) {
+                return Err(InvocationPlanError::DuplicateInputIndex(input.input_index()));
             }
-            if !collection_ids.insert(input.collection.id) {
-                return Err(InvocationPlanError::DuplicateCollectionId(input.collection.id));
-            }
-            let mut members = HashSet::new();
-            for occurrence_id in &input.collection.members {
-                if !members.insert(*occurrence_id) {
-                    return Err(InvocationPlanError::DuplicateMemberWithinCollection {
-                        collection_id: input.collection.id,
-                        occurrence_id: *occurrence_id,
-                    });
+            match input {
+                InputBinding::Occurrence { occurrence, .. } => {
+                    if !ordinary_occurrences.insert(*occurrence) {
+                        return Err(InvocationPlanError::DuplicateOrdinaryOccurrence(*occurrence));
+                    }
                 }
-                if !all_occurrences.insert(*occurrence_id) {
-                    return Err(InvocationPlanError::DuplicateMemberOccurrenceAcrossInputs(
-                        *occurrence_id,
+                InputBinding::Collection { collection, .. } => {
+                    if !ordinary_collections.insert(*collection) {
+                        return Err(InvocationPlanError::DuplicateOrdinaryCollection(*collection));
+                    }
+                }
+                InputBinding::CollectionMember { input_index, .. } => {
+                    return Err(InvocationPlanError::MemberBindingCannotBeOrdinaryInput(
+                        *input_index,
                     ));
                 }
             }
         }
 
-        let mut seen_contexts = HashSet::new();
-        let collection_context = collection_inputs
-            .iter()
-            .filter_map(|input| {
-                seen_contexts
-                    .insert(input.collection.id)
-                    .then_some(input.collection.id)
-            })
-            .collect();
-        let dimensions = collection_inputs
+        let mut collection_ids = HashSet::new();
+        let mut all_occurrences = ordinary_occurrences;
+        for input in &collection_inputs {
+            if !input_indices.insert(input.input_index) {
+                return Err(InvocationPlanError::DuplicateInputIndex(input.input_index));
+            }
+            if ordinary_collections.contains(&input.collection.id) {
+                return Err(InvocationPlanError::CollectionReusedAcrossInputs(input.collection.id));
+            }
+            if !collection_ids.insert(input.collection.id) {
+                return Err(InvocationPlanError::DuplicateCollectionId(input.collection.id));
+            }
+
+            let mut members = HashSet::new();
+            for occurrence in &input.collection.members {
+                if !members.insert(*occurrence) {
+                    return Err(InvocationPlanError::DuplicateMemberWithinCollection {
+                        collection_id: input.collection.id,
+                        occurrence_id: *occurrence,
+                    });
+                }
+                if !all_occurrences.insert(*occurrence) {
+                    return Err(InvocationPlanError::DuplicateMemberOccurrenceAcrossInputs(
+                        *occurrence,
+                    ));
+                }
+            }
+        }
+
+        let dimensions: Vec<_> = collection_inputs
             .iter()
             .map(|input| input.collection.members.clone())
+            .collect();
+        let cardinalities: Vec<_> = dimensions.iter().map(Vec::len).collect();
+        let remaining = checked_cartesian_count(&cardinalities)
+            .ok_or(InvocationPlanError::CombinationCountOverflow)?;
+
+        if remaining > 0 {
+            let last_offset = u64::try_from(remaining - 1)
+                .map_err(|_| InvocationPlanError::InvocationIdRangeOverflow)?;
+            start_id
+                .0
+                .checked_add(last_offset)
+                .ok_or(InvocationPlanError::InvocationIdRangeOverflow)?;
+        }
+
+        let collection_context = collection_inputs
+            .iter()
+            .map(|input| input.collection.id)
             .collect();
 
         Ok(Self {
@@ -221,45 +292,52 @@ impl InvocationPlanner {
             ordinary_inputs,
             collection_inputs,
             collection_context,
+            expansion_group,
             combinations: CartesianProduct::new(dimensions),
-            next_id: Some(start_id),
-            parent,
+            next_id: (remaining > 0).then_some(start_id),
+            remaining,
         })
+    }
+
+    pub fn planned_count(&self) -> usize {
+        self.remaining
     }
 }
 
 impl Iterator for InvocationPlanner {
-    type Item = Invocation;
+    type Item = LogicalInvocation;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let invocation_id = self.next_id?;
+        let id = self.next_id?;
+        let combination = self.combinations.next()?;
 
-        if let Some(combination) = self.combinations.next() {
-            let mut inputs = self.ordinary_inputs.clone();
-            inputs.extend(
-                self.collection_inputs
-                    .iter()
-                    .zip(combination)
-                    .map(|(collection_input, occurrence_id)| BoundInput {
-                        input_index: collection_input.input_index,
-                        token_occurrence_id: occurrence_id,
-                    }),
-            );
-            inputs.sort_by_key(|input| input.input_index);
+        let mut inputs = self.ordinary_inputs.clone();
+        inputs.extend(
+            self.collection_inputs
+                .iter()
+                .zip(combination)
+                .map(|(collection_input, occurrence)| InputBinding::CollectionMember {
+                    input_index: collection_input.input_index,
+                    collection: collection_input.collection.id,
+                    occurrence,
+                }),
+        );
+        inputs.sort_by_key(|input| input.input_index());
 
-            self.next_id = invocation_id.checked_add(1);
-            return Some(Invocation {
-                id: invocation_id,
-                function_uid: self.function_uid,
-                inputs,
-                parent: self.parent,
-                collection_context: self.collection_context.clone(),
-                status: InvocationStatus::Pending,
-            });
-        }
+        self.remaining -= 1;
+        self.next_id = if self.remaining == 0 {
+            None
+        } else {
+            Some(LogicalInvocationId(id.0 + 1))
+        };
 
-        self.next_id = None;
-        None
+        Some(LogicalInvocation {
+            id,
+            function_uid: self.function_uid,
+            inputs,
+            expansion_group: self.expansion_group,
+            collection_context: self.collection_context.clone(),
+        })
     }
 }
 
@@ -267,151 +345,229 @@ impl Iterator for InvocationPlanner {
 mod tests {
     use super::*;
 
-    fn collection(id: u64, artifact_uid: u32, members: &[u32]) -> CollectionInstance {
+    fn occurrence(id: u64) -> ArtifactOccurrenceId {
+        ArtifactOccurrenceId(id)
+    }
+
+    fn collection(id: u64, artifact_uid: u32, members: &[u64]) -> CollectionInstance {
         CollectionInstance {
-            id,
-            producer_invocation_id: id + 100,
+            id: CollectionInstanceId(id),
+            producer_invocation: LogicalInvocationId(id + 100),
             producer_function_uid: artifact_uid + 1000,
             branch_index: 0,
             artifact_uid,
-            members: members.to_vec(),
+            members: members.iter().copied().map(occurrence).collect(),
         }
+    }
+
+    fn planner(collections: Vec<CollectionInput>) -> InvocationPlanner {
+        InvocationPlanner::new(
+            LogicalInvocationId(10),
+            77,
+            (!collections.is_empty()).then_some(ExpansionGroupId(5)),
+            vec![],
+            collections,
+        ).unwrap()
     }
 
     #[test]
     fn plans_cartesian_product_for_two_collection_inputs() {
-        let planner = InvocationPlanner::new(
-            10,
-            77,
-            None,
-            vec![],
-            vec![
-                CollectionInput { input_index: 0, collection: collection(1, 11, &[1, 2, 3]) },
-                CollectionInput { input_index: 1, collection: collection(2, 12, &[4, 5, 6, 7]) },
-            ],
-        ).unwrap();
-        let invocations: Vec<_> = planner.collect();
+        let plan = planner(vec![
+            CollectionInput { input_index: 0, collection: collection(1, 11, &[1, 2, 3]) },
+            CollectionInput { input_index: 1, collection: collection(2, 12, &[4, 5, 6, 7]) },
+        ]);
+        assert_eq!(plan.planned_count(), 12);
+        let invocations: Vec<_> = plan.collect();
 
         assert_eq!(invocations.len(), 12);
         assert_eq!(invocations[0].inputs, vec![
-            BoundInput { input_index: 0, token_occurrence_id: 1 },
-            BoundInput { input_index: 1, token_occurrence_id: 4 },
+            InputBinding::CollectionMember {
+                input_index: 0,
+                collection: CollectionInstanceId(1),
+                occurrence: occurrence(1),
+            },
+            InputBinding::CollectionMember {
+                input_index: 1,
+                collection: CollectionInstanceId(2),
+                occurrence: occurrence(4),
+            },
         ]);
         assert_eq!(invocations[11].inputs, vec![
-            BoundInput { input_index: 0, token_occurrence_id: 3 },
-            BoundInput { input_index: 1, token_occurrence_id: 7 },
-        ]);
-        assert_eq!(invocations.first().unwrap().id, 10);
-        assert_eq!(invocations.last().unwrap().id, 21);
-    }
-
-    #[test]
-    fn empty_collection_produces_no_invocations() {
-        let planner = InvocationPlanner::new(
-            0,
-            77,
-            None,
-            vec![],
-            vec![CollectionInput {
+            InputBinding::CollectionMember {
                 input_index: 0,
-                collection: collection(1, 11, &[]),
-            }],
-        ).unwrap();
-
-        assert_eq!(planner.count(), 0);
+                collection: CollectionInstanceId(1),
+                occurrence: occurrence(3),
+            },
+            InputBinding::CollectionMember {
+                input_index: 1,
+                collection: CollectionInstanceId(2),
+                occurrence: occurrence(7),
+            },
+        ]);
+        assert_eq!(invocations.first().unwrap().id, LogicalInvocationId(10));
+        assert_eq!(invocations.last().unwrap().id, LogicalInvocationId(21));
+        assert!(invocations.iter().all(|invocation|
+            invocation.expansion_group == Some(ExpansionGroupId(5))
+        ));
     }
 
     #[test]
-    fn ordinary_inputs_are_reused_for_each_combination() {
-        let planner = InvocationPlanner::new(
-            0,
+    fn empty_collection_produces_no_logical_invocations() {
+        let plan = planner(vec![CollectionInput {
+            input_index: 0,
+            collection: collection(1, 11, &[]),
+        }]);
+        assert_eq!(plan.planned_count(), 0);
+        assert_eq!(plan.count(), 0);
+    }
+
+    #[test]
+    fn ordinary_inputs_are_shared_by_reference_across_expansion_siblings() {
+        let shared_collection = collection(9, 90, &[90, 91]);
+        let ordinary = vec![
+            InputBinding::Occurrence { input_index: 2, occurrence: occurrence(80) },
+            InputBinding::Collection {
+                input_index: 3,
+                collection: shared_collection.id,
+            },
+        ];
+        let plan = InvocationPlanner::new(
+            LogicalInvocationId(0),
             77,
-            Some(9),
-            vec![BoundInput { input_index: 2, token_occurrence_id: 90 }],
+            Some(ExpansionGroupId(1)),
+            ordinary.clone(),
             vec![CollectionInput {
                 input_index: 0,
                 collection: collection(1, 11, &[1, 2]),
             }],
         ).unwrap();
-        let invocations: Vec<_> = planner.collect();
+        let invocations: Vec<_> = plan.collect();
 
         assert_eq!(invocations.len(), 2);
-        assert_eq!(invocations[0].inputs, vec![
-            BoundInput { input_index: 0, token_occurrence_id: 1 },
-            BoundInput { input_index: 2, token_occurrence_id: 90 },
-        ]);
-        assert_eq!(invocations[1].parent, Some(9));
-        assert_eq!(invocations[0].collection_context, vec![1]);
+        for invocation in invocations {
+            assert!(invocation.inputs.contains(&ordinary[0]));
+            assert!(invocation.inputs.contains(&ordinary[1]));
+        }
     }
 
     #[test]
-    fn one_collection_instance_cannot_fill_two_collection_dimensions() {
+    fn one_collection_instance_cannot_fill_two_input_slots() {
         let shared = collection(1, 11, &[1, 2, 3]);
         let result = InvocationPlanner::new(
-            0,
+            LogicalInvocationId(0),
             77,
-            None,
+            Some(ExpansionGroupId(1)),
             vec![],
             vec![
                 CollectionInput { input_index: 0, collection: shared.clone() },
                 CollectionInput { input_index: 1, collection: shared },
             ],
         );
+        assert_eq!(
+            result.unwrap_err(),
+            InvocationPlanError::DuplicateCollectionId(CollectionInstanceId(1))
+        );
+    }
 
-        assert_eq!(result.unwrap_err(), InvocationPlanError::DuplicateCollectionId(1));
+    #[test]
+    fn whole_collection_and_member_binding_cannot_reuse_one_collection() {
+        let shared = collection(1, 11, &[1, 2]);
+        let result = InvocationPlanner::new(
+            LogicalInvocationId(0),
+            77,
+            Some(ExpansionGroupId(1)),
+            vec![InputBinding::Collection {
+                input_index: 0,
+                collection: shared.id,
+            }],
+            vec![CollectionInput { input_index: 1, collection: shared }],
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            InvocationPlanError::CollectionReusedAcrossInputs(CollectionInstanceId(1))
+        );
     }
 
     #[test]
     fn distinct_collection_instances_use_the_cartesian_product() {
-        let planner = InvocationPlanner::new(
-            0,
-            77,
-            None,
-            vec![],
-            vec![
-                CollectionInput { input_index: 0, collection: collection(1, 11, &[1, 2]) },
-                CollectionInput { input_index: 1, collection: collection(2, 11, &[3, 4, 5]) },
-            ],
-        ).unwrap();
-        let invocations: Vec<_> = planner.collect();
+        let plan = planner(vec![
+            CollectionInput { input_index: 0, collection: collection(1, 11, &[1, 2]) },
+            CollectionInput { input_index: 1, collection: collection(2, 11, &[3, 4, 5]) },
+        ]);
+        let invocations: Vec<_> = plan.collect();
 
         assert_eq!(invocations.len(), 6);
         assert!(invocations.iter().all(|invocation|
-            invocation.inputs[0].token_occurrence_id !=
-                invocation.inputs[1].token_occurrence_id
+            match (invocation.inputs[0], invocation.inputs[1]) {
+                (
+                    InputBinding::CollectionMember { occurrence: left, .. },
+                    InputBinding::CollectionMember { occurrence: right, .. },
+                ) => left != right,
+                _ => false,
+            }
         ));
     }
 
     #[test]
-    fn independent_consumers_get_independent_invocation_ids() {
-        let input = CollectionInput {
-            input_index: 0,
-            collection: collection(1, 11, &[1, 2]),
-        };
-        let first: Vec<_> = InvocationPlanner::new(0, 77, None, vec![], vec![input.clone()])
-            .unwrap().collect();
-        let second: Vec<_> = InvocationPlanner::new(2, 88, None, vec![], vec![input])
-            .unwrap().collect();
+    fn zero_collection_dimensions_produce_one_ordinary_logical_invocation() {
+        let plan = InvocationPlanner::new(
+            LogicalInvocationId(4),
+            77,
+            None,
+            vec![InputBinding::Occurrence {
+                input_index: 0,
+                occurrence: occurrence(90),
+            }],
+            vec![],
+        ).unwrap();
+        let invocations: Vec<_> = plan.collect();
 
-        assert_eq!(first.len(), 2);
-        assert_eq!(second.len(), 2);
-        assert_eq!(first[0].function_uid, 77);
-        assert_eq!(second[0].function_uid, 88);
-        assert_eq!(first[0].collection_context, second[0].collection_context);
+        assert_eq!(invocations.len(), 1);
+        assert_eq!(invocations[0].id, LogicalInvocationId(4));
+        assert_eq!(invocations[0].expansion_group, None);
     }
 
     #[test]
-    fn zero_collection_dimensions_produce_one_ordinary_invocation() {
-        let planner = InvocationPlanner::new(
-            4,
+    fn planner_rejects_duplicate_occurrences_across_inputs() {
+        let result = InvocationPlanner::new(
+            LogicalInvocationId(0),
             77,
-            None,
-            vec![BoundInput { input_index: 0, token_occurrence_id: 90 }],
-            vec![],
-        ).unwrap();
-        let invocations: Vec<_> = planner.collect();
+            Some(ExpansionGroupId(1)),
+            vec![InputBinding::Occurrence {
+                input_index: 2,
+                occurrence: occurrence(5),
+            }],
+            vec![CollectionInput {
+                input_index: 0,
+                collection: collection(1, 11, &[5, 6]),
+            }],
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            InvocationPlanError::DuplicateMemberOccurrenceAcrossInputs(occurrence(5))
+        );
+    }
 
-        assert_eq!(invocations.len(), 1);
-        assert_eq!(invocations[0].id, 4);
+    #[test]
+    fn planner_rejects_invocation_id_range_overflow() {
+        let result = InvocationPlanner::new(
+            LogicalInvocationId(u64::MAX),
+            77,
+            Some(ExpansionGroupId(1)),
+            vec![],
+            vec![CollectionInput {
+                input_index: 0,
+                collection: collection(1, 11, &[1, 2]),
+            }],
+        );
+        assert_eq!(result.unwrap_err(), InvocationPlanError::InvocationIdRangeOverflow);
+    }
+
+    #[test]
+    fn checked_cartesian_count_handles_zero_dimensions_and_overflow() {
+        assert_eq!(checked_cartesian_count(&[]), Some(1));
+        assert_eq!(checked_cartesian_count(&[3, 4]), Some(12));
+        assert_eq!(checked_cartesian_count(&[0, 4]), Some(0));
+        assert_eq!(checked_cartesian_count(&[usize::MAX, 2]), None);
     }
 }
