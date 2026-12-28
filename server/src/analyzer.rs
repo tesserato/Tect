@@ -375,6 +375,26 @@ impl Workspace {
         for pair in pairs.into_inner() {
             match pair.as_rule() {
                 Rule::func_def => self.link_function_contracts(&pair, file_id),
+                Rule::flow_step => {
+                    let name = pair.as_str().trim();
+                    if !name.is_empty() {
+                        let span = self.map_span(&pair, file_id);
+                        self.structure.flow.push(FlowStep {
+                            function_name: name.to_string(),
+                            span,
+                        });
+
+                        if let Some(func) = self.structure.catalog.get(name) {
+                            self.add_occurrence(func.uid, span);
+                        } else {
+                            self.report_error(
+                                file_id,
+                                Some(span),
+                                format!("Undefined function: '{}'", name),
+                            );
+                        }
+                    }
+                }
                 _ => {}
             }
         }
