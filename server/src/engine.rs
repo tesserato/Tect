@@ -190,7 +190,7 @@ impl TokenPool {
     fn semantic_fingerprint(&self, function_uid: u32) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         function_uid.hash(&mut hasher);
-        let mut tokens: Vec<(u32, Cardinality)> = self.variables.iter()
+        let mut tokens: Vec<(u32, Cardinality, bool)> = self.variables.iter()
             .chain(&self.errors)
             .chain(&self.constants)
             .map(|token| (
