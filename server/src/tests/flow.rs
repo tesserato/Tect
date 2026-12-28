@@ -119,7 +119,7 @@ function Fork Value
 
 #[test]
 fn converging_sibling_paths_are_not_mistaken_for_a_cycle() {
-    let source = "\\
+    let source = "\
 variable Input
 variable Shared
 variable Result
