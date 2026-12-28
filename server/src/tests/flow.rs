@@ -465,7 +465,7 @@ function Pair Item, Item
 
 #[test]
 fn cardinality_product_overflow_is_reported_explicitly() {
-    let source = "\\
+    let source = "\
 variable Left
 variable Right
 variable Result
