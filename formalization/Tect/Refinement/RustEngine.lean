@@ -19,7 +19,6 @@ structure RustPoolView where
   errors : List Token
   constants : List Token
   originTokenIds : List TokenId
-  expandedNodes : List FunctionId
   constantsUsed : List TokenId
   /-- Rust's next fresh abstract occurrence identifier. -/
   nextTokenId : TokenId
@@ -31,10 +30,9 @@ namespace RustPoolView
 def available (pool : RustPoolView) : List Token :=
   pool.variables ++ pool.errors ++ pool.constants
 
-/-- Project the runtime-relevant fields into the language-level state. -/
+/-- Project the abstract-analysis fields into the language-level state. -/
 def toCoreState (pool : RustPoolView) : State :=
   { available := pool.available
-    expandedFunctions := pool.expandedNodes
     usedConstants := pool.constantsUsed
     nextTokenId := pool.nextTokenId }
 
@@ -42,11 +40,6 @@ def toCoreState (pool : RustPoolView) : State :=
 theorem toCoreState_available (pool : RustPoolView) :
     pool.toCoreState.available =
       pool.variables ++ pool.errors ++ pool.constants := by
-  rfl
-
-/-- The projection preserves expanded-node metadata. -/
-theorem toCoreState_expandedNodes (pool : RustPoolView) :
-    pool.toCoreState.expandedFunctions = pool.expandedNodes := by
   rfl
 
 /-- The projection preserves the fresh-occurrence supply. -/

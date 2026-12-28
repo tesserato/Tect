@@ -78,14 +78,13 @@ def matchInputs (program : Program) :
                     )
 
 /--
-When a function has previously been expanded, outputs from later invocations
-are marked as collections. This preserves Tect's cardinality/expansion
-semantics; it is not a general-purpose list type.
+Outputs of this particular expanded application are represented as collections.
+An unrelated application of the same function does not inherit this property.
+This is Tect's cardinality marker, not a general-purpose list type.
 -/
-def adjustedOutputs (state : State) (function : FunctionDefinition)
-    (outputs : List Token) : List Token :=
+def adjustedOutputs (expanded : Bool) (outputs : List Token) : List Token :=
   outputs.map (fun token =>
-    if state.expandedFunctions.contains function.id then
+    if expanded then
       { token with cardinality := .collection }
     else
       token)
@@ -105,17 +104,16 @@ def nextTokenIdAfter (tokens : List Token) : TokenId :=
   tokens.foldl (fun nextId token => max nextId (token.id + 1)) 0
 
 /-- Add one branch's outputs to an abstract path pool with fresh occurrence IDs. -/
-def produce (state : State) (function : FunctionDefinition)
-    (outputs : List Token) : State :=
+def produce (state : State) (expanded : Bool) (outputs : List Token) : State :=
   let freshOutputs := freshenOutputs state.nextTokenId outputs
   { state with
-    available := state.available ++ adjustedOutputs state function freshOutputs
+    available := state.available ++ adjustedOutputs expanded freshOutputs
     nextTokenId := state.nextTokenId + outputs.length }
 
 /-- Produce independent successor pools, retaining each branch's control target. -/
-def branchSuccessors (state : State) (function : FunctionDefinition)
+def branchSuccessors (state : State) (expanded : Bool)
     (branches : List OutputBranch) : List (State × OutputBranch) :=
-  branches.map (fun branch => (produce state function branch.outputs, branch))
+  branches.map (fun branch => (produce state expanded branch.outputs, branch))
 
 /-- Analyze a function contract and produce one successor per output branch. -/
 def executeFunction (program : Program) (state : State)
@@ -123,14 +121,8 @@ def executeFunction (program : Program) (state : State)
     Option (List (State × OutputBranch)) := do
   let (remaining, triggersExpansion, constantsUsed) ←
     matchInputs program function.consumes state.available []
-  let expandedFunctions :=
-    if triggersExpansion && !(state.expandedFunctions.contains function.id) then
-      function.id :: state.expandedFunctions
-    else
-      state.expandedFunctions
   let nextState : State :=
     { available := remaining
-      expandedFunctions := expandedFunctions
       usedConstants := constantsUsed ++ state.usedConstants
       nextTokenId := state.nextTokenId }
   let outputBranches :=
@@ -138,7 +130,7 @@ def executeFunction (program : Program) (state : State)
       [{ outputs := [], next := none }]
     else
       function.produces
-  pure (branchSuccessors nextState function outputBranches)
+  pure (branchSuccessors nextState triggersExpansion outputBranches)
 
 /--
 A data dependency exists when at least one artifact produced on this branch

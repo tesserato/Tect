@@ -83,7 +83,6 @@ structure Program where
 /-- The abstract occurrence pool for one analyzed path. -/
 structure State where
   available : List Token
-  expandedFunctions : List FunctionId := []
   usedConstants : List TokenId := []
   /-- Next fresh occurrence identifier, strictly above initial input IDs. -/
   nextTokenId : TokenId := 0
