@@ -1,207 +1,194 @@
-# Collection expansion and invocation semantics
+# Collection expansion and logical invocation semantics
 
-This document specifies the operational meaning of Tect collection cardinality.
-It does not introduce syntax or change function contracts.
+This document specifies Tect's **static architectural model** of collection
+expansion. It does not introduce source syntax or component execution.
 
-## 1. Existing language surface
+## 1. Scope and terminology
 
-The `[Symbol]` form remains the collection/cardinality form already used by
-Tect. It is not an ordinary list type and does not carry a declared length.
-The number of members is a property of runtime data, not of the contract.
-The current Tect engine analyzes architecture contracts and does not execute
-components or receive their data. Therefore it cannot discover concrete member
-counts by itself. Without host-supplied cardinality information, collection
-sizes and expansion counts remain symbolic.
+Tect describes components through contracts and analyzes their dependencies.
+It does not read artifact values, call component implementations, render
+outputs, or observe operational success and failure.
 
-A function contract declares the kinds of artifacts a function consumes and
-produces. It does not declare collection sizes.
+The following concepts are distinct:
 
-## 2. Runtime identities
+- A **function** is a static component definition and its contract.
+- An **artifact occurrence** is an abstract identity used to distinguish
+  occurrences while analyzing a path. It does not contain an artifact value.
+- A **collection instance** is one abstract collection occurrence associated
+  with a producer application, output branch, and artifact.
+- A **logical invocation** is one application of a function contract to a
+  particular set of abstract input occurrences.
+- An **expansion group** identifies the related logical invocations derived
+  from the same collection-input expansion.
 
-Execution distinguishes three identities:
+A logical invocation is a representation. It has no running, completed,
+blocked, or failed lifecycle.
 
-- **Function identity** identifies a static function definition.
-- **Invocation identity** identifies one concrete execution of that function.
-- **Token occurrence identity** identifies one concrete runtime artifact.
+## 2. Collection identity
 
-A function definition may have many invocations. Different invocations must
-not share mutable execution state merely because they refer to the same
-function definition.
+A collection instance is scoped to one logical producer application, one
+output branch, and one artifact output. Two applications of the same producer
+function create distinct collection instances. Different branches also create
+distinct instances.
 
-Each invocation records its function, exact input token occurrences, parent
-invocation when applicable, and execution status.
+A static collection source is not itself a collection instance. The source
+keyed by producer function, branch, and artifact identifies a possible
+collection-producing contract. It does not identify a particular application
+of that producer in an analysis path.
 
-## 3. Collection instances
+Occurrences from distinct collection instances are never aggregated merely
+because their artifact declarations are equal.
 
-At runtime, a collection instance is the set of member occurrences emitted by
-one producer invocation and output branch. Collection membership is scoped to
-that producer invocation and branch. Occurrences from separate producer
-invocations are separate collection instances; they must not be implicitly
-aggregated merely because their artifacts have the same declared kind.
+## 3. Input binding and expansion
 
-The architectural analyzer can identify potential collection-producing
-contracts, but cannot materialize these runtime instances or their members.
-A host that knows concrete cardinalities may supply them as analysis metadata.
-Such metadata is keyed by producer function, output branch, and artifact kind;
-it does not change the Tect source program.
+The cardinality marker [Symbol] is Tect's collection form. It is not a
+general-purpose list type and does not declare a member count.
 
-## 4. Expansion
+Input cardinality determines how a collection is bound:
 
-When a consumer's unitary input requirements are matched against
-collection-valued outputs, the runtime creates one consumer invocation for
-each eligible member combination. Ordinary non-collection inputs are bound
-according to the existing input matching rules.
+- A collection-valued input receives the collection as a whole. It does not
+  expand into one logical invocation per member.
+- A unitary input matched against a collection-valued occurrence triggers
+  expansion. Each logical invocation receives one member from that collection.
+- Ordinary unitary inputs matched alongside collection inputs are shared by
+  reference across the sibling logical invocations. The analyzer does not
+  duplicate the ordinary artifact occurrence.
 
-For a consumer with collection-derived input dimensions from instances of
-cardinalities \(n_1, n_2, \ldots, n_D\), the number of combinations is:
+For distinct collection dimensions of sizes n1, n2, ..., nk, the logical
+combination count is:
 
-\[
-N = \prod_{j=1}^{D} n_j
-\]
+    N = n1 * n2 * ... * nk
 
-At runtime, the consumer is invoked once for each Cartesian combination.
-For example, collection instances with 3 paragraphs and 4 annotations produce
-12 invocations, each bound to one paragraph occurrence and one annotation
-occurrence. In architecture-only analysis, this is a symbolic estimate unless
-those cardinalities are supplied by a host.
+An empty dimension yields zero combinations. Zero expansion dimensions yield
+one ordinary logical invocation.
 
-An empty collection produces zero invocations for that expansion. A
-singleton collection produces one invocation.
+### Repeated requirements
 
-The product is scoped to the collection instances selected for that
-expansion context. Members from unrelated producer invocations are never
-combined implicitly.
+Tect requires distinct artifact occurrences for distinct input slots.
+Consequently, one collection occurrence cannot satisfy two unitary input
+requirements merely because it contains multiple members. Repeated inputs of
+the same artifact kind require distinct matching collection occurrences.
+The analyzer must not estimate such a case as a Cartesian product with
+replacement, nor reinterpret one collection as multiple collection instances.
 
-Repeated requirements for the same artifact kind are subject to Tect's
-existing distinct-occurrence matching rule. They must not be estimated as a
-naive product with replacement; the current static estimator reports these
-cases as unresolved rather than claiming an incorrect count.
+The planner rejects duplicate collection-instance bindings. The static
+estimator reports repeated artifact dimensions as unresolved unless the
+architecture can establish distinct collection sources and their cardinalities.
 
-## 5. Fan-out, repeated production, and nesting
+This preserves the same distinct-occurrence rule used by ordinary token
+matching.
 
-Each consumer of a collection gets an independent invocation set. Consumers
-do not consume or mutate a shared collection membership structure.
+## 4. Output grouping and branches
 
-A later producer invocation creates a new collection instance and can trigger
-a new expansion context. It does not retroactively enlarge an earlier
-instance or duplicate already scheduled combinations.
+When a function is expanded, its sibling logical applications belong to one
+expansion group. For a selected output branch, unitary outputs of that expanded
+function represent the collection of corresponding logical results. This is
+the collection-producing effect already represented by the analyzer's
+expanded-function semantics.
 
-Nested collection-producing functions create new collection instances at
-their own invocation boundary. Expansion at a downstream consumer uses the
-instances actually supplied to that consumer.
+An explicitly collection-valued output remains collection-valued. Tect does
+not infer nested collection types or flatten a collection-valued output merely
+because its producer is expanded.
 
-Branch alternatives remain independent. A branch's collection instance and
-the invocations derived from it belong to that branch's execution context.
+Output branches remain alternative architectural outcomes. The analyzer
+explores each branch as an independent analysis path; it does not execute a
+component or observe which branch a real implementation selects. Branch
+provenance is retained, and collections from separate branches are not merged.
 
-## 6. Scheduling and deduplication
+## 5. Exact, symbolic, and unresolved analysis
 
-An invocation is identified by its function and its expansion context,
-including the exact input occurrence combination. The same combination in
-the same context is scheduled at most once. A genuinely new producer
-invocation or branch context may create a distinct invocation even when
-artifact kinds and values are otherwise indistinguishable.
+A cardinality can be exact only when the relevant collection source is
+unambiguous and its size is known.
 
-Invocation states include pending, running, completed, blocked, and failed.
-A failed or blocked invocation must not silently invalidate independent
-invocations.
+Expansion analysis distinguishes:
 
-Execution budgets apply to invocation creation and processing. If the budget
-prevents the engine from enumerating or processing the complete frontier, the
-result is incomplete, not complete.
+- **Exact**: every dimension has one established source and a known size, and
+  the product fits in the supported integer range.
+- **Symbolic**: the source is unambiguous, but one or more sizes are unknown.
+- **Ambiguous**: one or more input dimensions have multiple possible
+  collection-producing sources.
+- **Repeated input**: repeated requirements cannot be resolved without
+  violating the distinct-occurrence rule.
+- **Overflow**: all sizes are known, but their product is not representable.
 
-## 7. Complexity model
+An unknown cardinality is not zero. An ambiguous source is not a set of
+collections that may be combined automatically.
 
-Static architecture and runtime expansion are measured separately.
+The --collection-size build option supplies analysis metadata keyed by
+producer function, output branch, and artifact. It does not provide artifact
+values, create source-language declarations, or establish that a specific
+producer application occurred.
+
+## 6. Fan-out, repetition, and nesting
+
+Each consumer is analyzed independently. Sharing a collection across
+consumers does not consume or mutate its membership.
+
+A later logical application of a producer creates a distinct collection
+instance. It does not retroactively enlarge an earlier collection.
+
+Nested collection expansion is possible only when the downstream input
+contracts and the collection instances establish the relevant dimensions.
+The analyzer must preserve each collection's producer and branch provenance
+rather than combine all collections of the same artifact kind.
+
+## 7. Planner responsibilities
+
+The invocation planner enumerates logical input bindings when abstract
+collection instances and their member occurrence identities are available.
+It is lazy and does not materialize the full Cartesian product.
+
+The planner does not:
+
+- read or store concrete artifact values;
+- invoke component implementations;
+- schedule work;
+- assign execution statuses;
+- report component failures.
+
+The planner's output is an architectural representation of possible
+component applications. Static estimates remain separate from enumerated
+logical bindings when member identities are unavailable.
+
+## 8. Complexity model
 
 Let:
 
-- \(V\) be the number of static function nodes.
-- \(E\) be the number of static dependency and control-flow edges.
-- \(n_j\) be the cardinality of collection dimension \(j\).
-- \(D\) be the number of collection dimensions.
-- \(I\) be the number of runtime invocations created.
-- \(M\) be the number of input requirements per candidate consumer.
-- \(Q\) be the number of candidate consumers indexed by the current output kinds.
-- \(P\) be the number of outputs in the current branch.
-- \(T\) be the current abstract token-pool size.
-
-Let \(K_{in}\) and \(K_{out}\) be the total number of input and output
-contract token slots.
+- V be the number of static function nodes;
+- E be the number of static dependency and control-flow edges;
+- n_j be the cardinality of collection dimension j;
+- D be the number of distinct collection dimensions;
+- M be the number of input contract slots;
+- Q be the number of candidate consumers indexed by current output kinds;
+- T be the abstract token-pool size;
+- K_in and K_out be the total input and output contract slots.
 
 The current implementation has these expected costs:
 
 | Operation | Expected complexity |
 | --- | --- |
-| Build consumer and collection-source indexes | \(O(K_{in} + K_{out})\) |
-| Build static dependency edges | \(O(K_{out} + E)\), after indexing |
-| Traverse the static graph representation | \(O(V + E)\) |
-| Match one consumer's inputs | \(O(T + M)\), including index construction |
-| Discover and probe successors for one output branch | \(O(P + Q(T + M))\) |
-| Enumerate concrete Cartesian combinations | \(O(D \cdot \prod_j n_j)\) |
-| Calculate a Cartesian combination count | \(O(D)\) |
+| Build consumer and collection-source indexes | O(K_in + K_out) |
+| Build static dependency edges | O(K_out + E), after indexing |
+| Traverse the static graph representation | O(V + E) |
+| Match one consumer's inputs | O(T + M), including index construction |
+| Discover and probe successors for one output branch | O(P + Q(T + M)), where P is the branch output count |
+| Enumerate Cartesian combinations | O(D * product(n_j)) |
+| Calculate a Cartesian combination count | O(D) |
 
-Successor probing also clones the abstract token pool for each candidate, so
-its temporary memory and copy cost are \(O(QT)\) per output branch. These
-bounds describe the current analyzer, not a future component runtime. The
-metrics report structural sizes and observed abstract analysis work; they do
-not claim to measure component execution time.
+Successor probing clones the abstract token pool for each candidate. Its
+temporary memory and copy cost are O(QT) per output branch.
 
-A manual static-graph scaling benchmark is included in the Rust tests. Run it
-with:
+Cartesian enumeration has an output-size lower bound: if every logical
+combination is required, each combination must be visited. The planner keeps
+only the dimensions, current indices, and current logical binding rather than
+allocating the entire product.
 
-```bash
-cargo test --package Tect benchmark_static_graph_scaling -- --ignored --nocapture
-```
-
-It reports elapsed analysis time alongside node, edge, and transition counts;
-it deliberately has no timing threshold so correctness tests remain stable
-across machines.
-
-Cartesian enumeration has an output-size lower bound: if every combination
-must execute, all \(\prod_j n_j\) combinations must be visited. Each yielded
-invocation also carries one binding per dimension, giving \(O(D)\) work per
-combination. The Rust planner enumerates lazily and retains only the input
-dimensions, current indices, and the next invocation record rather than
-allocating the entire product up front.
-
-A finite static graph does not imply a finite total execution bound. Cycles
-may produce new collection instances and further invocations. Reports must
-therefore distinguish static structural complexity, estimated expansion
-cardinality, and observed runtime work.
-
-## 8. Complexity instrumentation
-
-Architecture-analysis reports should expose at least:
-
-- static node and edge counts;
-- maximum static node degree;
-- input/output contract slots indexed;
-- successor candidates probed;
-- potential collection-producing contracts;
-- supplied collection cardinalities, when available;
-- estimated Cartesian combinations, or an explicit unknown value;
-- analysis transitions and budget consumption.
-
-A future host-integrated runtime can additionally report materialized
-collection instances, combinations enumerated, concrete invocation count,
-produced runtime token occurrences, and maximum pending invocation count.
-The current analyzer must not present abstract graph transitions as concrete
-component invocations.
-
-The Rust invocation-planning module can materialize pending invocation records
-when a host supplies concrete collection instances and token occurrence IDs.
-It enumerates combinations lazily, assigns fresh invocation IDs, preserves
-input positions and parent/collection context, and rejects overlapping or
-ambiguous collection bindings. It does not execute components and is not yet
-wired into the architecture-only `Flow::simulate` traversal.
-
-Metrics are observational. They must not alter scheduling or execution
-semantics. Benchmarks should validate scaling separately from correctness
-tests.
+These are costs of architectural analysis and logical binding enumeration.
+They are not measurements of component execution.
 
 ## 9. Compatibility
 
-This specification adds no syntax, grammar production, contract annotation,
-or new user-visible execution construct. Existing programs retain their
-surface form. The implementation makes the existing collection/cardinality
-semantics operational and explicit.
+The collection marker, function contracts, and source language remain
+unchanged. This specification clarifies the static meaning of existing
+cardinality and invocation concepts; it does not add a runtime or a new
+execution command.
