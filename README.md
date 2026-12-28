@@ -74,7 +74,29 @@ tect build system.tect -o architecture.html
 tect build system.tect -o architecture.tex
 ```
 
-### 4. Examples
+### 4. Collection expansion and complexity
+
+Tect keeps collection sizes out of the language syntax. The architecture
+analyzer cannot inspect component data, so concrete cardinalities can be
+provided as build metadata when known. Output branch indices are zero-based.
+
+For example, if `GenerateParagraphs` produces `[Paragraph]` and
+`GenerateAnnotations` produces `[Annotation]`, the following estimates
+12 combinations for a consumer that requires one `Paragraph` and one
+`Annotation`:
+
+```bash
+tect build system.tect -o architecture.json \
+  --collection-size GenerateParagraphs:0:Paragraph=3 \
+  --collection-size GenerateAnnotations:0:Annotation=4
+```
+
+The JSON graph includes a `complexity` report with static graph size,
+branching, abstract analysis work, and per-consumer Cartesian expansion
+estimates. Missing or ambiguous cardinalities remain unknown; the analyzer
+does not invent sizes or claim to execute component invocations.
+
+### 5. Examples
 
 Some examples are available in the [Examples](https://github.com/tesserato/Tect/tree/main/examples) folder.
 

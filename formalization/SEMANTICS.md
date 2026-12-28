@@ -46,10 +46,25 @@ declaration slots and are not reused for new runtime occurrences.
 
 ## 4. Cardinality and expansion
 
-A unitary input matched against an available collection token marks the
-consuming function as expanded. Outputs from a later invocation of an
-expanded function are marked as collections. `[Symbol]` retains this
-collection/expansion meaning; it is not a general-purpose list type.
+`[Symbol]` marks a collection-valued contract. It is not a general-purpose
+list type and does not declare a member count. A unitary input matched against
+a collection-valued output can trigger expansion semantics.
+
+A collection instance is scoped to one producer invocation and output branch.
+Occurrences from separate producer invocations are not implicitly aggregated.
+For a consumer whose unitary input requirements are matched against collection dimensions of sizes `n1`, `n2`, ..., `nk`,
+the operational expansion is the Cartesian product, with
+`n1 * n2 * ... * nk` invocations. An empty dimension yields no invocations.
+
+The current architecture analyzer does not execute components or inspect their
+data, so it cannot discover concrete collection sizes. It reports symbolic
+expansion when sizes are unavailable and can calculate a concrete estimate
+when a host supplies unambiguous cardinality metadata keyed by producer,
+output branch, and artifact kind. The abstract Lean model formalizes Cartesian
+combination counts; it does not claim that the current Rust analyzer executes
+one concrete invocation per member.
+
+The normative details are in [COLLECTION_EXPANSION.md](COLLECTION_EXPANSION.md).
 
 ## 5. Cycles and bounded analysis
 
