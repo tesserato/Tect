@@ -31,6 +31,11 @@ The Lean project uses the standard library only.
 - `Tect/Universality/CounterMachineEncoding.lean`: translation of machine
   instructions into abstract function nodes with branch-specific successors,
   with proved one-step and finite-fuel execution correspondence.
+- `Tect/Universality/LambdaCalculus.lean`: named untyped lambda terms,
+  capture-avoiding substitution, compatible beta reduction, and basic
+  identity, constant-function, and higher-order reduction examples.
+- `LAMBDA_FEASIBILITY.md`: scope and findings of the attempt to encode
+  lambda calculus using the existing Tect model.
 - `Tect.lean`: public import entry point.
 
 ## Graph execution rules
@@ -73,3 +78,12 @@ that abstract encoding. It also does not yet include a machine-checked
 Turing-machine-to-two-counter reduction. The two-counter universality result
 must not be claimed as fully proved until that reduction (or an explicit,
 reviewed external theorem dependency) is included.
+
+## Lambda-calculus feasibility boundary
+
+The lambda-calculus module formalizes the source calculus and representative
+beta reductions. The feasibility study finds that the existing Tect runtime
+has no first-class closure value or runtime substitution operation. It
+therefore does not yet provide a direct compositional encoding of higher-order
+lambda terms. See [LAMBDA_FEASIBILITY.md](LAMBDA_FEASIBILITY.md) for the
+precise scope of this finding and the remaining proof obligations.
