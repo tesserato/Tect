@@ -335,6 +335,15 @@ impl Flow {
             }
         }
 
+        // Keep the static graph available to the editor, but never execute an
+        // IR whose parsing, imports, or symbol resolution already failed.
+        if structure.diagnostics.iter().any(|diagnostic|
+            diagnostic.severity == DiagnosticSeverity::ERROR
+        ) {
+            self.status = FlowStatus::Blocked;
+            return self.finish_graph();
+        }
+
         let Some(entry_name) = structure.entrypoint.as_deref() else {
             self.status = FlowStatus::Blocked;
             if structure.diagnostics.iter().all(|d| d.severity != DiagnosticSeverity::ERROR) {

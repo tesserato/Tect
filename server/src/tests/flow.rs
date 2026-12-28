@@ -237,3 +237,20 @@ fn missing_main_makes_graph_analysis_blocked() {
     workspace.structure.diagnostics.extend(flow.diagnostics.clone());
     assert_eq!(flow.status, FlowStatus::Blocked);
 }
+
+#[test]
+fn unresolved_next_blocks_execution_but_keeps_the_static_graph() {
+    let source = "\\
+variable Input
+variable Output
+function main Input
+    > Output next MissingFunction
+";
+    let (workspace, flow) = simulate("unresolved-next", source);
+    assert_eq!(flow.status, FlowStatus::Blocked);
+    assert!(errors(&workspace).iter().any(|message|
+        message.contains("Undefined function: 'MissingFunction'")
+    ));
+    let main = workspace.structure.catalog["main"].uid;
+    assert!(flow.edges.iter().any(|edge| edge.from_node_uid == main));
+}
