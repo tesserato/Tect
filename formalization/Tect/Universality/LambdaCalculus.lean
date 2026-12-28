@@ -1,0 +1,119 @@
+import Tect.Core.Types
+
+namespace Tect.Universality
+
+/--
+Untyped lambda terms with named binders.
+
+Names are natural numbers. Substitution below is capture-avoiding: when a
+binder would capture a free variable of the replacement, the binder is
+renamed to a fresh name before substitution proceeds.
+-/
+inductive LambdaTerm where
+  | var (name : Nat)
+  | lam (parameter : Nat) (body : LambdaTerm)
+  | app (function argument : LambdaTerm)
+  deriving DecidableEq, Repr
+
+open LambdaTerm
+
+/-- Free variable names, retaining duplicates because only membership matters. -/
+def freeVariables : LambdaTerm → List Nat
+  | .var name => [name]
+  | .lam parameter body =>
+      (freeVariables body).filter (fun name => name != parameter)
+  | .app function argument =>
+      freeVariables function ++ freeVariables argument
+
+/-- Every name occurring either as a variable or as a binder. -/
+def allNames : LambdaTerm → List Nat
+  | .var name => [name]
+  | .lam parameter body => parameter :: allNames body
+  | .app function argument => allNames function ++ allNames argument
+
+/-- Choose a name strictly greater than every name in the supplied list. -/
+def freshName (names : List Nat) : Nat :=
+  names.foldl max 0 + 1
+
+/--
+Rename occurrences bound by an enclosing binder. A nested binder with the
+same name shadows that enclosing binder, so its body is left unchanged.
+-/
+def renameBound (oldName newName : Nat) : LambdaTerm → LambdaTerm
+  | .var name =>
+      if name == oldName then .var newName else .var name
+  | .lam parameter body =>
+      if parameter == oldName then
+        .lam parameter body
+      else
+        .lam parameter (renameBound oldName newName body)
+  | .app function argument =>
+      .app (renameBound oldName newName function)
+        (renameBound oldName newName argument)
+
+/--
+Capture-avoiding substitution of a replacement for free occurrences of a
+name. Bound occurrences are protected by their binder; conflicting binders
+are alpha-renamed using a name fresh for both terms.
+-/
+def substitute (name : Nat) (replacement : LambdaTerm) :
+    LambdaTerm → LambdaTerm
+  | .var candidate =>
+      if candidate == name then replacement else .var candidate
+  | .app function argument =>
+      .app (substitute name replacement function)
+        (substitute name replacement argument)
+  | .lam parameter body =>
+      if parameter == name then
+        .lam parameter body
+      else if (freeVariables replacement).contains parameter then
+        let fresh := freshName
+          (allNames body ++ allNames replacement ++ [name, parameter])
+        .lam fresh
+          (substitute name replacement (renameBound parameter fresh body))
+      else
+        .lam parameter (substitute name replacement body)
+
+/--
+Full compatible beta reduction: a redex may contract at the root, in either
+side of an application, or beneath an abstraction.
+-/
+inductive Beta : LambdaTerm → LambdaTerm → Prop where
+  | contract {parameter body argument} :
+      Beta (.app (.lam parameter body) argument)
+        (substitute parameter argument body)
+  | applicationFunction {function function' argument} :
+      Beta function function' →
+      Beta (.app function argument) (.app function' argument)
+  | applicationArgument {function argument argument'} :
+      Beta argument argument' →
+      Beta (.app function argument) (.app function argument')
+  | abstraction {parameter body body'} :
+      Beta body body' →
+      Beta (.lam parameter body) (.lam parameter body')
+
+/-- The identity function applied to a free variable reduces to that variable. -/
+theorem identity_application :
+    Beta (.app (.lam 0 (.var 0)) (.var 1)) (.var 1) := by
+  apply Beta.contract
+  simp [substitute]
+
+/-- The first beta step of a higher-order application substitutes a function. -/
+theorem higher_order_application :
+    Beta
+      (.app
+        (.lam 0 (.lam 1 (.app (.var 0) (.var 1))))
+        (.lam 2 (.var 2)))
+      (.lam 1 (.app (.lam 2 (.var 2)) (.var 1))) := by
+  apply Beta.contract
+  simp [substitute, freeVariables]
+
+/-- A constant function discards its argument and returns its captured variable. -/
+theorem constant_application :
+    Beta
+      (.app (.lam 0 (.var 1)) (.var 2))
+      (.var 1) := by
+  apply Beta.contract
+  simp [substitute]
+
+end Tect.Universality

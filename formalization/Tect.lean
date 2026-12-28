@@ -4,3 +4,4 @@ import Tect.Properties.Execution
 import Tect.Refinement.RustEngine
 import Tect.Universality.CounterMachine
 import Tect.Universality.CounterMachineEncoding
+import Tect.Universality.LambdaCalculus
