@@ -339,6 +339,11 @@ impl InvocationPlanner {
         })
     }
 
+    #[cfg(test)]
+    pub fn planned_count(&self) -> usize {
+        self.remaining
+    }
+
 }
 
 impl Iterator for InvocationPlanner {
@@ -413,6 +418,7 @@ mod tests {
             CollectionInput { input_index: 0, collection: collection(1, 11, &[1, 2, 3]) },
             CollectionInput { input_index: 1, collection: collection(2, 12, &[4, 5, 6, 7]) },
         ]);
+        assert_eq!(plan.planned_count(), 12);
         let invocations: Vec<_> = plan.collect();
 
         assert_eq!(invocations.len(), 12);
@@ -453,6 +459,7 @@ mod tests {
             input_index: 0,
             collection: collection(1, 11, &[]),
         }]);
+        assert_eq!(plan.planned_count(), 0);
         assert_eq!(plan.count(), 0);
     }
 

@@ -555,6 +555,23 @@ impl Flow {
         }
     }
 
+    /// Overrides the transition budget for analysis tests.
+    #[cfg(test)]
+    pub fn with_max_transitions(mut self, max_transitions: usize) -> Self {
+        self.max_transitions = max_transitions;
+        self
+    }
+
+    /// Overrides the expanded invocation budget for analysis tests.
+    ///
+    /// An exact expansion larger than this limit remains represented as a
+    /// bounded expansion group and marks the analysis incomplete.
+    #[cfg(test)]
+    pub fn with_max_expanded_invocations(mut self, max_expanded_invocations: usize) -> Self {
+        self.max_expanded_invocations = max_expanded_invocations;
+        self
+    }
+
     /// Supplies collection cardinalities as architectural-analysis metadata.
     ///
     /// Keys identify producer output contracts, not source-language symbols.
