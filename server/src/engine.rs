@@ -28,9 +28,9 @@ pub struct Leftovers {
 /// Status of bounded graph analysis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlowStatus {
-    /// Every explored path reached a terminal or blocked state.
+    /// Every explored path reached a terminal state without unresolved errors.
     Complete,
-    /// At least one path could not execute a required successor.
+    /// A path could not execute a required successor, or the root entry point is invalid.
     Blocked,
     /// A recurrence or analysis limit left at least one path unresolved.
     Incomplete,
@@ -336,6 +336,7 @@ impl Flow {
         }
 
         let Some(entry_name) = structure.entrypoint.as_deref() else {
+            self.status = FlowStatus::Blocked;
             if structure.diagnostics.iter().all(|d| d.severity != DiagnosticSeverity::ERROR) {
                 self.diagnostics.push(DiagnosticWithContext {
                     file_id: 0,
@@ -349,9 +350,25 @@ impl Flow {
             return self.finish_graph();
         };
         let Some(entry) = structure.catalog.get(entry_name).cloned() else {
+            self.status = FlowStatus::Blocked;
+            self.diagnostics.push(DiagnosticWithContext {
+                file_id: 0,
+                span: None,
+                message: format!("The root entry point '{}' does not resolve to a function.", entry_name),
+                severity: DiagnosticSeverity::ERROR,
+                tags: vec![],
+            });
             return self.finish_graph();
         };
         let Some(entry_node) = nodes_by_uid.get(&entry.uid).cloned() else {
+            self.status = FlowStatus::Blocked;
+            self.diagnostics.push(DiagnosticWithContext {
+                file_id: 0,
+                span: None,
+                message: format!("The root entry point '{}' has no graph node.", entry_name),
+                severity: DiagnosticSeverity::ERROR,
+                tags: vec![],
+            });
             return self.finish_graph();
         };
 

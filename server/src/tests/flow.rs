@@ -174,3 +174,66 @@ function RightEnd Right
     assert_eq!(flow.status, FlowStatus::Incomplete);
     assert_eq!(flow.pools.len(), 2, "both pending branch states must be retained");
 }
+
+#[test]
+fn explicit_next_constrains_execution_without_removing_data_edges() {
+    let source = "\
+variable Input
+variable Routed
+variable ExplicitResult
+variable InferredResult
+function main Input
+    > Routed next Explicit
+function Inferred Routed
+    > InferredResult
+function Explicit Routed
+    > ExplicitResult
+";
+    let (workspace, flow) = simulate("explicit-next-constraint", source);
+    assert!(errors(&workspace).is_empty(), "{:?}", errors(&workspace));
+    let main = workspace.structure.catalog["main"].uid;
+    let inferred = workspace.structure.catalog["Inferred"].uid;
+    let explicit = workspace.structure.catalog["Explicit"].uid;
+    assert!(flow.edges.iter().any(|edge| edge.from_node_uid == main && edge.to_node_uid == inferred && edge.relation == EdgeRelation::DataFlow));
+    assert!(flow.edges.iter().any(|edge| edge.from_node_uid == main && edge.to_node_uid == explicit && edge.relation == EdgeRelation::ControlFlow));
+    let produced: Vec<String> = flow.pools.iter().flat_map(|pool| pool.variables.iter().map(|token| token.kind.name().to_string())).collect();
+    assert!(produced.contains(&"ExplicitResult".to_string()), "{produced:?}");
+    assert!(!produced.contains(&"InferredResult".to_string()), "an explicit next must constrain this branch: {produced:?}");
+    assert_eq!(flow.status, FlowStatus::Complete);
+}
+
+#[test]
+fn absent_next_explores_all_runnable_inferred_successors() {
+    let source = "\
+variable Input
+variable Shared
+variable LeftResult
+variable RightResult
+function UseRight Shared
+    > RightResult
+function UseLeft Shared
+    > LeftResult
+function Produce Input
+    > Shared
+function main Input
+    > Input next Produce
+";
+    let (workspace, flow) = simulate("inferred-fan-out", source);
+    assert!(errors(&workspace).is_empty(), "{:?}", errors(&workspace));
+    assert_eq!(flow.status, FlowStatus::Complete);
+    assert!(flow.pools.iter().any(|pool| pool.variables.iter().any(|token| token.kind.name() == "LeftResult")));
+    assert!(flow.pools.iter().any(|pool| pool.variables.iter().any(|token| token.kind.name() == "RightResult")));
+}
+
+#[test]
+fn missing_main_makes_graph_analysis_blocked() {
+    let mut workspace = analyze_files(
+        "flow-without-main",
+        &[("root.tect", "variable Input\nfunction Producer Input\n    > Output\n")],
+        "root.tect",
+    );
+    let mut flow = Flow::new(true);
+    flow.simulate(&workspace.structure);
+    workspace.structure.diagnostics.extend(flow.diagnostics.clone());
+    assert_eq!(flow.status, FlowStatus::Blocked);
+}
