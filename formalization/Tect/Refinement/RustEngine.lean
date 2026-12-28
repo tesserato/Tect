@@ -79,27 +79,12 @@ def RefinementInvariant (pool : RustPoolView) : Prop :=
 end RustPoolView
 
 /--
-The core matcher and the Rust matcher both have an atomic failure contract:
-a failed attempt does not expose a partially consumed state.
-
-For the core evaluator this is implemented by returning `none`; the Rust
-engine likewise delays mutation until it has established that no requirements
-are missing. The theorem records the core side of that shared contract.
--/
-theorem core_failed_match_is_atomic
-    (program : Program) (requirements available : List Token)
-    (used : List TokenId)
-    (failed : matchInputs program requirements available used = none) :
-    matchInputs program requirements available used = none := by
-  exact failed
-
-/--
 For a single required input, the core transition applies the kind-specific
 consumption rule and records a used constant. This is the current proven
 single-input bridge point; a multi-input refinement theorem is intentionally
 not claimed here.
 -/
-theorem single_input_projection_agrees
+theorem single_input_core_match_effect
     (program : Program) (required actual : Token) (pool : RustPoolView)
     (kind : ArtifactKind)
     (candidate :
