@@ -47,3 +47,38 @@ pub fn npx_executable() -> &'static str {
         "npx"
     }
 }
+
+/// Capture a command's output while preserving a useful error when it cannot start or fails.
+pub fn capture<I, S>(
+    program: &str,
+    args: I,
+    working_directory: &Path,
+) -> Result<std::process::Output>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let output = Command::new(program)
+        .args(args)
+        .current_dir(working_directory)
+        .output()
+        .with_context(|| {
+            format!(
+                "failed to start '{program}' in {}",
+                working_directory.display()
+            )
+        })?;
+
+    if output.status.success() {
+        Ok(output)
+    } else {
+        anyhow::bail!(
+            "command '{program}' failed with exit status {}: {}",
+            output
+                .status
+                .code()
+                .map_or_else(|| "terminated by signal".to_owned(), |code| code.to_string()),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+    }
+}
