@@ -140,19 +140,19 @@ function Join Result
 fn the_analysis_budget_preserves_the_entire_pending_frontier() {
     let source = "\\
 variable Start
+variable Left
+variable Right
 variable LeftResult
 variable RightResult
-variable LeftDone
-variable RightDone
 function main
-    > Start next Fork
-function Fork Start
-    > LeftResult next LeftEnd
-    | RightResult next RightEnd
-function LeftEnd LeftResult
-    > LeftDone
-function RightEnd RightResult
-    > RightDone
+    > Start next First
+function First Start
+    > Left next LeftEnd
+    | Right next RightEnd
+function LeftEnd Left
+    > LeftResult
+function RightEnd Right
+    > RightResult
 ";
     let mut workspace = analyze_files("budget-frontier", &[("root.tect", source)], "root.tect");
     assert_eq!(
