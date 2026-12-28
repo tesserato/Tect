@@ -108,6 +108,7 @@ impl TokenPool {
     pub fn try_to_consume(&mut self, requirements: Vec<Token>, destination: Arc<Node>) -> Consumed {
         let mut edges = Vec::new();
         let mut consumed_in_step: Vec<Token> = Vec::new();
+        let mut missing = Vec::new();
         let mut trigger_expansion = false;
 
         for req in &requirements {
@@ -123,33 +124,28 @@ impl TokenPool {
                 .find(|t| t.kind.uid() == req.kind.uid() && !consumed_in_step.contains(t))
                 .cloned();
 
-            if let Some(t) = matched {
-                if let Some(origin) = self.token_to_origin_node.get(&t.uid) {
-                    if req.cardinality == Cardinality::Unitary
-                        && t.cardinality == Cardinality::Collection
-                    {
-                        trigger_expansion = true;
+            match matched {
+                Some(t) => {
+                    if let Some(origin) = self.token_to_origin_node.get(&t.uid) {
+                        if req.cardinality == Cardinality::Unitary
+                            && t.cardinality == Cardinality::Collection
+                        {
+                            trigger_expansion = true;
+                        }
+                        edges.push(Edge {
+                            from_node_uid: origin.uid,
+                            to_node_uid: destination.uid,
+                            token: t.clone(),
+                            relation: EdgeRelation::DataFlow,
+                        });
+                        consumed_in_step.push(t);
+                    } else {
+                        missing.push(req.clone());
                     }
-                    edges.push(Edge {
-                        from_node_uid: origin.uid,
-                        to_node_uid: destination.uid,
-                        token: t.clone(),
-                        relation: EdgeRelation::DataFlow,
-                    });
-                    consumed_in_step.push(t);
                 }
+                None => missing.push(req.clone()),
             }
         }
-
-        let missing: Vec<Token> = requirements
-            .iter()
-            .filter(|req| {
-                !consumed_in_step
-                    .iter()
-                    .any(|c| c.kind.uid() == req.kind.uid())
-            })
-            .cloned()
-            .collect();
 
         if missing.is_empty() {
             if trigger_expansion {
