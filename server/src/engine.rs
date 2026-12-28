@@ -1093,7 +1093,7 @@ impl Flow {
             } else if matched.required_cardinality == Cardinality::Collection
                 && matched.token.cardinality == Cardinality::Collection
             {
-                let collection_id = pool.collection_provenance(&matched.token.uid)
+                let collection_id = pool.collection_provenance(matched.token.uid)
                     .map(|collection| collection.id)
                     .unwrap_or(CollectionInstanceId(u64::from(matched.token.uid)));
                 ordinary_inputs.push(InputBinding::Collection {
