@@ -40,7 +40,7 @@ pub fn run(context: &ProjectContext, command: VscodeCommand) -> Result<()> {
     match command {
         VscodeCommand::BuildServer { target } => build_server(context, &target),
         VscodeCommand::StageBinary { target, source } => {
-            stage_binary(context, &target, source.as_deref())
+            stage_binary(context, &target, source.as_deref()).map(|_| ())
         }
         VscodeCommand::Prepare => prepare(context),
         VscodeCommand::Compile => compile(context),
