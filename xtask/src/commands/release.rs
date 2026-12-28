@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use crate::cli::ReleaseCommand;
 use crate::context::ProjectContext;
-use crate::process::{capture, run};
+use crate::process::{capture, run as run_process};
 
 pub fn run(context: &ProjectContext, command: ReleaseCommand) -> Result<()> {
     match command {
@@ -41,7 +41,7 @@ fn version_from_metadata(metadata: &Value) -> Result<String> {
 }
 
 fn inspect(context: &ProjectContext) -> Result<()> {
-    run(
+    run_process(
         "cargo",
         ["package", "--package", "Tect", "--list", "--allow-dirty"],
         context.root(),
@@ -98,12 +98,12 @@ fn validate_release_state(context: &ProjectContext, version: &str) -> Result<Str
 }
 
 fn build_release_artifacts(context: &ProjectContext) -> Result<()> {
-    run(
+    run_process(
         "cargo",
         ["doc", "--package", "Tect", "--no-deps"],
         context.root(),
     )?;
-    run(
+    run_process(
         "cargo",
         ["package", "--package", "Tect", "--allow-dirty"],
         context.root(),
@@ -129,10 +129,10 @@ fn publish(context: &ProjectContext, confirmed_version: &str) -> Result<()> {
     let branch = validate_release_state(context, &version)?;
     build_release_artifacts(context)?;
 
-    run("git", ["push", "origin", &branch], context.root())
+    run_process("git", ["push", "origin", &branch], context.root())
         .context("could not push the release branch")?;
 
-    run(
+    run_process(
         "cargo",
         ["publish", "--package", "Tect"],
         context.root(),
@@ -141,7 +141,7 @@ fn publish(context: &ProjectContext, confirmed_version: &str) -> Result<()> {
 
     let tag = format!("v{version}");
     let message = format!("Release version {version}");
-    run(
+    run_process(
         "git",
         ["tag", "-a", &tag, "-m", &message],
         context.root(),
@@ -150,7 +150,7 @@ fn publish(context: &ProjectContext, confirmed_version: &str) -> Result<()> {
         format!("crate v{version} was published, but creating Git tag '{tag}' failed")
     })?;
 
-    run("git", ["push", "origin", &tag], context.root())
+    run_process("git", ["push", "origin", &tag], context.root())
         .with_context(|| {
             format!("crate v{version} was published and tagged locally, but pushing '{tag}' failed")
         })?;

@@ -6,7 +6,7 @@ mod run;
 mod vscode;
 mod toolchain;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 
 use crate::cli::{Command, DepsCommand, ReleaseCommand, ToolchainCommand, VscodeCommand};
 use crate::context::ProjectContext;

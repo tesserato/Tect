@@ -167,7 +167,7 @@ fn package(context: &ProjectContext, target: &str) -> Result<()> {
     prepare(context)?;
 
     let extension_dir = context.extension_dir();
-    run(npm_executable(), ["ci"], &extension_dir)?;
+    run_process(npm_executable(), ["ci"], &extension_dir)?;
     run(npm_executable(), ["run", "compile"], &extension_dir)?;
     run(npm_executable(), ["run", "package"], &extension_dir)?;
     run_process(
@@ -217,7 +217,7 @@ fn install(context: &ProjectContext, requested_vsix: Option<&Path>) -> Result<()
         .context("VSIX path is not valid UTF-8")?
         .to_owned();
     let code = if cfg!(windows) { "code.cmd" } else { "code" };
-    run(code, ["--install-extension", &vsix, "--force"], context.root())
+    run_process(code, ["--install-extension", &vsix, "--force"], context.root())
 }
 
 fn update_dependencies(context: &ProjectContext) -> Result<()> {
