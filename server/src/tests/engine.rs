@@ -116,16 +116,6 @@ fn imported_architecture_examples_resolve_and_execute_from_main() {
         }
         let mut flow = Flow::new(true);
         flow.simulate(&workspace.structure);
-        if input_path.ends_with("main.tect") {
-            for (index, pool) in flow.pools.iter().enumerate() {
-                eprintln!(
-                    "FINAL POOL {index}: variables={:?}, errors={:?}, constants={:?}",
-                    pool.variables.iter().map(|token| token.kind.name()).collect::<Vec<_>>(),
-                    pool.errors.iter().map(|token| token.kind.name()).collect::<Vec<_>>(),
-                    pool.constants.iter().map(|token| token.kind.name()).collect::<Vec<_>>()
-                );
-            }
-        }
         let execution_errors: Vec<_> = flow.diagnostics.iter()
             .filter(|diagnostic| diagnostic.severity == DiagnosticSeverity::ERROR)
             .map(|diagnostic| diagnostic.message.clone())

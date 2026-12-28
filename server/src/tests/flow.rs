@@ -152,7 +152,13 @@ function RightEnd Shared
     > RightResult
 ";
     let mut workspace = analyze_files("budget-frontier", &[("root.tect", source)], "root.tect");
-    assert_eq!(workspace.structure.entrypoint.as_deref(), Some("main"));
+    assert_eq!(
+        workspace.structure.entrypoint.as_deref(),
+        Some("main"),
+        "catalog={:?}; diagnostics={:?}",
+        workspace.structure.catalog.keys().collect::<Vec<_>>(),
+        workspace.structure.diagnostics.iter().map(|d| d.message.clone()).collect::<Vec<_>>()
+    );
     let main = workspace.structure.catalog.get("main").expect("main must be analyzed");
     assert_eq!(main.produces.len(), 1, "main IR: {main:#?}");
     assert_eq!(main.produces[0].len(), 1, "main output IR: {main:#?}");

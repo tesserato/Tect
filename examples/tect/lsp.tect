@@ -11,7 +11,8 @@ group LSP
 
 # **LSP Message**
 # JSON-RPC messages exchanged with Client.
-variable LSPMessage
+variable LSPEvent
+variable LSPResponse
 
 # ------------------------------------------------------------
 # Functions
@@ -19,13 +20,13 @@ variable LSPMessage
 
 # **Handle Did Change**
 # Responds to text edits.
-LSP function HandleDidChange LSPMessage
+LSP function HandleDidChange LSPEvent
     > URI, RawContent next GetId
 
 # **Publish Diagnostics**
 # Sends errors back to the editor.
 LSP function PublishDiagnostics [Diagnostic]
-    > LSPMessage
+    > LSPResponse
 
 # **Get Visual Graph**
 # Custom Request handler for graph data.
