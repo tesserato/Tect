@@ -3,8 +3,8 @@ mod deps;
 mod lint;
 mod release;
 mod run;
-mod vscode;
 mod toolchain;
+mod vscode;
 
 use anyhow::Result;
 

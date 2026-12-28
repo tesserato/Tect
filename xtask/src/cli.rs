@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
+use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 use crate::commands;
 use crate::context::ProjectContext;
-use anyhow::Result;
 
 #[derive(Debug, Parser)]
 #[command(name = "xtask", about = "Tect development and maintenance tasks")]

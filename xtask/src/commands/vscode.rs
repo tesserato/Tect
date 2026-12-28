@@ -168,8 +168,8 @@ fn package(context: &ProjectContext, target: &str) -> Result<()> {
 
     let extension_dir = context.extension_dir();
     run_process(npm_executable(), ["ci"], &extension_dir)?;
-    run(npm_executable(), ["run", "compile"], &extension_dir)?;
-    run(npm_executable(), ["run", "package"], &extension_dir)?;
+    run_process(npm_executable(), ["run", "compile"], &extension_dir)?;
+    run_process(npm_executable(), ["run", "package"], &extension_dir)?;
     run_process(
         npx_executable(),
         ["@vscode/vsce", "package"],
@@ -227,7 +227,7 @@ fn update_dependencies(context: &ProjectContext) -> Result<()> {
         ["npm-check-updates", "-u", "--deep"],
         &extension_dir,
     )?;
-    run(npm_executable(), ["install"], &extension_dir)
+    run_process(npm_executable(), ["install"], &extension_dir)
 }
 
 #[cfg(test)]

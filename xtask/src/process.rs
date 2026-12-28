@@ -10,10 +10,18 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .current_dir(working_directory);
+    // npm, npx and the VS Code CLI are Windows command shims rather than
+    // executables. Route those through cmd.exe; native programs run directly.
+    let mut command = if cfg!(windows)
+        && (program.ends_with(".cmd") || program.ends_with(".bat"))
+    {
+        let mut command = Command::new("cmd.exe");
+        command.args(["/D", "/C", program]);
+        command
+    } else {
+        Command::new(program)
+    };
+    command.args(args).current_dir(working_directory);
 
     eprintln!("> {:?}", command);
     let status = command
