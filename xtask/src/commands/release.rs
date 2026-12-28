@@ -60,11 +60,7 @@ fn ensure_clean_worktree(context: &ProjectContext) -> Result<()> {
 }
 
 fn current_branch(context: &ProjectContext) -> Result<String> {
-    let output = capture(
-        "git",
-        ["rev-parse", "--abbrev-ref", "HEAD"],
-        context.root(),
-    )?;
+    let output = capture("git", ["rev-parse", "--abbrev-ref", "HEAD"], context.root())?;
     let branch = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     if branch.is_empty() || branch == "HEAD" {
         bail!("cannot release from a detached HEAD; check out a named branch first");
@@ -137,21 +133,12 @@ fn publish(context: &ProjectContext, confirmed_version: &str) -> Result<()> {
     run_process("git", ["push", "origin", &branch], context.root())
         .context("could not push the release branch")?;
 
-    run_process(
-        "cargo",
-        ["publish", "--package", "Tect"],
-        context.root(),
-    )
-    .context("crate publication failed; no release tag was created")?;
+    run_process("cargo", ["publish", "--package", "Tect"], context.root())
+        .context("crate publication failed; no release tag was created")?;
 
     let tag = format!("v{version}");
     let message = format!("Release version {version}");
-    run_process(
-        "git",
-        ["tag", "-a", &tag, "-m", &message],
-        context.root(),
-    )
-    .with_context(|| {
+    run_process("git", ["tag", "-a", &tag, "-m", &message], context.root()).with_context(|| {
         format!("crate v{version} was published, but creating Git tag '{tag}' failed")
     })?;
 

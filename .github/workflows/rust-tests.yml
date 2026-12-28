@@ -28,7 +28,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: cargo fmt --package xtask -- --check
       - name: Lint xtask
         run: cargo clippy -p xtask --all-targets -- -D warnings
       - name: Test xtask

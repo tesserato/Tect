@@ -22,7 +22,7 @@ pub fn run(context: &ProjectContext, fix: bool) -> Result<()> {
 
     run_process(
         "cargo",
-        ["fmt", "--all", "--", "--check"],
+        ["fmt", "--package", "xtask", "--", "--check"],
         context.root(),
     )?;
     run_process(

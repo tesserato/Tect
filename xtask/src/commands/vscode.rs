@@ -97,22 +97,16 @@ fn build_server(context: &ProjectContext, target: &str) -> Result<()> {
     )
 }
 
-fn stage_binary(
-    context: &ProjectContext,
-    target: &str,
-    source: Option<&Path>,
-) -> Result<PathBuf> {
+fn stage_binary(context: &ProjectContext, target: &str, source: Option<&Path>) -> Result<PathBuf> {
     let target = target_info(target)?;
-    let source = source
-        .map(|path| context.resolve(path))
-        .unwrap_or_else(|| {
-            context
-                .root()
-                .join("target")
-                .join(target.triple)
-                .join("release")
-                .join(target.executable)
-        });
+    let source = source.map(|path| context.resolve(path)).unwrap_or_else(|| {
+        context
+            .root()
+            .join("target")
+            .join(target.triple)
+            .join("release")
+            .join(target.executable)
+    });
     if !source.is_file() {
         bail!("Tect server binary does not exist: {}", source.display());
     }
@@ -252,7 +246,11 @@ fn install(context: &ProjectContext, requested_vsix: Option<&Path>) -> Result<()
         .context("VSIX path is not valid UTF-8")?
         .to_owned();
     let code = if cfg!(windows) { "code.cmd" } else { "code" };
-    run_process(code, ["--install-extension", &vsix, "--force"], context.root())
+    run_process(
+        code,
+        ["--install-extension", &vsix, "--force"],
+        context.root(),
+    )
 }
 
 fn update_dependencies(context: &ProjectContext) -> Result<()> {
@@ -272,7 +270,9 @@ mod tests {
     #[test]
     fn maps_all_supported_targets_to_extension_asset_names() {
         assert_eq!(
-            target_info("x86_64-unknown-linux-gnu").unwrap().staged_filename,
+            target_info("x86_64-unknown-linux-gnu")
+                .unwrap()
+                .staged_filename,
             "tect-x86_64-unknown-linux-gnu"
         );
         assert_eq!(

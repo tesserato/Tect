@@ -12,9 +12,7 @@ where
 {
     // npm, npx and the VS Code CLI are Windows command shims rather than
     // executables. Route those through cmd.exe; native programs run directly.
-    let mut command = if cfg!(windows)
-        && (program.ends_with(".cmd") || program.ends_with(".bat"))
-    {
+    let mut command = if cfg!(windows) && (program.ends_with(".cmd") || program.ends_with(".bat")) {
         let mut command = Command::new("cmd.exe");
         command.args(["/D", "/C", program]);
         command
@@ -36,9 +34,10 @@ where
     } else {
         anyhow::bail!(
             "command '{program}' failed with exit status {}",
-            status
-                .code()
-                .map_or_else(|| "terminated by signal".to_owned(), |code| code.to_string())
+            status.code().map_or_else(
+                || "terminated by signal".to_owned(),
+                |code| code.to_string()
+            )
         )
     }
 }
@@ -85,10 +84,10 @@ where
     } else {
         anyhow::bail!(
             "command '{program}' failed with exit status {}: {}",
-            output
-                .status
-                .code()
-                .map_or_else(|| "terminated by signal".to_owned(), |code| code.to_string()),
+            output.status.code().map_or_else(
+                || "terminated by signal".to_owned(),
+                |code| code.to_string()
+            ),
             String::from_utf8_lossy(&output.stderr).trim()
         )
     }
