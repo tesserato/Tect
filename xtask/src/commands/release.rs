@@ -21,6 +21,10 @@ fn package_version(context: &ProjectContext) -> Result<String> {
     )?;
     let metadata: Value =
         serde_json::from_slice(&output.stdout).context("Cargo returned invalid metadata JSON")?;
+    version_from_metadata(&metadata)
+}
+
+fn version_from_metadata(metadata: &Value) -> Result<String> {
     let packages = metadata
         .get("packages")
         .and_then(Value::as_array)
@@ -160,19 +164,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_the_version_of_the_tact_package_from_cargo_metadata() {
+    fn extracts_the_tect_package_version_from_cargo_metadata() {
         let metadata = serde_json::json!({
             "packages": [
                 {"name": "xtask", "version": "0.1.0"},
                 {"name": "Tect", "version": "0.0.8"}
             ]
         });
-        let package = metadata["packages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|package| package["name"] == "Tect")
-            .unwrap();
-        assert_eq!(package["version"].as_str(), Some("0.0.8"));
+        assert_eq!(version_from_metadata(&metadata).unwrap(), "0.0.8");
     }
 }

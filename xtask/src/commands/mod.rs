@@ -1,8 +1,10 @@
 mod build;
+mod deps;
 mod lint;
 mod release;
 mod run;
 mod vscode;
+mod toolchain;
 
 use anyhow::{bail, Result};
 
@@ -17,10 +19,10 @@ pub fn run(context: &ProjectContext, command: Command) -> Result<()> {
         Command::Vscode { command } => vscode::run(context, command),
         Command::Release { command } => release::run(context, command),
         Command::Deps { command } => match command {
-            DepsCommand::Update => bail!("the dependency task has not been migrated yet"),
+            DepsCommand::Update => deps::run(context),
         },
         Command::Toolchain { command } => match command {
-            ToolchainCommand::Update => bail!("the toolchain task has not been migrated yet"),
+            ToolchainCommand::Update => toolchain::run(context),
         },
     }
 }
