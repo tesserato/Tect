@@ -143,7 +143,8 @@ variable Shared
 variable LeftResult
 variable RightResult
 function main
-    > Shared
+    > Shared next LeftEnd
+    | Shared next RightEnd
 function LeftEnd Shared
     > LeftResult
 function RightEnd Shared

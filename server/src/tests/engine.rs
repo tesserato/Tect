@@ -106,11 +106,13 @@ fn imported_architecture_examples_resolve_and_execute_from_main() {
             .collect();
         assert!(parse_errors.is_empty(), "{input_path}: {parse_errors:?}");
 
-        let main = workspace.structure.catalog.get("main").expect("root main");
-        eprintln!("main IR: {main:#?}");
-        for name in ["InitSourceManager", "Activate", "HandleDidChange", "GetId"] {
-            let function = workspace.structure.catalog.get(name).expect(name);
-            eprintln!("{name} IR: {function:#?}");
+        if input_path.ends_with("main.tect") {
+            let main = workspace.structure.catalog.get("main").expect("root main");
+            eprintln!("main IR: {main:#?}");
+            for name in ["InitSourceManager", "Activate", "HandleDidChange", "GetId"] {
+                let function = workspace.structure.catalog.get(name).expect(name);
+                eprintln!("{name} IR: {function:#?}");
+            }
         }
         let mut flow = Flow::new(true);
         flow.simulate(&workspace.structure);
