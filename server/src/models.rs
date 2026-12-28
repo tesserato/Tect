@@ -244,6 +244,15 @@ impl Token {
     }
 }
 
+/// An explicit successor attached to one output branch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BranchTarget {
+    /// Name of the function selected after this branch.
+    pub function_name: String,
+    /// Source location of the target reference.
+    pub span: Span,
+}
+
 /// Represents a function definition in the IR.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Function {
@@ -257,6 +266,9 @@ pub struct Function {
     pub consumes: Vec<Token>,
     /// List of tokens produced (return values), supporting multiple output paths.
     pub produces: Vec<Vec<Token>>,
+    /// Explicit successors keyed by output-branch index.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub branch_next: HashMap<usize, BranchTarget>,
     /// The logical group this function belongs to (if any).
     pub group: Option<Arc<Group>>,
 }
@@ -275,6 +287,7 @@ impl Function {
             documentation,
             consumes,
             produces,
+            branch_next: HashMap::new(),
             group,
         }
     }
@@ -290,6 +303,7 @@ impl Function {
             documentation,
             consumes: Vec::new(),
             produces: Vec::new(),
+            branch_next: HashMap::new(),
             group,
         }
     }
@@ -306,6 +320,9 @@ pub struct ProgramStructure {
     pub groups: HashMap<String, Arc<Group>>,
     /// Map of function names to Function definitions.
     pub catalog: HashMap<String, Arc<Function>>,
+    /// The root architecture's entry-point function, when one is declared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entrypoint: Option<String>,
     /// The ordered sequence of flow steps defined in the program.
     pub flow: Vec<FlowStep>,
     /// Symbol table for looking up definition spans and occurrences.

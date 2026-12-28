@@ -23,6 +23,7 @@ kw_error    = { "error" }
 kw_group    = { "group" }
 kw_function = { "function" }
 kw_import   = { "import" }
+kw_next     = { "next" }
 
 // --- Tokens ---
 token      = { collection | unitary }
@@ -50,7 +51,10 @@ group_def = { doc_line* ~ kw_group ~ ident }
 token_list = { token ~ ("," ~ token)* }
 
 /// A single output branch (starts with > for primary or | for alternate)
-output_line = { (">" | "|") ~ token_list }
+output_line = { (">" | "|") ~ token_list ~ next_clause? }
+
+/// Explicit control continuation for this output branch
+next_clause = { kw_next ~ ident }
 
 /// Function Contract Definition
 func_def = {
@@ -73,6 +77,7 @@ keyword = {
   | kw_group
   | kw_function
   | kw_import
+  | kw_next
 }
 
 // --- Root ---

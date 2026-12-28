@@ -58,8 +58,8 @@ fn format_blocks(content: &str) -> Option<String> {
         let span = pair.as_span();
         let formatted_content = match pair.as_rule() {
             Rule::func_def => format_function(pair),
-            Rule::import_stmt => pair.as_str().trim().to_string(),
-            Rule::comment | Rule::flow_step => pair.as_str().trim().to_string(),
+            Rule::import_stmt | Rule::comment | Rule::flow_step =>
+                pair.as_str().trim().to_string(),
             _ => pair.as_str().trim().to_string(), // Constants, vars, etc.
         };
 
@@ -172,7 +172,14 @@ fn format_function(pair: pest::iterators::Pair<Rule>) -> String {
                     .next()
                     .map(format_token_list)
                     .unwrap_or_default();
-                parts.push(format!("    {} {}", symbol, tokens));
+                let next = output_parts.next().map(|next_clause| {
+                    let mut next_inner = next_clause.into_inner();
+                    let _keyword = next_inner.next();
+                    next_inner.next()
+                        .map(|target| format!(" next {}", target.as_str()))
+                        .unwrap_or_default()
+                }).unwrap_or_default();
+                parts.push(format!("    {} {}{}", symbol, tokens, next));
             }
         }
     }

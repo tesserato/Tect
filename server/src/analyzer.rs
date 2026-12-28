@@ -160,6 +160,16 @@ impl Workspace {
             self.pass_resolution(*file_id);
         }
 
+        // Resolve the unique root entry point. Detailed validation is added
+        // with the removal of the legacy ordered-flow syntax.
+        if let Some(function) = self.structure.catalog.get("main") {
+            if self.structure.symbol_table.get(&function.uid)
+                .map(|meta| meta.definition_span.file_id) == Some(root_id)
+            {
+                self.structure.entrypoint = Some("main".to_string());
+            }
+        }
+
         // 4. Validation (Unused Symbols)
         self.check_unused_symbols();
     }
@@ -346,7 +356,8 @@ impl Workspace {
     ///
     /// This includes:
     /// - Parsing function signatures (inputs/outputs) and linking them to defined artifacts.
-    /// - Building the flow sequence and linking flow steps to functions.
+    /// - Resolving branch-specific control continuations.
+    /// - Building the legacy flow sequence (removed in the next migration).
     /// - Validating that all referenced symbols exist.
     fn pass_resolution(&mut self, file_id: FileId) {
         let content: &str = match self.source_manager.get_content(file_id) {
@@ -364,26 +375,6 @@ impl Workspace {
         for pair in pairs.into_inner() {
             match pair.as_rule() {
                 Rule::func_def => self.link_function_contracts(&pair, file_id),
-                Rule::flow_step => {
-                    let name = pair.as_str().trim();
-                    if !name.is_empty() {
-                        let span = self.map_span(&pair, file_id);
-                        self.structure.flow.push(FlowStep {
-                            function_name: name.to_string(),
-                            span,
-                        });
-
-                        if let Some(func) = self.structure.catalog.get(name) {
-                            self.add_occurrence(func.uid, span);
-                        } else {
-                            self.report_error(
-                                file_id,
-                                Some(span),
-                                format!("Undefined function: '{}'", name),
-                            );
-                        }
-                    }
-                }
                 _ => {}
             }
         }
@@ -569,17 +560,31 @@ impl Workspace {
         }
 
         let mut produces = Vec::new();
-        // Check if optional output block exists
+        let mut branch_next = HashMap::new();
+        // Each output branch can independently select its control successor.
         if let Some(outputs_pair) = inner.next() {
             if outputs_pair.as_rule() == Rule::func_outputs {
                 for (i, line) in outputs_pair.into_inner().enumerate() {
-                    let list = line.into_inner().next().unwrap();
+                    let mut line_inner = line.into_inner();
+                    let list = line_inner.next().unwrap();
                     produces.push(self.resolve_tokens(
                         list,
                         file_id,
                         func_ctx,
                         &format!("out_{}", i),
                     ));
+
+                    if let Some(next_clause) = line_inner.next() {
+                        let mut next_inner = next_clause.into_inner();
+                        let _keyword = next_inner.next();
+                        if let Some(target_pair) = next_inner.next() {
+                            let span = self.map_span(&target_pair, file_id);
+                            branch_next.insert(i, BranchTarget {
+                                function_name: target_pair.as_str().to_string(),
+                                span,
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -588,6 +593,23 @@ impl Workspace {
             let f = Arc::get_mut(func).unwrap();
             f.consumes = consumes;
             f.produces = produces;
+            f.branch_next = branch_next;
+        }
+
+        // Resolve explicit branch targets independently of the outputs.
+        let targets = self.structure.catalog.get(name)
+            .map(|function| function.branch_next.clone())
+            .unwrap_or_default();
+        for target in targets.values() {
+            if let Some(destination) = self.structure.catalog.get(&target.function_name) {
+                self.add_occurrence(destination.uid, target.span);
+            } else {
+                self.report_error(
+                    target.span.file_id,
+                    Some(target.span),
+                    format!("Undefined function: '{}'", target.function_name),
+                );
+            }
         }
     }
 
