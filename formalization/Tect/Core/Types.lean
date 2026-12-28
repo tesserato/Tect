@@ -85,6 +85,8 @@ structure State where
   available : List Token
   expandedFunctions : List FunctionId := []
   usedConstants : List TokenId := []
+  /-- Next fresh occurrence identifier, strictly above initial input IDs. -/
+  nextTokenId : TokenId := 0
   deriving Repr
 
 /-- Whether execution is ready to invoke a function or has reached an outcome. -/

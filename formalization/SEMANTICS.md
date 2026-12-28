@@ -41,7 +41,8 @@ S' = (S - consumable inputs of f) + O
 A matched `variable` or `error` occurrence is removed. A matched
 `constant` occurrence remains available and is recorded as used. Repeated
 requirements must match distinct token occurrences. Unmatched tokens remain
-available.
+available. Every production assigns fresh occurrence IDs; contract IDs identify
+declaration slots and are not reused for new runtime occurrences.
 
 ## 4. Cardinality and expansion
 

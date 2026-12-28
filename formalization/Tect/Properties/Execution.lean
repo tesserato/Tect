@@ -12,12 +12,27 @@ theorem produce_preserves_existing_tokens
     token ∈ (produce state function outputs).available := by
   simp [produce, available]
 
-/-- Production changes only the available-token pool. -/
+/-- Production preserves the expansion metadata. -/
 theorem produce_preserves_expansion_metadata
     (state : State) (function : FunctionDefinition) (outputs : List Token) :
     (produce state function outputs).expandedFunctions =
       state.expandedFunctions := by
   rfl
+
+/-- Production allocates one fresh ID for every output occurrence. -/
+theorem produce_advances_token_supply
+    (state : State) (function : FunctionDefinition) (outputs : List Token) :
+    (produce state function outputs).nextTokenId =
+      state.nextTokenId + outputs.length := by
+  simp [produce]
+
+/-- A single output receives the state's next fresh occurrence ID. -/
+theorem produce_single_output_gets_fresh_id
+    (state : State) (function : FunctionDefinition) (output : Token) :
+    (produce state function [output]).available =
+      state.available ++
+        adjustedOutputs state function [{ output with id := state.nextTokenId }] := by
+  simp [produce, freshenOutputs]
 
 /-- Production preserves the record of constants used by earlier steps. -/
 theorem produce_preserves_used_constants

@@ -90,10 +90,27 @@ def adjustedOutputs (state : State) (function : FunctionDefinition)
     else
       token)
 
-/-- Add one branch's outputs to the cumulative pool. -/
+/--
+Assign fresh occurrence IDs to one invocation's outputs. Contract token IDs
+identify declaration slots; runtime token IDs identify individual produced
+occurrences and must not be reused when a function is invoked again.
+-/
+def freshenOutputs (nextId : TokenId) : List Token → List Token
+  | [] => []
+  | token :: rest =>
+      { token with id := nextId } :: freshenOutputs (nextId + 1) rest
+
+/-- Largest token occurrence ID plus one, used to seed fresh output IDs. -/
+def nextTokenIdAfter (tokens : List Token) : TokenId :=
+  tokens.foldl (fun nextId token => max nextId (token.id + 1)) 0
+
+/-- Add one branch's outputs to the cumulative pool with fresh occurrence IDs. -/
 def produce (state : State) (function : FunctionDefinition)
     (outputs : List Token) : State :=
-  { state with available := state.available ++ adjustedOutputs state function outputs }
+  let freshOutputs := freshenOutputs state.nextTokenId outputs
+  { state with
+    available := state.available ++ adjustedOutputs state function freshOutputs
+    nextTokenId := state.nextTokenId + outputs.length }
 
 /-- Produce independent successor pools, retaining each branch's control target. -/
 def branchSuccessors (state : State) (function : FunctionDefinition)
@@ -114,7 +131,8 @@ def executeFunction (program : Program) (state : State)
   let nextState : State :=
     { available := remaining
       expandedFunctions := expandedFunctions
-      usedConstants := constantsUsed ++ state.usedConstants }
+      usedConstants := constantsUsed ++ state.usedConstants
+      nextTokenId := state.nextTokenId }
   let outputBranches :=
     if function.produces.isEmpty then
       [{ outputs := [], next := none }]
@@ -186,7 +204,10 @@ def initialConfiguration (program : Program) : Configuration :=
   | none =>
       { control := .blocked program.entrypoint, state := { available := [] } }
   | some entry =>
-      { control := .ready program.entrypoint, state := { available := entry.consumes } }
+      { control := .ready program.entrypoint
+        state :=
+          { available := entry.consumes
+            nextTokenId := nextTokenIdAfter entry.consumes } }
 
 /-- Advance every active configuration by one graph transition. -/
 def stepMany (program : Program) (frontier : List Configuration) :

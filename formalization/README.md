@@ -20,8 +20,8 @@ The Lean project uses the standard library only.
 
 - `Tect/Core/Types.lean`: declarations, branch contracts, a single main
   entry point, runtime state, and execution outcomes.
-- `Tect/Semantics/Execution.lean`: input matching, branch production,
-  successor inference, and bounded graph-driven execution.
+- `Tect/Semantics/Execution.lean`: input matching, fresh occurrence-ID
+  allocation, branch production, successor inference, and bounded graph execution.
 - `Tect/Properties/Execution.lean`: proved properties of matching,
   production, branching, and bounded execution.
 - `Tect/Refinement/RustEngine.lean`: normalized Rust token-pool view and the

@@ -21,6 +21,8 @@ structure RustPoolView where
   originTokenIds : List TokenId
   expandedNodes : List FunctionId
   constantsUsed : List TokenId
+  /-- Rust's next fresh runtime occurrence identifier. -/
+  nextTokenId : TokenId
   deriving Repr
 
 namespace RustPoolView
@@ -33,7 +35,8 @@ def available (pool : RustPoolView) : List Token :=
 def toCoreState (pool : RustPoolView) : State :=
   { available := pool.available
     expandedFunctions := pool.expandedNodes
-    usedConstants := pool.constantsUsed }
+    usedConstants := pool.constantsUsed
+    nextTokenId := pool.nextTokenId }
 
 /-- The projection preserves the normalized available-token sequence. -/
 theorem toCoreState_available (pool : RustPoolView) :
@@ -44,6 +47,11 @@ theorem toCoreState_available (pool : RustPoolView) :
 /-- The projection preserves expanded-node metadata. -/
 theorem toCoreState_expandedNodes (pool : RustPoolView) :
     pool.toCoreState.expandedFunctions = pool.expandedNodes := by
+  rfl
+
+/-- The projection preserves the fresh-token supply. -/
+theorem toCoreState_nextTokenId (pool : RustPoolView) :
+    pool.toCoreState.nextTokenId = pool.nextTokenId := by
   rfl
 
 /-- The projection preserves the constants-used metadata. -/
