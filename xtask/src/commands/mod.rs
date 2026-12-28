@@ -8,7 +8,7 @@ mod vscode;
 
 use anyhow::Result;
 
-use crate::cli::{Command, DepsCommand, ReleaseCommand, ToolchainCommand, VscodeCommand};
+use crate::cli::{Command, DepsCommand, ToolchainCommand};
 use crate::context::ProjectContext;
 
 pub fn run(context: &ProjectContext, command: Command) -> Result<()> {

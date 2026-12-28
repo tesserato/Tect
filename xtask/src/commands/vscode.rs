@@ -169,8 +169,37 @@ fn compile(context: &ProjectContext) -> Result<()> {
     )
 }
 
+fn clean_package_outputs(context: &ProjectContext) -> Result<()> {
+    let extension_dir = context.extension_dir();
+
+    for directory in ["bin", "dist", "out"] {
+        let path = extension_dir.join(directory);
+        if path.exists() {
+            fs::remove_dir_all(&path)
+                .with_context(|| format!("could not remove {}", path.display()))?;
+        }
+    }
+
+    for entry in fs::read_dir(&extension_dir)
+        .with_context(|| format!("could not read {}", extension_dir.display()))?
+    {
+        let path = entry?.path();
+        let is_vsix = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("vsix"));
+        if is_vsix {
+            fs::remove_file(&path)
+                .with_context(|| format!("could not remove stale package {}", path.display()))?;
+        }
+    }
+
+    Ok(())
+}
+
 fn package(context: &ProjectContext, target: &str) -> Result<()> {
     build_server(context, target)?;
+    clean_package_outputs(context)?;
     stage_binary(context, target, None)?;
     prepare(context)?;
 
