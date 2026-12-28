@@ -207,7 +207,7 @@ impl TokenPool {
             .collect();
         let mut expanded: Vec<u32> = self.expanded_nodes.iter().copied().collect();
         expanded.sort_unstable();
-        ExecutionFingerprint { function_uid, tokens, expanded }
+        ExecutionFingerprint { function_uid, tokens, expanded_functions: expanded }
     }
 }
 
