@@ -389,6 +389,13 @@ impl Flow {
                 break;
             }
 
+            #[cfg(test)]
+            eprintln!(
+                "[TECT TRACE] {} variables={:?} constants={:?}",
+                current.function.name,
+                current.pool.variables.iter().map(|token| token.kind.name()).collect::<Vec<_>>(),
+                current.pool.constants.iter().map(|token| token.kind.name()).collect::<Vec<_>>()
+            );
             let fingerprint = current.pool.semantic_fingerprint(current.function.uid);
             if current.history.contains(&fingerprint) {
                 reached_cycle = true;

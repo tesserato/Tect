@@ -139,10 +139,11 @@ function Join Result
 #[test]
 fn the_analysis_budget_preserves_the_entire_pending_frontier() {
     let source = "\\
+variable Input
 variable Shared
 variable LeftResult
 variable RightResult
-function main
+function main Input
     > Shared next LeftEnd
     | Shared next RightEnd
 function LeftEnd Shared
