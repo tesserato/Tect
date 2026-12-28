@@ -33,6 +33,15 @@ pub struct CollectionInstance {
     pub members: Vec<ArtifactOccurrenceId>,
 }
 
+/// One analysis-path group of logical applications expanded over collection inputs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpansionGroup {
+    pub id: ExpansionGroupId,
+    pub function_uid: u32,
+    /// Abstract collection occurrences that triggered this expansion.
+    pub input_collections: Vec<ArtifactOccurrenceId>,
+}
+
 /// How one function-contract input is bound for a logical application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InputBinding {

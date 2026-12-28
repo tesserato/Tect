@@ -61,7 +61,7 @@ fn repeated_input_requirements_need_distinct_token_occurrences() {
         destination,
     ) {
         Consumed::SomeTokens(missing) => assert_eq!(missing, vec![second_requirement]),
-        Consumed::AllTokens(_) => {
+        Consumed::AllTokens { .. } => {
             panic!("one token occurrence must not satisfy two input requirements")
         }
     }
@@ -71,14 +71,56 @@ fn repeated_input_requirements_need_distinct_token_occurrences() {
 }
 
 #[test]
+fn expansion_applies_only_to_the_current_logical_application() {
+    let kind = Kind::Variable(Arc::new(Variable::new("Item".to_string(), None)));
+    let collection_input = Token::new(kind.clone(), Cardinality::Collection, 10);
+    let requirement = Token::new(kind.clone(), Cardinality::Unitary, 11);
+    let initial_node = Arc::new(Node::new_artificial(
+        "ExpansionInput".to_string(),
+        true,
+        false,
+        false,
+    ));
+    let producer = Arc::new(Node::new_artificial(
+        "ExpandedComponent".to_string(),
+        false,
+        false,
+        false,
+    ));
+    let mut pool = TokenPool::new(vec![collection_input], initial_node);
+
+    let expansion_sources = match pool.try_to_consume(vec![requirement], producer.clone()) {
+        Consumed::AllTokens { expansion_sources, .. } => expansion_sources,
+        Consumed::SomeTokens(missing) => panic!("unexpected missing inputs: {missing:?}"),
+    };
+    assert_eq!(expansion_sources, vec![crate::invocation::ArtifactOccurrenceId(10)]);
+
+    let group = crate::invocation::ExpansionGroupId(7);
+    let unitary_output = Token::new(kind.clone(), Cardinality::Unitary, 20);
+    pool.produce(vec![unitary_output], producer.clone(), 2, Some(group));
+    let expanded_output = pool.variables.last().unwrap();
+    assert_eq!(expanded_output.cardinality, Cardinality::Collection);
+    assert_eq!(pool.token_to_expansion_group.get(&expanded_output.uid), Some(&group));
+    assert_eq!(pool.token_to_origin_branch.get(&expanded_output.uid), Some(&2));
+
+    // A later, unrelated application of the same function has no expansion
+    // context, so its unitary output remains unitary.
+    let later_output = Token::new(kind, Cardinality::Unitary, 21);
+    pool.produce(vec![later_output], producer, 3, None);
+    assert_eq!(pool.variables.last().unwrap().cardinality, Cardinality::Unitary);
+    assert!(!pool.token_to_expansion_group.contains_key(&pool.variables.last().unwrap().uid));
+    assert_eq!(pool.token_to_origin_branch.get(&pool.variables.last().unwrap().uid), Some(&3));
+}
+
+#[test]
 fn each_production_gets_a_fresh_token_occurrence_id() {
     let kind = Kind::Variable(Arc::new(Variable::new("Value".to_string(), None)));
     let token = Token::new(kind, Cardinality::Unitary, 7);
     let producer = Arc::new(Node::new_artificial("FreshTokenProducer".to_string(), false, false, false));
     let mut pool = TokenPool::new(Vec::new(), producer.clone());
-    pool.produce(vec![token.clone()], producer.clone());
+    pool.produce(vec![token.clone()], producer.clone(), 0, None);
     let first = pool.variables[0].uid;
-    pool.produce(vec![token], producer);
+    pool.produce(vec![token], producer, 0, None);
     let second = pool.variables[1].uid;
     assert_ne!(first, second);
 }

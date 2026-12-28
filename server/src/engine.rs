@@ -1,20 +1,26 @@
-//! Bounded graph-driven architectural execution.
+//! Bounded graph-driven architectural analysis.
 //!
 //! Static data dependencies are inferred from contracts and are independent of
 //! declaration order. An output branch may additionally constrain its
-//! successor with an explicit `next` target. Runtime exploration starts at
-//! the root `main` function and never treats an exhausted budget as success.
+//! successor with an explicit `next` target. Abstract analysis starts at the
+//! root `main` function and never treats an exhausted budget as success.
 
-use crate::invocation::checked_cartesian_count;
+use crate::invocation::{
+    checked_cartesian_count, ArtifactOccurrenceId, ExpansionGroup, ExpansionGroupId,
+};
 use crate::models::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
-/// Result of a consumption attempt by a node.
+/// Result of matching a function contract against one abstract occurrence pool.
 pub enum Consumed {
-    /// All required tokens were found and consumed. Returns provenance edges.
-    AllTokens(Vec<Edge>),
+    /// All inputs matched. Collection occurrences bound to unitary inputs are
+    /// returned so the caller can identify this application's expansion group.
+    AllTokens {
+        edges: Vec<Edge>,
+        expansion_sources: Vec<ArtifactOccurrenceId>,
+    },
     /// Some inputs are unavailable. The attempt has not changed the pool.
     SomeTokens(Vec<Token>),
 }
@@ -37,14 +43,17 @@ pub enum FlowStatus {
     Incomplete,
 }
 
-/// Tokens available on one execution path.
+/// Abstract artifact occurrences available on one analysis path.
 #[derive(Clone)]
 pub struct TokenPool {
     pub variables: Vec<Token>,
     pub errors: Vec<Token>,
     pub constants: Vec<Token>,
     pub token_to_origin_node: HashMap<u32, Arc<Node>>,
-    pub expanded_nodes: HashSet<u32>,
+    /// Output branch that introduced each abstract occurrence.
+    pub token_to_origin_branch: HashMap<u32, usize>,
+    /// Expansion group that caused an occurrence to represent grouped results.
+    pub token_to_expansion_group: HashMap<u32, ExpansionGroupId>,
     pub constants_used: HashSet<u32>,
     next_token_uid: u32,
 }
@@ -63,7 +72,8 @@ impl TokenPool {
             errors: Vec::new(),
             constants: Vec::new(),
             token_to_origin_node: HashMap::new(),
-            expanded_nodes: HashSet::new(),
+            token_to_origin_branch: HashMap::new(),
+            token_to_expansion_group: HashMap::new(),
             constants_used: HashSet::new(),
             next_token_uid,
         };
@@ -93,19 +103,28 @@ impl TokenPool {
         }
     }
 
-    /// Adds outputs to this pool with fresh occurrence identities.
+    /// Adds one output branch to this abstract path with fresh occurrence identities.
     ///
-    /// Re-entering an expanded function marks its outputs as collections,
-    /// preserving Tect's cardinality semantics without conflating separate
-    /// runtime occurrences that happen to come from the same contract slot.
-    pub fn produce(&mut self, tokens: Vec<Token>, producer: Arc<Node>) {
-        let is_expanded = self.expanded_nodes.contains(&producer.uid);
+    /// Only outputs of this expanded application become collection-valued.
+    /// The group is attached to each such occurrence so later analysis does
+    /// not infer expansion from the producer function's historical state.
+    pub fn produce(
+        &mut self,
+        tokens: Vec<Token>,
+        producer: Arc<Node>,
+        branch_index: usize,
+        expansion_group: Option<ExpansionGroupId>,
+    ) {
         for mut token in tokens {
             token.uid = self.allocate_token_uid();
-            if is_expanded {
+            if expansion_group.is_some() {
                 token.cardinality = Cardinality::Collection;
             }
             self.token_to_origin_node.insert(token.uid, producer.clone());
+            self.token_to_origin_branch.insert(token.uid, branch_index);
+            if let Some(group) = expansion_group {
+                self.token_to_expansion_group.insert(token.uid, group);
+            }
             match &token.kind {
                 Kind::Variable(..) => self.variables.push(token),
                 Kind::Error(..) => self.errors.push(token),
@@ -135,7 +154,7 @@ impl TokenPool {
         let mut consumed_in_step: Vec<Token> = Vec::new();
         let mut consumed_ids = HashSet::new();
         let mut missing = Vec::new();
-        let mut trigger_expansion = false;
+        let mut expansion_sources = Vec::new();
 
         for req in &requirements {
             let category = match &req.kind {
@@ -156,7 +175,7 @@ impl TokenPool {
                         if req.cardinality == Cardinality::Unitary
                             && token.cardinality == Cardinality::Collection
                         {
-                            trigger_expansion = true;
+                            expansion_sources.push(ArtifactOccurrenceId(u64::from(token.uid)));
                         }
                         edges.push(Edge {
                             from_node_uid: origin.uid,
@@ -178,9 +197,6 @@ impl TokenPool {
             return Consumed::SomeTokens(missing);
         }
 
-        if trigger_expansion {
-            self.expanded_nodes.insert(destination.uid);
-        }
         for used in &consumed_in_step {
             if matches!(used.kind, Kind::Constant(..)) {
                 self.constants_used.insert(used.uid);
@@ -188,7 +204,7 @@ impl TokenPool {
         }
         self.variables.retain(|token| !consumed_ids.contains(&token.uid));
         self.errors.retain(|token| !consumed_ids.contains(&token.uid));
-        Consumed::AllTokens(edges)
+        Consumed::AllTokens { edges, expansion_sources }
     }
 
     pub fn get_leftover_tokens(&self) -> Leftovers {
@@ -222,9 +238,7 @@ impl TokenPool {
             .chain(self.errors.iter().map(|token| token_fingerprint(1, token)))
             .chain(self.constants.iter().map(|token| token_fingerprint(2, token)))
             .collect();
-        let mut expanded: Vec<u32> = self.expanded_nodes.iter().copied().collect();
-        expanded.sort_unstable();
-        ExecutionFingerprint { function_uid, tokens, expanded_functions: expanded }
+        ExecutionFingerprint { function_uid, tokens }
     }
 }
 
@@ -233,7 +247,6 @@ struct ExecutionFingerprint {
     function_uid: u32,
     /// (pool category, artifact UID, cardinality, constant-was-used)
     tokens: Vec<(u8, u32, u8, bool)>,
-    expanded_functions: Vec<u32>,
 }
 
 struct PendingExecution {
@@ -401,6 +414,8 @@ pub struct Flow {
     pub max_transitions: usize,
     /// Complexity counters collected during the most recent simulation.
     pub metrics: FlowMetrics,
+    /// Expansion groups derived during abstract path analysis.
+    pub expansion_groups: Vec<ExpansionGroup>,
     collection_cardinalities: HashMap<CollectionSource, usize>,
 }
 
@@ -415,6 +430,7 @@ impl Flow {
             status: FlowStatus::Complete,
             max_transitions: 10_000,
             metrics: FlowMetrics::default(),
+            expansion_groups: Vec::new(),
             collection_cardinalities: HashMap::new(),
         }
     }
@@ -446,6 +462,7 @@ impl Flow {
         self.diagnostics.clear();
         self.status = FlowStatus::Complete;
         self.metrics = FlowMetrics::default();
+        self.expansion_groups.clear();
 
         let initial_node = Arc::new(Node::new_artificial(
             "InitialNode".to_string(), true, false, false,
@@ -651,10 +668,23 @@ impl Flow {
             };
             let mut consumed_pool = current.pool;
 
-            let consumed_edges = match consumed_pool.try_to_consume(
+            let (consumed_edges, expansion_group) = match consumed_pool.try_to_consume(
                 current.function.consumes.clone(), node.clone(),
             ) {
-                Consumed::AllTokens(edges) => edges,
+                Consumed::AllTokens { edges, expansion_sources } => {
+                    let group = if expansion_sources.is_empty() {
+                        None
+                    } else {
+                        let id = ExpansionGroupId(self.expansion_groups.len() as u64);
+                        self.expansion_groups.push(ExpansionGroup {
+                            id,
+                            function_uid: current.function.uid,
+                            input_collections: expansion_sources,
+                        });
+                        Some(id)
+                    };
+                    (edges, group)
+                },
                 Consumed::SomeTokens(missing) => {
                     if reported_blocked.insert(current.function.uid) {
                         let missing_names = missing.iter()
@@ -700,7 +730,7 @@ impl Flow {
 
             for (branch_index, outputs) in current.function.produces.iter().enumerate() {
                 let mut branch_pool = consumed_pool.clone();
-                branch_pool.produce(outputs.clone(), node.clone());
+                branch_pool.produce(outputs.clone(), node.clone(), branch_index, expansion_group);
                 self.metrics.abstract_token_occurrences_produced += outputs.len();
 
                 if let Some(target) = current.function.branch_next.get(&branch_index) {
@@ -736,7 +766,7 @@ impl Flow {
                 for candidate in &candidates {
                     let mut probe = branch_pool.clone();
                     match probe.try_to_consume(candidate.consumes.clone(), nodes_by_uid[&candidate.uid].clone()) {
-                        Consumed::AllTokens(_) => successors.push(candidate.clone()),
+                        Consumed::AllTokens { .. } => successors.push(candidate.clone()),
                         Consumed::SomeTokens(missing) => blocked.push((candidate.clone(), missing)),
                     }
                 }
