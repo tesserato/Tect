@@ -146,9 +146,9 @@ mod tests {
         let cli = Cli::try_parse_from(["xtask", "deps", "update"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Deps {
+            Some(Command::Deps {
                 command: DepsCommand::Update
-            }
+            })
         ));
     }
 
@@ -162,7 +162,7 @@ mod tests {
                     incompatible: true,
                     dry_run: false
                 }
-            }
+            })
         ));
     }
 
@@ -176,7 +176,7 @@ mod tests {
                     incompatible: false,
                     dry_run: true
                 }
-            }
+            })
         ));
     }
 
@@ -190,7 +190,7 @@ mod tests {
                     incompatible: false,
                     dry_run: false
                 }
-            }
+            })
         ));
     }
 
@@ -199,9 +199,9 @@ mod tests {
         let cli = Cli::try_parse_from(["xtask", "vscode", "package"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Vscode {
+            Some(Command::Vscode {
                 command: VscodeCommand::Package { target: None }
-            }
+            })
         ));
     }
 
@@ -218,7 +218,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             cli.command,
-            Command::Run { input, output }
+            Some(Command::Run { input, output })
                 if input.to_str() == Some("examples/dsbg.tect")
                     && output.to_str() == Some("out.html")
         ));
