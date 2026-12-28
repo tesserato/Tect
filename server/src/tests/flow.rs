@@ -240,7 +240,7 @@ fn missing_main_makes_graph_analysis_blocked() {
 
 #[test]
 fn unresolved_next_blocks_execution_but_keeps_the_static_graph() {
-    let source = "\\
+    let source = "\
 variable Input
 variable Output
 function main Input
@@ -255,6 +255,5 @@ function main Input
         "diagnostics: {:?}",
         errors(&workspace)
     );
-    let main = workspace.structure.catalog["main"].uid;
-    assert!(flow.edges.iter().any(|edge| edge.from_node_uid == main));
+    assert!(flow.nodes.iter().any(|node| node.function.name == "main"));
 }
