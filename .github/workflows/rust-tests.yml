@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - "server/**"
+      - "xtask/**"
+      - ".cargo/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/rust-tests.yml"

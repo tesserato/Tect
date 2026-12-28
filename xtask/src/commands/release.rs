@@ -53,8 +53,7 @@ fn ensure_clean_worktree(context: &ProjectContext) -> Result<()> {
     let changes = String::from_utf8_lossy(&status.stdout);
     if !changes.trim().is_empty() {
         bail!(
-            "Git working tree is not clean; commit or stash changes before releasing:
-{changes}"
+            "Git working tree is not clean; commit or stash changes before releasing:\n{changes}"
         );
     }
     Ok(())
@@ -79,9 +78,15 @@ fn ensure_tag_available(context: &ProjectContext, tag: &str) -> Result<()> {
         bail!("Git tag '{tag}' already exists locally");
     }
 
+    let remote_reference = format!("refs/tags/{tag}");
     let remote = capture(
         "git",
-        ["ls-remote", "--tags", "origin", &format!("refs/tags/{tag}")],
+        [
+            "ls-remote".to_owned(),
+            "--tags".to_owned(),
+            "origin".to_owned(),
+            remote_reference,
+        ],
         context.root(),
     )?;
     if !String::from_utf8_lossy(&remote.stdout).trim().is_empty() {
@@ -150,10 +155,9 @@ fn publish(context: &ProjectContext, confirmed_version: &str) -> Result<()> {
         format!("crate v{version} was published, but creating Git tag '{tag}' failed")
     })?;
 
-    run_process("git", ["push", "origin", &tag], context.root())
-        .with_context(|| {
-            format!("crate v{version} was published and tagged locally, but pushing '{tag}' failed")
-        })?;
+    run_process("git", ["push", "origin", &tag], context.root()).with_context(|| {
+        format!("crate v{version} was published and tagged locally, but pushing '{tag}' failed")
+    })?;
 
     println!("Published Tect v{version} and pushed tag {tag}.");
     Ok(())

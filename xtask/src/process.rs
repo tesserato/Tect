@@ -4,7 +4,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-/// Run a native process without shell interpolation and propagate its exit status.
+/// Run a native process and propagate its exit status.
 pub fn run<I, S>(program: &str, args: I, working_directory: &Path) -> Result<()>
 where
     I: IntoIterator<Item = S>,
@@ -24,9 +24,12 @@ where
     command.args(args).current_dir(working_directory);
 
     eprintln!("> {:?}", command);
-    let status = command
-        .status()
-        .with_context(|| format!("failed to start '{program}' in {}", working_directory.display()))?;
+    let status = command.status().with_context(|| {
+        format!(
+            "failed to start '{program}' in {}",
+            working_directory.display()
+        )
+    })?;
 
     if status.success() {
         Ok(())
@@ -56,7 +59,7 @@ pub fn npx_executable() -> &'static str {
     }
 }
 
-/// Capture a command's output while preserving a useful error when it cannot start or fails.
+/// Capture a command's output and report stderr when it fails.
 pub fn capture<I, S>(
     program: &str,
     args: I,

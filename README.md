@@ -100,6 +100,42 @@ does not invent sizes or claim to execute component invocations.
 
 Some examples are available in the [Examples](https://github.com/tesserato/Tect/tree/main/examples) folder.
 
+## Development
 
+Repository development tasks are available through the Rust task runner:
 
+```bash
+cargo xtask --help
+cargo xtask build
+cargo xtask lint
+cargo xtask lint --fix
+cargo xtask run --input examples/dsbg.tect --output architecture.html
+```
 
+VS Code extension tasks are grouped under `vscode`:
+
+```bash
+cargo xtask vscode package
+cargo xtask vscode install
+cargo xtask vscode update-deps
+```
+
+Packaging builds and stages the server for the host platform. Cross-platform builds
+can use `cargo xtask vscode build-server --target <rust-target>` followed by
+`cargo xtask vscode stage-binary --target <rust-target>`.
+
+Crate release operations are explicit:
+
+```bash
+cargo xtask release inspect
+cargo xtask release prepare
+cargo xtask release publish --confirm-version 0.0.8
+```
+
+The publish command pushes the release branch, publishes the crate, creates the
+version tag, and pushes that tag. It requires a clean working tree and an exact
+version confirmation. Dependency and toolchain updates are separate operations:
+`cargo xtask deps update` and `cargo xtask toolchain update`.
+
+`generate_codebase.ps1` remains the dedicated CodeWeaver helper and is not
+managed by xtask.
