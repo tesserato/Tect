@@ -138,7 +138,7 @@ function Join Result
 
 #[test]
 fn the_analysis_budget_preserves_the_entire_pending_frontier() {
-    let source = "\\
+    let source = "\
 variable Start
 variable Left
 variable Right
