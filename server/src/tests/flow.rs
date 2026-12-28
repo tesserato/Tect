@@ -327,6 +327,33 @@ function Combine Paragraph, Annotation
     assert_eq!(complexity.expansion_estimates.len(), 1);
     assert_eq!(complexity.expansion_estimates[0].combinations, Some(12));
     assert_eq!(complexity.expansion_estimates[0].source_candidate_counts, vec![1, 1]);
+
+    let combine: Vec<_> = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Combine"))
+        .collect();
+    assert_eq!(combine.len(), 12);
+    assert!(combine.iter().all(|invocation|
+        invocation.expansion_group.is_some() && invocation.inputs.len() == 2
+    ));
+    assert!(combine.iter().all(|invocation| {
+        let collection_ids: Vec<_> = invocation.inputs.iter().filter_map(|input| {
+            match input {
+                crate::invocation::InputBinding::CollectionMember { collection, .. } =>
+                    Some(*collection),
+                _ => None,
+            }
+        }).collect();
+        collection_ids.len() == 2 && collection_ids[0] != collection_ids[1]
+    }));
+
+    assert_eq!(graph.expansion_groups.len(), 1);
+    assert_eq!(graph.expansion_groups[0].planned_invocations, Some(12));
+    assert_eq!(
+        graph.expansion_groups[0].status,
+        crate::invocation::ExpansionPlanningStatus::Exact,
+    );
+    assert_eq!(complexity.logical_invocations_derived, 13);
+    assert_eq!(complexity.expanded_invocations_derived, 12);
 }
 
 #[test]
@@ -342,13 +369,22 @@ function Combine Paragraph, Annotation
 ";
     let workspace = analyze_files("symbolic-expansion-estimate", &[("root.tect", source)], "root.tect");
     let mut flow = Flow::new(true);
-    flow.simulate(&workspace.structure);
+    let graph = flow.simulate(&workspace.structure);
 
     assert_eq!(flow.metrics.expansion_estimates.len(), 1);
     assert_eq!(flow.metrics.expansion_estimates[0].cardinalities, vec![None, None]);
     assert_eq!(flow.metrics.expansion_estimates[0].combinations, None);
     assert_eq!(flow.metrics.expansion_estimates[0].resolution, crate::models::ExpansionResolution::UnknownCardinality);
     assert_eq!(flow.metrics.estimated_expansion_combinations, None);
+
+    
+    assert!(graph.logical_invocations.iter()
+        .all(|invocation| invocation.function_uid != hash_name("Combine")));
+    assert_eq!(graph.expansion_groups.len(), 1);
+    assert_eq!(
+        graph.expansion_groups[0].status,
+        crate::invocation::ExpansionPlanningStatus::UnknownCardinality,
+    );
 }
 
 #[test]
@@ -404,11 +440,133 @@ function Combine Paragraph
     )]);
     let workspace = analyze_files("empty-collection", &[("root.tect", source)], "root.tect");
     let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
-    flow.simulate(&workspace.structure);
+    let graph = flow.simulate(&workspace.structure);
 
     assert_eq!(flow.metrics.expansion_estimates[0].combinations, Some(0));
     assert_eq!(flow.metrics.expansion_estimates[0].resolution, crate::models::ExpansionResolution::Exact);
     assert_eq!(flow.metrics.estimated_expansion_combinations, Some(0));
+    
+    assert_eq!(graph.expansion_groups.len(), 1);
+    assert_eq!(graph.expansion_groups[0].planned_invocations, Some(0));
+    assert_eq!(
+        graph.expansion_groups[0].status,
+        crate::invocation::ExpansionPlanningStatus::Exact,
+    );
+    assert!(graph.logical_invocations.iter()
+        .all(|invocation| invocation.function_uid != hash_name("Combine")));
+}
+
+#[test]
+fn collection_valued_input_binds_the_whole_collection_without_expansion() {
+    let source = "\\
+variable Article
+variable Archive
+function main
+    > [Article]
+function Store [Article]
+    > Archive
+";
+    let cardinalities = HashMap::from([(
+        CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Article"),
+        },
+        3,
+    )]);
+    let workspace = analyze_files("whole-collection-input", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    let graph = flow.simulate(&workspace.structure);
+
+    let store: Vec<_> = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Store"))
+        .collect();
+    assert_eq!(store.len(), 1);
+    assert_eq!(store[0].expansion_group, None);
+    assert!(store[0].inputs.iter().any(|input|
+        matches!(input, crate::invocation::InputBinding::Collection { input_index: 0, .. })
+    ));
+    assert!(graph.expansion_groups.is_empty());
+}
+
+#[test]
+fn invocation_enumeration_budget_marks_analysis_incomplete() {
+    let source = "\\
+variable Article
+variable Annotation
+variable Result
+function main
+    > [Article], [Annotation]
+function Combine Article, Annotation
+    > Result
+";
+    let cardinalities = HashMap::from([
+        (CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Article"),
+        }, 3),
+        (CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Annotation"),
+        }, 4),
+    ]);
+    let workspace = analyze_files("bounded-invocation-expansion", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true)
+        .with_collection_cardinalities(cardinalities)
+        .with_max_expanded_invocations(3);
+    let graph = flow.simulate(&workspace.structure);
+
+    assert_eq!(flow.status, FlowStatus::Incomplete);
+    assert_eq!(graph.expansion_groups.len(), 1);
+    assert_eq!(graph.expansion_groups[0].planned_invocations, Some(12));
+    assert_eq!(
+        graph.expansion_groups[0].status,
+        crate::invocation::ExpansionPlanningStatus::BudgetExceeded,
+    );
+    assert!(graph.logical_invocations.iter()
+        .all(|invocation| invocation.function_uid != hash_name("Combine")));
+}
+
+#[test]
+fn nested_expansion_uses_the_collection_created_by_the_prior_expansion() {
+    let source = "\\
+variable Article
+variable HTML
+variable Summary
+function main
+    > [Article]
+function Render Article
+    > HTML
+function Summarize HTML
+    > Summary
+";
+    let cardinalities = HashMap::from([(
+        CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Article"),
+        },
+        3,
+    )]);
+    let workspace = analyze_files("nested-logical-expansion", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    let graph = flow.simulate(&workspace.structure);
+
+    let render: Vec<_> = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Render"))
+        .collect();
+    let summarize: Vec<_> = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Summarize"))
+        .collect();
+    assert_eq!(render.len(), 3);
+    assert_eq!(summarize.len(), 3);
+    assert_eq!(graph.expansion_groups.len(), 2);
+    assert!(graph.expansion_groups.iter().all(|group|
+        group.status == crate::invocation::ExpansionPlanningStatus::Exact
+            && group.planned_invocations == Some(3)
+    ));
 }
 
 #[test]
