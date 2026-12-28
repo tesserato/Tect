@@ -1,6 +1,7 @@
 mod build;
 mod lint;
 mod run;
+mod vscode;
 
 use anyhow::{bail, Result};
 
@@ -12,15 +13,7 @@ pub fn run(context: &ProjectContext, command: Command) -> Result<()> {
         Command::Build => build::run(context),
         Command::Lint { fix } => lint::run(context, fix),
         Command::Run { input, output } => run::run(context, input, output),
-        Command::Vscode { command } => match command {
-            VscodeCommand::BuildServer { .. }
-            | VscodeCommand::StageBinary { .. }
-            | VscodeCommand::Prepare
-            | VscodeCommand::Compile
-            | VscodeCommand::Package { .. }
-            | VscodeCommand::Install { .. }
-            | VscodeCommand::UpdateDeps => bail!("the VS Code tasks have not been migrated yet"),
-        },
+        Command::Vscode { command } => vscode::run(context, command),
         Command::Release { command } => match command {
             ReleaseCommand::Inspect
             | ReleaseCommand::Prepare

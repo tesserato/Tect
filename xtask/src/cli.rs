@@ -53,6 +53,7 @@ pub(crate) enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+#[command(rename_all = "kebab-case")]
 pub(crate) enum VscodeCommand {
     /// Build the Tect server for a Rust target.
     BuildServer {

@@ -37,7 +37,7 @@ jobs:
                   targets: ${{ matrix.target }}
 
             - name: Build Binary
-              run: cargo build --release --target ${{ matrix.target }}
+              run: cargo xtask vscode build-server --target ${{ matrix.target }}
 
             - name: Prepare Artifact
               shell: bash
@@ -73,6 +73,9 @@ jobs:
         steps:
             - uses: actions/checkout@v4
 
+            - name: Install Rust
+              uses: dtolnay/rust-toolchain@stable
+
             - name: Setup Node.js
               uses: actions/setup-node@v4
               with:
@@ -86,15 +89,7 @@ jobs:
                   npm run compile
 
             - name: Prepare Extension Assets
-              run: |
-                  mkdir -p extensions/vscode/bin
-
-                  if [ -f LICENSE ]; then cp LICENSE extensions/vscode/LICENSE; fi
-
-                  # Only copy root README if the extension doesn't have one
-                  if [ ! -f extensions/vscode/README.md ] && [ -f README.md ]; then 
-                    cp README.md extensions/vscode/README.md
-                  fi
+              run: cargo xtask vscode prepare
 
             - name: Download All Binaries
               uses: actions/download-artifact@v4
@@ -103,24 +98,12 @@ jobs:
                   pattern: binary-*
                   merge-multiple: false
 
-            - name: Place Binaries
+            - name: Stage Binaries
               run: |
-                  # Linux
-                  cp downloaded-bins/binary-x86_64-unknown-linux-gnu/tect extensions/vscode/bin/tect-x86_64-unknown-linux-gnu
-                  chmod +x extensions/vscode/bin/tect-x86_64-unknown-linux-gnu
-
-                  # Windows
-                  cp downloaded-bins/binary-x86_64-pc-windows-msvc/tect.exe extensions/vscode/bin/tect-x86_64-pc-windows-msvc.exe
-
-                  # Mac Intel
-                  cp downloaded-bins/binary-x86_64-apple-darwin/tect extensions/vscode/bin/tect-x86_64-apple-darwin
-                  chmod +x extensions/vscode/bin/tect-x86_64-apple-darwin
-
-                  # Mac ARM
-                  cp downloaded-bins/binary-aarch64-apple-darwin/tect extensions/vscode/bin/tect-aarch64-apple-darwin
-                  chmod +x extensions/vscode/bin/tect-aarch64-apple-darwin
-
-                  ls -R extensions/vscode/bin/
+                  cargo xtask vscode stage-binary --target x86_64-unknown-linux-gnu --source downloaded-bins/binary-x86_64-unknown-linux-gnu/tect
+                  cargo xtask vscode stage-binary --target x86_64-pc-windows-msvc --source downloaded-bins/binary-x86_64-pc-windows-msvc/tect.exe
+                  cargo xtask vscode stage-binary --target x86_64-apple-darwin --source downloaded-bins/binary-x86_64-apple-darwin/tect
+                  cargo xtask vscode stage-binary --target aarch64-apple-darwin --source downloaded-bins/binary-aarch64-apple-darwin/tect
 
             - name: Publish to Marketplace
               working-directory: ./extensions/vscode
