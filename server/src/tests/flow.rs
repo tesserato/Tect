@@ -165,9 +165,9 @@ function RightEnd Right
     let main = workspace.structure.catalog.get("main").expect("main must be analyzed");
     assert_eq!(main.produces.len(), 1, "main IR: {main:#?}");
     assert_eq!(main.produces[0].len(), 1, "main output IR: {main:#?}");
-    assert_eq!(main.produces[0][0].kind.name(), "Shared");
-    assert_eq!(workspace.structure.catalog["LeftEnd"].consumes[0].kind.name(), "Shared");
-    assert_eq!(workspace.structure.catalog["RightEnd"].consumes[0].kind.name(), "Shared");
+    assert_eq!(main.produces[0][0].kind.name(), "Start");
+    assert_eq!(workspace.structure.catalog["LeftEnd"].consumes[0].kind.name(), "Left");
+    assert_eq!(workspace.structure.catalog["RightEnd"].consumes[0].kind.name(), "Right");
     let mut flow = Flow::new(true).with_max_transitions(2);
     flow.simulate(&workspace.structure);
     workspace.structure.diagnostics.extend(flow.diagnostics.clone());
