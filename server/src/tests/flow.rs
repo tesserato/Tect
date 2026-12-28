@@ -139,16 +139,15 @@ function Join Result
 #[test]
 fn the_analysis_budget_preserves_the_entire_pending_frontier() {
     let source = "\\
-variable Input
-variable Left
-variable Right
-function main Input
-    > Left next LeftEnd
-    | Right next RightEnd
-function LeftEnd Left
-    > Left
-function RightEnd Right
-    > Right
+variable Shared
+variable LeftResult
+variable RightResult
+function main
+    > Shared
+function LeftEnd Shared
+    > LeftResult
+function RightEnd Shared
+    > RightResult
 ";
     let mut workspace = analyze_files("budget-frontier", &[("root.tect", source)], "root.tect");
     let mut flow = Flow::new(true).with_max_transitions(1);

@@ -10,6 +10,6 @@ import "./analyzer.tect"
 import "./engine.tect"
 import "./vis_js.tect"
 
-# Seed external user input and source-manager state.
-function main UserInput, SourceManagerState
-    > UserInput, SourceManagerState next Activate
+# Seed external user input; initialize the source manager as part of the graph.
+function main UserInput
+    > UserInput next InitSourceManager

@@ -19,7 +19,7 @@ variable SourceManagerState
 # **Init Source Manager**
 # Creates the initial empty state map.
 SourceManager function InitSourceManager
-    > SourceManagerState
+    > SourceManagerState next Activate
 
 # **Get ID**
 # Gets or creates a FileId for a URI.
