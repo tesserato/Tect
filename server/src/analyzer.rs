@@ -32,7 +32,7 @@ enum DefinitionPhase {
 ///
 /// `Workspace` manages the state of the compiler service, including:
 /// - The virtual file system (`SourceManager`).
-/// - The global program structure (symbol table, flow graph, etc.).
+/// - The global program structure (symbol table, function catalog, and resolved entry point.).
 /// - Context tracking for the current analysis session.
 pub struct Workspace {
     /// Manages file contents and ID mapping.
@@ -69,7 +69,7 @@ impl Workspace {
     ///     - **Pass 1 (Definitions)**: Parses all files to populate the symbol table. Declarations
     ///       (artifacts, groups) of every file come before function skeletons of any file, so a
     ///       function may use a group declared in a file it imports.
-    ///     - **Pass 2 (Resolution)**: Parses files again to link function contracts and flow steps to defined symbols.
+    ///     - **Pass 2 (Resolution)**: Parses files again to link function contracts and branch continuations to defined functions.
     /// 4. **Validation**: Checks for unused symbols and other global consistency rules.
     ///
     /// The `root_content` argument provides the current in-memory content of the root file (e.g., unsaved changes).

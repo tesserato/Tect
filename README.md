@@ -1,11 +1,11 @@
-Tect is a minimal (only 6 keywords), type-safe language for software architecture with rich tooling. Define variables, constants, errors and functions declaratively, catch cycles and starvation early through simulation, and generate interactive diagrams directly from your source.
+Tect is a minimal (only 7 keywords), type-safe language for software architecture with rich tooling. Define variables, constants, errors and functions declaratively, analyze graph execution with bounded cycle detection, and generate interactive diagrams directly from your source.
 
 ![Demo](https://github.com/tesserato/Tect/blob/main/art/demo.gif?raw=true "Demo")
 
 ## Features
 
-- **Architecture as Code**: Define systems using a minimal, declarative syntax with only **6 keywords** (`constant`, `variable`, `error`, `group`, `function`, `import`).
-- **Flow Simulation**: The engine simulates token consumption and production to verify that every function has the required inputs and every error is handled.
+- **Architecture as Code**: Define systems using a minimal, declarative syntax with only **7 keywords** (`constant`, `variable`, `error`, `group`, `function`, `import`, `next`).
+- **Graph Execution**: A root `main` function seeds execution. Data dependencies are inferred from contracts; branch-specific `next` targets constrain control continuation. Cycles are allowed and bounded analysis reports when it cannot settle.
 - **Live Visualization**: Interactive force-directed graphs to explore complex systems.
 - **Universal Export**: Generate artifacts for any use case:
   - **HTML**: Interactive web graph with physics controls.
@@ -42,20 +42,22 @@ cargo install Tect
 # Define artifacts
 constant Config
 variable UserData
+variable Response
 error DbError
 
 # Define groups
 group Database
 group API
 
-# Define contracts
-Database function LoadUser Config
-    > UserData
-    | DbError
+# Define the root entry point and function contracts
+Database function main Config
+    > UserData next Serve
 
 API function Serve UserData
     > Response
 ```
+
+The root file must define exactly one `main`. Imported files contribute reusable declarations and function contracts, not entry points. Dependencies are inferred from matching output and input artifacts. A branch may add `next FunctionName` to specify its control successor.
 
 ### 3. CLI Usage
 ```bash

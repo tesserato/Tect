@@ -116,3 +116,44 @@ function Fork Value
     let unhandled: Vec<String> = messages(&workspace, DiagnosticSeverity::WARNING).into_iter().filter(|message| message.starts_with("Unhandled Error")).collect();
     assert_eq!(unhandled, vec!["Unhandled Error: 'Broken' is produced by 'Fail' but never consumed (rescued)."]);
 }
+
+#[test]
+fn converging_sibling_paths_are_not_mistaken_for_a_cycle() {
+    let source = "\\
+variable Input
+variable Shared
+variable Result
+function main Input
+    > Shared next Left
+    | Shared next Right
+function Left Shared
+    > Result next Join
+function Right Shared
+    > Result next Join
+function Join Result
+";
+    let (_, flow) = simulate("converging-paths", source);
+    assert_eq!(flow.status, FlowStatus::Complete);
+}
+
+#[test]
+fn the_analysis_budget_preserves_the_entire_pending_frontier() {
+    let source = "\\
+variable Input
+variable Left
+variable Right
+function main Input
+    > Left next LeftEnd
+    | Right next RightEnd
+function LeftEnd Left
+    > Left
+function RightEnd Right
+    > Right
+";
+    let mut workspace = analyze_files("budget-frontier", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_max_transitions(1);
+    flow.simulate(&workspace.structure);
+    workspace.structure.diagnostics.extend(flow.diagnostics.clone());
+    assert_eq!(flow.status, FlowStatus::Incomplete);
+    assert_eq!(flow.pools.len(), 2, "both pending branch states must be retained");
+}

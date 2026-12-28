@@ -47,12 +47,17 @@ Every eligible candidate is explored; source declaration order does not select
 one. Explicit control continuation and inferred data dependencies remain
 separate concepts.
 
-A zero-output function has no branch-specific explicit successor; it can
-continue only when the program model supplies a data-producing branch.
-Terminal and blocked paths are retained distinctly. A bounded run reports
-`incomplete` while any path still has a ready function; fuel exhaustion is
-never reported as successful termination. Cycles are allowed by the transition
-relation.
+A zero-output function is terminal. Terminal and blocked paths are retained
+distinctly. A bounded run reports `incomplete` while any path still has a
+ready function; fuel exhaustion is never reported as successful termination.
+Cycles are allowed by the transition relation.
+
+Tect's `[Symbol]` collection marker is retained as cardinality/expansion
+metadata, not a general-purpose list type. The current Rust simulator marks
+a consumer as expanded and carries that metadata to its outputs; it does not
+execute a separate consumer invocation for every member of an abstract
+collection. That operational expansion remains a separate implementation
+obligation.
 
 ## Counter-machine proof boundary
 

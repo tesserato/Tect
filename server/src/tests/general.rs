@@ -60,3 +60,10 @@ fn test_lowercase_allowed() {
     let pair = TectParser::parse(Rule::program, input);
     assert!(pair.is_ok());
 }
+
+/// Standalone function-name steps are no longer part of the source grammar.
+#[test]
+fn legacy_linear_flow_steps_are_rejected() {
+    let input = "function main\\n    > Value\\n\\nDoSomething\\n";
+    assert!(TectParser::parse(Rule::program, input).is_err());
+}

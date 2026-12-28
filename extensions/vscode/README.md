@@ -17,7 +17,7 @@ Visualize your architecture in real-time as you type: Open a `.tect` file and cl
 - **Export**: Right-click the graph to save as **PNG**, **HTML**, **Mermaid**, **DOT**, or **LaTeX**.
 
 ### 2. Intelligent Editing
-- **Syntax Highlighting**: Distinct colors for constants, variables, errors, and flow steps.
+- **Syntax Highlighting**: Distinct colors for constants, variables, errors, and branch-specific `next` continuations.
 - **Go to Definition**: Ctrl+Click on symbols or `import` paths to jump to their definitions.
 - **Diagnostics**: Real-time reporting of syntax errors, import cycles, and logic starvation.
 - **Formatting**: Auto-format your code (`Shift+Alt+F`) to standard Tect style.

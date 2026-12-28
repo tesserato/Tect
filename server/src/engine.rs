@@ -7,7 +7,6 @@
 
 use crate::models::*;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
@@ -187,42 +186,45 @@ impl TokenPool {
         }
     }
 
-    fn semantic_fingerprint(&self, function_uid: u32) -> u64 {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        function_uid.hash(&mut hasher);
-        let mut tokens: Vec<(u32, Cardinality, bool)> = self.variables.iter()
-            .chain(&self.errors)
-            .chain(&self.constants)
-            .map(|token| (
+    fn semantic_fingerprint(&self, function_uid: u32) -> ExecutionFingerprint {
+        // Preserve pool order: matching selects the first occurrence of an
+        // artifact, and differing cardinalities can change expansion behavior.
+        let token_fingerprint = |category: u8, token: &Token| {
+            (
+                category,
                 token.kind.uid(),
-                token.cardinality,
-                matches!(token.kind, Kind::Constant(_))
-                    && self.constants_used.contains(&token.uid),
-            ))
+                match token.cardinality {
+                    Cardinality::Unitary => 0u8,
+                    Cardinality::Collection => 1u8,
+                },
+                self.constants_used.contains(&token.uid),
+            )
+        };
+        let tokens = self.variables.iter()
+            .map(|token| token_fingerprint(0, token))
+            .chain(self.errors.iter().map(|token| token_fingerprint(1, token)))
+            .chain(self.constants.iter().map(|token| token_fingerprint(2, token)))
             .collect();
-        tokens.sort_by_key(|(artifact, cardinality, was_used)| (
-            *artifact,
-            match cardinality {
-                Cardinality::Unitary => 0u8,
-                Cardinality::Collection => 1u8,
-            },
-            *was_used,
-        ));
-        tokens.hash(&mut hasher);
         let mut expanded: Vec<u32> = self.expanded_nodes.iter().copied().collect();
         expanded.sort_unstable();
-        expanded.hash(&mut hasher);
-        self.constants.len().hash(&mut hasher);
-        hasher.finish()
+        ExecutionFingerprint { function_uid, tokens, expanded }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ExecutionFingerprint {
+    function_uid: u32,
+    /// (pool category, artifact UID, cardinality, constant-was-used)
+    tokens: Vec<(u8, u32, u8, bool)>,
+    expanded_functions: Vec<u32>,
 }
 
 struct PendingExecution {
     function: Arc<Function>,
     pool: TokenPool,
-    /// Fingerprints on this path only; the same state on a separate branch
-    /// is not a cycle.
-    history: HashSet<u64>,
+    /// Exact execution states on this path only; the same state on a separate
+    /// branch is not a cycle.
+    history: HashSet<ExecutionFingerprint>,
 }
 
 fn has_data_dependency(outputs: &[Token], destination: &Function) -> bool {
@@ -383,6 +385,7 @@ impl Flow {
             if transitions >= self.max_transitions {
                 reached_limit = true;
                 self.pools.push(current.pool);
+                self.pools.extend(pending.drain(..).map(|execution| execution.pool));
                 break;
             }
 

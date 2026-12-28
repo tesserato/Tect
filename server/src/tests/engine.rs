@@ -1,6 +1,7 @@
-use crate::engine::{Consumed, Flow, TokenPool};
+use crate::engine::{Consumed, Flow, FlowStatus, TokenPool};
 use crate::models::{Cardinality, EdgeRelation, Kind, Node, Token, Variable};
 use crate::vis_js;
+use tower_lsp::lsp_types::DiagnosticSeverity;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,11 +17,14 @@ fn generate_blog_architecture_json() -> std::io::Result<()> {
     let mut workspace = crate::analyzer::Workspace::new();
     workspace.analyze(uri, Some(content));
     assert_eq!(workspace.structure.entrypoint.as_deref(), Some("main"));
+    assert!(!workspace.structure.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::ERROR));
 
     let mut flow = Flow::new(true);
     let graph = flow.simulate(&workspace.structure);
     assert!(graph.nodes.iter().any(|node| node.function.name == "main"));
     assert!(graph.edges.iter().any(|edge| edge.relation == EdgeRelation::DataFlow));
+    assert_eq!(flow.status, FlowStatus::Complete);
+    assert!(!flow.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::ERROR));
 
     let output_dir = "../examples/test_outputs";
     fs::create_dir_all(output_dir)?;
@@ -77,5 +81,39 @@ fn each_production_gets_a_fresh_token_occurrence_id() {
     pool.produce(vec![token], producer);
     let second = pool.variables[1].uid;
     assert_ne!(first, second);
+}
+
+
+#[test]
+fn imported_architecture_examples_resolve_and_execute_from_main() {
+    for input_path in ["../examples/eshop/shop.tect", "../examples/tect/main.tect"] {
+        let content = fs::read_to_string(input_path)
+            .unwrap_or_else(|error| panic!("failed to read {input_path}: {error}"));
+        let path = fs::canonicalize(PathBuf::from(input_path))
+            .unwrap_or_else(|error| panic!("failed to canonicalize {input_path}: {error}"));
+        let uri = Url::from_file_path(path).unwrap();
+
+        let mut workspace = crate::analyzer::Workspace::new();
+        workspace.analyze(uri, Some(content));
+        assert_eq!(
+            workspace.structure.entrypoint.as_deref(),
+            Some("main"),
+            "wrong entrypoint for {input_path}"
+        );
+        let parse_errors: Vec<_> = workspace.structure.diagnostics.iter()
+            .filter(|diagnostic| diagnostic.severity == DiagnosticSeverity::ERROR)
+            .map(|diagnostic| diagnostic.message.clone())
+            .collect();
+        assert!(parse_errors.is_empty(), "{input_path}: {parse_errors:?}");
+
+        let mut flow = Flow::new(true);
+        flow.simulate(&workspace.structure);
+        let execution_errors: Vec<_> = flow.diagnostics.iter()
+            .filter(|diagnostic| diagnostic.severity == DiagnosticSeverity::ERROR)
+            .map(|diagnostic| diagnostic.message.clone())
+            .collect();
+        assert!(execution_errors.is_empty(), "{input_path}: {execution_errors:?}");
+        assert_eq!(flow.status, FlowStatus::Complete, "{input_path}");
+    }
 }
 
