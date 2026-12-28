@@ -1,8 +1,10 @@
 use super::common::assert_output;
-use crate::engine::Flow;
+use crate::engine::{Consumed, Flow, TokenPool};
+use crate::models::{Cardinality, Kind, Node, Token, Variable};
 use crate::vis_js;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tower_lsp::lsp_types::Url;
 
 #[test]
@@ -59,4 +61,39 @@ fn generate_blog_architecture_json() -> std::io::Result<()> {
     // );
 
     Ok(())
+}
+
+
+#[test]
+fn repeated_input_requirements_need_distinct_token_occurrences() {
+    let kind = Kind::Variable(Arc::new(Variable::new("Value".to_string(), None)));
+    let available = Token::new(kind.clone(), Cardinality::Unitary, 10);
+    let first_requirement = Token::new(kind.clone(), Cardinality::Unitary, 11);
+    let second_requirement = Token::new(kind, Cardinality::Unitary, 12);
+    let initial_node = Arc::new(Node::new_artificial(
+        "InitialNodeForRepeatedInputTest".to_string(),
+        true,
+        false,
+        false,
+    ));
+    let destination = Arc::new(Node::new_artificial(
+        "DestinationForRepeatedInputTest".to_string(),
+        false,
+        false,
+        false,
+    ));
+    let mut pool = TokenPool::new(vec![available.clone()], initial_node);
+
+    match pool.try_to_consume(
+        vec![first_requirement, second_requirement.clone()],
+        destination,
+    ) {
+        Consumed::SomeTokens(missing) => assert_eq!(missing, vec![second_requirement]),
+        Consumed::AllTokens(_) => {
+            panic!("one token occurrence must not satisfy two input requirements")
+        }
+    }
+
+    // A failed attempt is atomic: the available occurrence remains in the pool.
+    assert_eq!(pool.variables, vec![available]);
 }
