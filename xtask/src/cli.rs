@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -145,8 +145,8 @@ mod tests {
         assert!(matches!(
             cli.command,
             Command::Run { input, output }
-                if input.as_path() == Path::new("examples/dsbg.tect")
-                    && output.as_path() == Path::new("out.html")
+                if input.to_str() == Some("examples/dsbg.tect")
+                    && output.to_str() == Some("out.html")
         ));
     }
 }
