@@ -157,7 +157,7 @@ mod tests {
         let cli = Cli::try_parse_from(["xtask", "deps", "upgrade", "--incompatible"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Deps {
+            Some(Command::Deps {
                 command: DepsCommand::Upgrade {
                     incompatible: true,
                     dry_run: false
@@ -171,7 +171,7 @@ mod tests {
         let cli = Cli::try_parse_from(["xtask", "deps", "upgrade", "--dry-run"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Deps {
+            Some(Command::Deps {
                 command: DepsCommand::Upgrade {
                     incompatible: false,
                     dry_run: true
@@ -185,7 +185,7 @@ mod tests {
         let cli = Cli::try_parse_from(["xtask", "deps", "upgrade"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Deps {
+            Some(Command::Deps {
                 command: DepsCommand::Upgrade {
                     incompatible: false,
                     dry_run: false
