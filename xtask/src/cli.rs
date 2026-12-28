@@ -141,20 +141,27 @@ mod tests {
     }
 
     #[test]
-    fn parses_dependency_upgrade_options() {
-        let args = [
-            "xtask",
-            "deps",
-            "upgrade",
-            "--incompatible",
-            "--dry-run",
-        ];
-        let cli = Cli::try_parse_from(args).unwrap();
+    fn parses_incompatible_dependency_upgrade() {
+        let cli = Cli::try_parse_from(["xtask", "deps", "upgrade", "--incompatible"]).unwrap();
         assert!(matches!(
             cli.command,
             Command::Deps {
                 command: DepsCommand::Upgrade {
                     incompatible: true,
+                    dry_run: false
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_dependency_upgrade_dry_run() {
+        let cli = Cli::try_parse_from(["xtask", "deps", "upgrade", "--dry-run"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Deps {
+                command: DepsCommand::Upgrade {
+                    incompatible: false,
                     dry_run: true
                 }
             }
