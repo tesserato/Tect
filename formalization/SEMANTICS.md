@@ -101,14 +101,46 @@ These are proofs in Lean, not tests or comments. The proofs establish
 properties of the definitions in this formalization. They do not yet establish
 that the Rust implementation refines those definitions.
 
-## 7. Boundaries
+## 7. Rust refinement
+
+The Rust engine stores available tokens in three vectors
+(`variables`, `errors`, and `constants`), plus an origin map, expanded-node
+set, and used-constant set. The Lean module
+`Tect.Refinement.RustEngine` introduces a normalized `RustPoolView` and a
+projection to the core `State`. The projection preserves the concatenated
+token sequence and both metadata sets by construction.
+
+The first refinement obligations are explicit:
+
+- **Origin completeness:** every available Rust token has an entry in
+  `token_to_origin_node`. The Rust matcher ignores a candidate without one,
+  while the core semantics has no provenance map.
+- **Occurrence identity:** token occurrence identifiers are unique in a pool.
+  Rust excludes already-matched tokens by full token equality; the Lean
+  matcher tracks occurrence identifiers. The two rules coincide under this
+  invariant.
+- **Requirement multiplicity:** each requirement must be matched by a distinct
+  occurrence. A Rust bug in the previous implementation checked missing
+  requirements only by artifact kind, allowing one occurrence to satisfy
+  repeated requirements. The engine now records missing requirements during
+  matching, and a regression test covers this case.
+- **Kind partitioning:** Rust searches the vector corresponding to the
+  requirement's artifact kind. The core model searches one list. A full
+  simulation proof must establish that flattening the kind-specific vectors
+  preserves candidate selection for each artifact.
+
+The Lean development currently proves the representation projection and
+connects the single-input core matcher to the kind-specific consumption rule.
+It does **not** yet prove the arbitrary multi-input Rust matcher or the complete
+ordered-flow simulation refines `Tect.Semantics.evaluate`. In particular,
+the occurrence-identity and origin-completeness conditions must be established
+for all states reachable from the analyzer and engine, not merely assumed.
+
+## 8. Boundaries
 
 The formalization describes the resolved program and its execution. Source
 parsing, import discovery and cycle detection, source spans, graph nodes and
 edges, origin tracking, and user-facing diagnostics remain separate compiler
-and visualization layers. They can be specified separately without
-complicating the core transition relation.
-
-The Lean model is a specification, not a proof that the Rust implementation
-refines it. Such a refinement claim would require a separately defined
-correspondence between Rust engine states and Lean states.
+and visualization layers. The current Lean model is a specification plus a
+partial refinement interface; it is not yet a proof that the Rust
+implementation refines the complete semantics.
