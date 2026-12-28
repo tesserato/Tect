@@ -2,6 +2,7 @@ use crate::engine::{Consumed, Flow, FlowStatus, TokenPool};
 use crate::models::{Cardinality, EdgeRelation, Kind, Node, Token, Variable};
 use crate::vis_js;
 use tower_lsp::lsp_types::DiagnosticSeverity;
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -93,7 +94,7 @@ fn expansion_applies_only_to_the_current_logical_application() {
         Consumed::AllTokens { expansion_sources, .. } => expansion_sources,
         Consumed::SomeTokens(missing) => panic!("unexpected missing inputs: {missing:?}"),
     };
-    assert_eq!(expansion_sources, vec![crate::invocation::ArtifactOccurrenceId(10)]);
+    assert_eq!(expansion_sources, vec![crate::invocation::CollectionInstanceId(10)]);
 
     let group = crate::invocation::ExpansionGroupId(7);
     let unitary_output = Token::new(kind.clone(), Cardinality::Unitary, 20);

@@ -256,7 +256,7 @@ impl TokenPool {
                         if req.cardinality == Cardinality::Unitary
                             && token.cardinality == Cardinality::Collection
                         {
-                            let collection_id = self.collection_provenance(&token.uid)
+                            let collection_id = self.collection_provenance(token.uid)
                                 .map(|collection| collection.id)
                                 .unwrap_or(CollectionInstanceId(u64::from(token.uid)));
                             expansion_sources.push(collection_id);
@@ -860,7 +860,7 @@ impl Flow {
                 let input_collections = matched_inputs.iter()
                     .filter(|input| input.required_cardinality == Cardinality::Unitary
                         && input.token.cardinality == Cardinality::Collection)
-                    .filter_map(|input| consumed_pool.collection_provenance(&input.token.uid)
+                    .filter_map(|input| consumed_pool.collection_provenance(input.token.uid)
                         .map(|collection| collection.id))
                     .collect();
                 self.expansion_groups.push(ExpansionGroup {
@@ -1074,7 +1074,7 @@ impl Flow {
             if matched.required_cardinality == Cardinality::Unitary
                 && matched.token.cardinality == Cardinality::Collection
             {
-                let Some(collection) = pool.collection_provenance(&matched.token.uid) else {
+                let Some(collection) = pool.collection_provenance(matched.token.uid) else {
                     unresolved = true;
                     continue;
                 };
