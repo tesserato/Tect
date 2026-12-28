@@ -25,13 +25,13 @@ SourceManager function InitSourceManager
 # Gets or creates a FileId for a URI.
 # *Note: Threads state through to keep it alive.*
 SourceManager function GetId URI, SourceManagerState
-    > FileId, SourceManagerState
+    > URI, FileId, SourceManagerState next LoadFile
 
 # **Load File**
 # Reads from disk or updates from memory buffer.
 # *Update: Now passes `RawContent` through for the Analyzer.*
-SourceManager function LoadFile FileId, RawContent, SourceManagerState
-    > SourceManagerState, RawContent
+SourceManager function LoadFile URI, FileId, RawContent, SourceManagerState
+    > URI, SourceManagerState, RawContent next AnalyzeWorkspace
 
 # **Get Content**
 # Retrieves string content from the cache.

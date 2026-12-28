@@ -1,8 +1,7 @@
 # ============================================================
-# Tect Architecture: Main Flow
+# Tect Architecture: Live Preview Path
 #
-# This represents the "Live Preview" pipeline triggered
-# when a user edits a file in VS Code.
+# This root architecture composes imported service contracts.
 # ============================================================
 
 import "./extension.tect"
@@ -11,51 +10,6 @@ import "./analyzer.tect"
 import "./engine.tect"
 import "./vis_js.tect"
 
-# ------------------------------------------------------------
-# 1. Input Phase
-# ------------------------------------------------------------
-
-# User types in VS Code
-# (This must be first to seed 'UserInput' into the pool)
-Activate
-
-# Initialize Server State
-# (Runs parallel/subsequently to inject State into the pool)
-InitSourceManager
-
-# Handle the notification
-HandleDidChange
-
-# ------------------------------------------------------------
-# 2. Analysis Phase (Server)
-# ------------------------------------------------------------
-
-# Resolve URI to internal ID
-# (Consumes URI from HandleDidChange and State from InitSourceManager)
-GetId
-
-# Workspace manager loads file into memory
-LoadFile
-
-# Analyzer parses definitions and resolves links
-AnalyzeWorkspace
-
-# ------------------------------------------------------------
-# 3. Logic Phase (Server)
-# ------------------------------------------------------------
-
-# Engine simulates data flow
-SimulateFlow
-
-# ------------------------------------------------------------
-# 4. Presentation Phase (Server -> Client)
-# ------------------------------------------------------------
-
-# Convert to JSON
-ProduceVisData
-
-# Send via JSON-RPC
-GetVisualGraph
-
-# Render in VS Code
-RenderGraph
+# Seed external user input and source-manager state.
+function main UserInput, SourceManagerState
+    > UserInput, SourceManagerState next Activate

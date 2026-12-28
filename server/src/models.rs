@@ -323,22 +323,11 @@ pub struct ProgramStructure {
     /// The root architecture's entry-point function, when one is declared.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entrypoint: Option<String>,
-    /// The ordered sequence of flow steps defined in the program.
-    pub flow: Vec<FlowStep>,
     /// Symbol table for looking up definition spans and occurrences.
     pub symbol_table: HashMap<u32, SymbolMetadata>,
     /// Diagnostics collected during parsing and analysis.
     #[serde(skip)]
     pub diagnostics: Vec<DiagnosticWithContext>,
-}
-
-/// Represents a step in the execution flow.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct FlowStep {
-    /// The name of the function invoked at this step.
-    pub function_name: String,
-    /// The source span where this step is defined.
-    pub span: Span,
 }
 
 // --- Flow Entities ---

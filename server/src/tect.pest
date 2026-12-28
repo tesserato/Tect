@@ -66,20 +66,6 @@ func_outputs = { output_line ~ ((ln | WHITESPACE)* ~ output_line)* }
 
 // --- Flow ---
 
-/// An execution step referencing a function name
-flow_step = { !keyword ~ ident }
-
-/// Keywords reserved by the language to avoid identifier collisions
-keyword = {
-    kw_constant
-  | kw_variable
-  | kw_error
-  | kw_group
-  | kw_function
-  | kw_import
-  | kw_next
-}
-
 // --- Root ---
 
 /// Top-level statement types
@@ -90,7 +76,6 @@ statement = _{
   | err_def
   | group_def
   | func_def
-  | flow_step
   | comment
   | ln
 }

@@ -34,7 +34,7 @@ Analyzer function PassDefinitions RawContent
     | Diagnostic
 
 # **Pass 2: Resolution**
-# Links function contracts and flow steps.
+# Links function contracts and branch continuations.
 Analyzer function PassResolution RawContent
     > ProgramStructure
     | Diagnostic
@@ -43,5 +43,5 @@ Analyzer function PassResolution RawContent
 # The main coordinator function.
 # Consumes URI (from LSP) and State (from SourceManager).
 Analyzer function AnalyzeWorkspace URI, RawContent, SourceManagerState
-    > ProgramStructure, SourceManagerState
+    > ProgramStructure next SimulateFlow
     | Diagnostic

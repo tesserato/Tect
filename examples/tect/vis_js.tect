@@ -23,7 +23,7 @@ constant HTMLOutput
 # **Produce Vis Data**
 # Translates Logic Graph to Visual JSON.
 Presentation function ProduceVisData Graph
-    > VisData
+    > VisData next RenderGraph
 
 # **Generate HTML**
 # Embeds VisData into an HTML template.

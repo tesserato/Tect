@@ -147,21 +147,3 @@ IO function WriteIndexToDisk HTMLIndex
 IO function WriteArticlesToDisk HTMLarticle
     > SuccessReport
     | FileSystemError
-
-# ------------------------------------------------------------
-# The Flow (Execution Pipeline)
-# ------------------------------------------------------------
-
-ProcessCLI
-LoadConfig
-
-# Groupless
-LoadTemplates
-
-# Groups again
-ScanFS
-ParseMarkdown
-RenderHTMLArticles
-RenderHTMLIndex
-WriteArticlesToDisk
-WriteIndexToDisk

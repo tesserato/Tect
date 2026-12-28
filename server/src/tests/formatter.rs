@@ -22,7 +22,7 @@ fn test_format_dsbg() {
     );
 }
 
-const SOURCE: &str = "# Docs\nvariable A\n\ngroup G\n\n# More\nG function F A\n    > A\nF\n";
+const SOURCE: &str = "# Docs\nvariable A\n\ngroup G\n\n# More\nG function main A\n    > A\n";
 
 #[test]
 fn a_crlf_source_is_formatted_with_crlf_throughout() {

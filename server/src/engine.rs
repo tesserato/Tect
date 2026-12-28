@@ -193,14 +193,20 @@ impl TokenPool {
         let mut tokens: Vec<(u32, Cardinality)> = self.variables.iter()
             .chain(&self.errors)
             .chain(&self.constants)
-            .map(|token| (token.kind.uid(), token.cardinality))
+            .map(|token| (
+                token.kind.uid(),
+                token.cardinality,
+                matches!(token.kind, Kind::Constant(_))
+                    && self.constants_used.contains(&token.uid),
+            ))
             .collect();
-        tokens.sort_by_key(|(artifact, cardinality)| (
+        tokens.sort_by_key(|(artifact, cardinality, was_used)| (
             *artifact,
             match cardinality {
                 Cardinality::Unitary => 0u8,
                 Cardinality::Collection => 1u8,
             },
+            *was_used,
         ));
         tokens.hash(&mut hasher);
         let mut expanded: Vec<u32> = self.expanded_nodes.iter().copied().collect();
@@ -214,6 +220,9 @@ impl TokenPool {
 struct PendingExecution {
     function: Arc<Function>,
     pool: TokenPool,
+    /// Fingerprints on this path only; the same state on a separate branch
+    /// is not a cycle.
+    history: HashSet<u64>,
 }
 
 fn has_data_dependency(outputs: &[Token], destination: &Function) -> bool {
@@ -362,8 +371,8 @@ impl Flow {
         pending.push_back(PendingExecution {
             function: entry.clone(),
             pool: initial_pool.clone(),
+            history: HashSet::new(),
         });
-        let mut seen_configurations = HashSet::new();
         let mut transitions = 0usize;
         let mut reached_cycle = false;
         let mut reached_limit = false;
@@ -378,11 +387,13 @@ impl Flow {
             }
 
             let fingerprint = current.pool.semantic_fingerprint(current.function.uid);
-            if !seen_configurations.insert(fingerprint) {
+            if current.history.contains(&fingerprint) {
                 reached_cycle = true;
                 self.pools.push(current.pool);
                 continue;
             }
+            let mut path_history = current.history.clone();
+            path_history.insert(fingerprint);
 
             transitions += 1;
             let Some(node) = nodes_by_uid.get(&current.function.uid).cloned() else {
@@ -446,6 +457,7 @@ impl Flow {
                         pending.push_back(PendingExecution {
                             function: next_function.clone(),
                             pool: branch_pool,
+                            history: path_history.clone(),
                         });
                     } else {
                         self.pools.push(branch_pool);
@@ -471,6 +483,7 @@ impl Flow {
                         pending.push_back(PendingExecution {
                             function: successor,
                             pool: branch_pool.clone(),
+                            history: path_history.clone(),
                         });
                     }
                 } else if let Some((function, missing)) = blocked.first() {

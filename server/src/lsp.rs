@@ -482,13 +482,13 @@ impl LanguageServer for Backend {
         source_manager.load_file(file_id, None);
 
         let mut hints = Vec::new();
-        for step in &structure.flow {
-            if step.span.file_id == file_id {
-                if let Some(f) = structure.catalog.get(&step.function_name) {
-                    let range = source_manager.resolve_range(step.span);
-                    let signature = Self::format_signature(f);
-                    let label = if let Some(ref g) = f.group {
-                        format!("{} {}", g.name, signature)
+        for function in structure.catalog.values() {
+            if let Some(meta) = structure.symbol_table.get(&function.uid) {
+                if meta.definition_span.file_id == file_id {
+                    let range = source_manager.resolve_range(meta.definition_span);
+                    let signature = Self::format_signature(function);
+                    let label = if let Some(ref group) = function.group {
+                        format!("{} {}", group.name, signature)
                     } else {
                         signature
                     };

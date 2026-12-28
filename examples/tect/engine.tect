@@ -1,6 +1,6 @@
 # ============================================================
 # Module: Engine
-# Architectural Simulation.
+# Bounded graph-driven architectural execution.
 # Source: server/src/engine.rs
 # ============================================================
 
@@ -9,31 +9,23 @@ import "./models.tect"
 group Engine
 
 # **Token Pool**
-# The collection of currently available tokens (Variables/Constants).
+# The collection of currently available architectural token occurrences.
 variable TokenPool
 
 # ------------------------------------------------------------
 # Functions
 # ------------------------------------------------------------
 
-# **Seed Initial Pool**
-# Identifies external inputs (Flow Roots) to start simulation.
-Engine function SeedInitialPool ProgramStructure
-    > TokenPool
-
-# **Try Consume**
-# Attempts to match required tokens against the pool.
+# Match required input occurrences against the path's available pool.
 Engine function TryConsume [Token], TokenPool
     > [Token]
     | Diagnostic
 
-# **Produce Tokens**
-# Adds function outputs to the pool.
+# Add one branch's outputs to the current token pool.
 Engine function ProduceTokens [Token], TokenPool
     > TokenPool
 
-# **Simulate Flow**
-# The main loop generating the graph.
+# Explore the architecture from the root main entry point.
 Engine function SimulateFlow ProgramStructure
-    > Graph
+    > Graph next ProduceVisData
     | Diagnostic

@@ -160,14 +160,35 @@ impl Workspace {
             self.pass_resolution(*file_id);
         }
 
-        // Resolve the unique root entry point. Detailed validation is added
-        // with the removal of the legacy ordered-flow syntax.
-        if let Some(function) = self.structure.catalog.get("main") {
-            if self.structure.symbol_table.get(&function.uid)
-                .map(|meta| meta.definition_span.file_id) == Some(root_id)
-            {
-                self.structure.entrypoint = Some("main".to_string());
+        // The root architecture owns the sole entry point. Imported files
+        // provide reusable definitions and cannot replace the root's main.
+        match self.structure.catalog.get("main") {
+            Some(function) => {
+                let definition = self.structure.symbol_table.get(&function.uid);
+                match definition {
+                    Some(meta) if meta.definition_span.file_id == root_id => {
+                        self.structure.entrypoint = Some("main".to_string());
+                    }
+                    Some(meta) => self.report_error(
+                        meta.definition_span.file_id,
+                        Some(meta.definition_span),
+                        "The 'main' function must be defined in the root architecture file."
+                            .to_string(),
+                    ),
+                    None => self.report_error(
+                        root_id,
+                        None,
+                        "Unable to resolve the definition of the root 'main' function."
+                            .to_string(),
+                    ),
+                }
             }
+            None => self.report_error(
+                root_id,
+                None,
+                "Missing entry point: the root architecture must define a function named 'main'."
+                    .to_string(),
+            ),
         }
 
         // 4. Validation (Unused Symbols)
@@ -357,7 +378,6 @@ impl Workspace {
     /// This includes:
     /// - Parsing function signatures (inputs/outputs) and linking them to defined artifacts.
     /// - Resolving branch-specific control continuations.
-    /// - Building the legacy flow sequence (removed in the next migration).
     /// - Validating that all referenced symbols exist.
     fn pass_resolution(&mut self, file_id: FileId) {
         let content: &str = match self.source_manager.get_content(file_id) {
@@ -375,26 +395,6 @@ impl Workspace {
         for pair in pairs.into_inner() {
             match pair.as_rule() {
                 Rule::func_def => self.link_function_contracts(&pair, file_id),
-                Rule::flow_step => {
-                    let name = pair.as_str().trim();
-                    if !name.is_empty() {
-                        let span = self.map_span(&pair, file_id);
-                        self.structure.flow.push(FlowStep {
-                            function_name: name.to_string(),
-                            span,
-                        });
-
-                        if let Some(func) = self.structure.catalog.get(name) {
-                            self.add_occurrence(func.uid, span);
-                        } else {
-                            self.report_error(
-                                file_id,
-                                Some(span),
-                                format!("Undefined function: '{}'", name),
-                            );
-                        }
-                    }
-                }
                 _ => {}
             }
         }

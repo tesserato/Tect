@@ -37,11 +37,11 @@ group Banking
 # **Tokenize Card**
 # Exchanges raw data for a safe token via the vault.
 Tokenization function Tokenize CreditCard
-    > SecureToken
+    > SecureToken next ExecuteCharge
     | GatewayError
 
 # **Execute Charge**
 # Captures funds from the issuing bank using the token.
 Banking function ExecuteCharge SecureToken
-    > Receipt
+    > Receipt next DispatchItem
     | GatewayError

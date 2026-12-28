@@ -20,7 +20,7 @@ variable LSPMessage
 # **Handle Did Change**
 # Responds to text edits.
 LSP function HandleDidChange LSPMessage
-    > URI, RawContent
+    > URI, RawContent next GetId
 
 # **Publish Diagnostics**
 # Sends errors back to the editor.

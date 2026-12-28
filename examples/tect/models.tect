@@ -23,7 +23,7 @@ variable RawContent
 
 # **Program Structure**
 # The Intermediate Representation (IR).
-# Contains the symbol table, artifact catalog, and flow steps.
+# Contains declarations, function contracts, and the root entry point.
 variable ProgramStructure
 
 # **Graph**

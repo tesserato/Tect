@@ -20,7 +20,7 @@
         },
         {
             "name": "keyword.control.tect",
-            "match": "\\b(constant|variable|error|group|import)\\b"
+            "match": "\\b(constant|variable|error|group|import|next)\\b"
         },
         {
             "comment": "Function definition with group prefix support",
@@ -38,11 +38,6 @@
             "comment": "Generic Entity/Type highlighting (Any casing)",
             "name": "entity.name.type.tect",
             "match": "\\b[a-zA-Z][a-zA-Z0-9_]*\\b"
-        },
-        {
-            "comment": "Flow steps (identifiers on their own, any casing)",
-            "name": "variable.other.member.tect",
-            "match": "\\b[a-zA-Z][a-zA-Z0-9_]*\\b(?=\\s*(?:#|$))"
         },
         {
             "name": "keyword.operator.tect",
