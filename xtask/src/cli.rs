@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 
 use crate::commands;
 use crate::context::ProjectContext;
@@ -10,7 +10,7 @@ use crate::context::ProjectContext;
 #[command(name = "xtask", about = "Tect development and maintenance tasks")]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -121,13 +121,25 @@ pub(crate) enum ToolchainCommand {
 
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
+    let Some(command) = cli.command else {
+        Cli::command().print_help()?;
+        println!();
+        return Ok(());
+    };
+
     let context = ProjectContext::discover()?;
-    commands::run(&context, cli.command)
+    commands::run(&context, command)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_missing_subcommand_for_help_output() {
+        let cli = Cli::try_parse_from(["xtask"]).unwrap();
+        assert!(cli.command.is_none());
+    }
 
     #[test]
     fn parses_dependency_update_as_a_separate_command() {

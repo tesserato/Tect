@@ -555,21 +555,6 @@ impl Flow {
         }
     }
 
-    /// Sets a smaller analysis budget for callers and tests.
-    pub fn with_max_transitions(mut self, max_transitions: usize) -> Self {
-        self.max_transitions = max_transitions;
-        self
-    }
-
-    /// Sets the maximum number of expanded logical applications to enumerate.
-    ///
-    /// An exact expansion larger than this limit remains represented as a
-    /// bounded expansion group and marks the analysis incomplete.
-    pub fn with_max_expanded_invocations(mut self, max_expanded_invocations: usize) -> Self {
-        self.max_expanded_invocations = max_expanded_invocations;
-        self
-    }
-
     /// Supplies collection cardinalities as architectural-analysis metadata.
     ///
     /// Keys identify producer output contracts, not source-language symbols.
