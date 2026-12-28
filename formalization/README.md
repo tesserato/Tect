@@ -42,10 +42,14 @@ language definition.
   function execution, branching, and ordered program evaluation.
 - `Tect/Properties/Execution.lean`: general properties proved about the
   semantics.
+- `Tect/Refinement/RustEngine.lean`: normalized Rust token-pool view,
+  representation projection, and the initial single-input refinement lemma.
 - `Tect.lean`: public import entry point.
 - `SEMANTICS.md`: explanation of the formal model and its boundaries.
 
-The Rust engine remains the implementation reference. The Lean model is a
-specification, not yet a proof that the Rust implementation refines it. Such a
-refinement claim would require a separately defined correspondence between
-Rust engine states and Lean states.
+The Rust engine remains the implementation reference. The refinement module
+starts the correspondence between its kind-specific token pools and the Lean
+state. It currently proves the projection and single-input matching boundary;
+it does not yet prove arbitrary multi-input matching or complete flow
+simulation. See [SEMANTICS.md](SEMANTICS.md) for the explicit invariants and
+remaining proof obligations.
