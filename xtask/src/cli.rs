@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 
-use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
+
+use crate::commands;
+use crate::context::ProjectContext;
+use anyhow::Result;
 
 #[derive(Debug, Parser)]
 #[command(name = "xtask", about = "Tect development and maintenance tasks")]
@@ -11,7 +14,7 @@ struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
-enum Command {
+pub(crate) enum Command {
     /// Build and smoke-test the Rust CLI and VS Code extension.
     Build,
     /// Run workspace formatting, linting, compilation and tests.
@@ -50,7 +53,7 @@ enum Command {
 }
 
 #[derive(Debug, Subcommand)]
-enum VscodeCommand {
+pub(crate) enum VscodeCommand {
     /// Build the Tect server for a Rust target.
     BuildServer {
         #[arg(long, value_name = "TRIPLE")]
@@ -82,7 +85,7 @@ enum VscodeCommand {
 }
 
 #[derive(Debug, Subcommand)]
-enum ReleaseCommand {
+pub(crate) enum ReleaseCommand {
     /// List the files included in the crate package.
     Inspect,
     /// Validate the Git state and build a package without publishing.
@@ -95,28 +98,21 @@ enum ReleaseCommand {
 }
 
 #[derive(Debug, Subcommand)]
-enum DepsCommand {
+pub(crate) enum DepsCommand {
     /// Upgrade Rust dependency requirements and update the lockfile.
     Update,
 }
 
 #[derive(Debug, Subcommand)]
-enum ToolchainCommand {
+pub(crate) enum ToolchainCommand {
     /// Update rustup and the installed Rust toolchains.
     Update,
 }
 
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
-    match cli.command {
-        Command::Build => bail!("The build task is not implemented yet."),
-        Command::Lint { fix: _ } => bail!("The lint task is not implemented yet."),
-        Command::Run { input: _, output: _ } => bail!("The run task is not implemented yet."),
-        Command::Vscode { command: _ } => bail!("The VS Code tasks are not implemented yet."),
-        Command::Release { command: _ } => bail!("The release tasks are not implemented yet."),
-        Command::Deps { command: _ } => bail!("The dependency task is not implemented yet."),
-        Command::Toolchain { command: _ } => bail!("The toolchain task is not implemented yet."),
-    }
+    let context = ProjectContext::discover()?;
+    commands::run(&context, cli.command)
 }
 
 #[cfg(test)]

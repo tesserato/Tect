@@ -1,8 +1,6 @@
 mod build;
 mod run;
 
-use std::path::PathBuf;
-
 use anyhow::{bail, Result};
 
 use crate::cli::{Command, DepsCommand, ReleaseCommand, ToolchainCommand, VscodeCommand};
@@ -35,6 +33,3 @@ pub fn run(context: &ProjectContext, command: Command) -> Result<()> {
         },
     }
 }
-
-#[allow(dead_code)]
-fn _keep_pathbuf_import_for_following_task_modules(_: PathBuf) {}

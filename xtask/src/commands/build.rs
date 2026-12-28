@@ -1,22 +1,18 @@
 use anyhow::Result;
 
 use crate::context::ProjectContext;
-use crate::process::{npm_executable, run};
+use crate::process::{npm_executable, run as run_process};
 
 /// Build and smoke-test the Rust CLI and VS Code extension.
-pub fn run_build(context: &ProjectContext) -> Result<()> {
-    run("cargo", ["test", "--package", "Tect"], context.root())?;
-    run(
+pub fn run(context: &ProjectContext) -> Result<()> {
+    run_process("cargo", ["test", "--package", "Tect"], context.root())?;
+    run_process(
         "cargo",
         ["run", "--package", "Tect", "--", "--help"],
         context.root(),
     )?;
 
     let extension_dir = context.extension_dir();
-    run(npm_executable(), ["ci"], &extension_dir)?;
-    run(npm_executable(), ["run", "compile"], &extension_dir)
-}
-
-pub fn run(context: &ProjectContext) -> Result<()> {
-    run_build(context)
+    run_process(npm_executable(), ["ci"], &extension_dir)?;
+    run_process(npm_executable(), ["run", "compile"], &extension_dir)
 }
