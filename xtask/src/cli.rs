@@ -142,14 +142,14 @@ mod tests {
 
     #[test]
     fn parses_dependency_upgrade_options() {
-        let cli = Cli::try_parse_from([
+        let args = [
             "xtask",
             "deps",
             "upgrade",
             "--incompatible",
             "--dry-run",
-        ])
-        .unwrap();
+        ];
+        let cli = Cli::try_parse_from(args).unwrap();
         assert!(matches!(
             cli.command,
             Command::Deps {
