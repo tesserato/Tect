@@ -14,42 +14,29 @@ lake update
 lake build
 ```
 
-The Lean version is pinned in `lean-toolchain`. The project currently uses
-Lean's standard library only; it does not depend on Mathlib.
-
-## Scope
-
-The formalization models:
-
-- artifact declarations and their kinds (`constant`, `variable`, `error`);
-- token identities and cardinalities (`unitary`, `collection`);
-- function contracts with alternative output branches;
-- groups and an ordered, source-aware flow of function invocations;
-- initial external tokens seeded from the first flow invocation in each file;
-- the cumulative token pool shared by successive flow steps;
-- persistent constants, consumable variables/errors, and collection-triggered
-  expansion;
-- branching execution and the preservation of a pool when a step cannot run.
-
-The model describes Tect generically. Artifact names and function names in
-individual architectures are data in a `Program`, not part of the formal
-language definition.
+The Lean project uses the standard library only.
 
 ## Layout
 
-- `Tect/Core/Types.lean`: language entities and resolved program structure.
-- `Tect/Semantics/Execution.lean`: input matching, initial-state seeding,
-  function execution, branching, and ordered program evaluation.
-- `Tect/Properties/Execution.lean`: general properties proved about the
-  semantics.
-- `Tect/Refinement/RustEngine.lean`: normalized Rust token-pool view,
-  representation projection, and a single-input core-matcher effect lemma.
+- `Tect/Core/Types.lean`: language entities and the resolved program structure.
+- `Tect/Semantics/Execution.lean`: token matching, production, branching, and
+  the current ordered-flow evaluator.
+- `Tect/Properties/Execution.lean`: proved properties of that evaluator.
+- `Tect/Refinement/RustEngine.lean`: normalized Rust token-pool view and the
+  currently established single-input matcher bridge.
+- `Tect/Universality/CounterMachine.lean`: deterministic two-counter machine
+  semantics, bounded execution, and instruction-level correctness lemmas.
 - `Tect.lean`: public import entry point.
-- `SEMANTICS.md`: explanation of the formal model and its boundaries.
 
-The Rust engine remains the implementation reference. The refinement module
-starts the correspondence between its kind-specific token pools and the Lean
-state. It currently proves the projection and single-input matching boundary;
-it does not yet prove arbitrary multi-input matching or complete flow
-simulation. See [SEMANTICS.md](SEMANTICS.md) for the explicit invariants and
-remaining proof obligations.
+## Proof boundary
+
+The counter-machine module formalizes the fixed abstract primitives required
+by the two-counter construction: increment, and conditional decrement with a
+zero test. Its `runFuel` result distinguishes a halted machine from one whose
+execution merely exhausted the supplied bound.
+
+This commit establishes the machine semantics and local instruction lemmas.
+It does not yet prove a translation from Tect source programs to machines, a
+Turing-machine-to-two-counter reduction, or refinement of the Rust simulator.
+Those are separate proof obligations and must not be inferred from the
+instruction definitions alone.
