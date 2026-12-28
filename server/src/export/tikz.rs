@@ -106,7 +106,7 @@ pub fn export(graph: &Graph) -> String {
             "  N_{} -> [tect_edge, color={}, edge label=\"{}\"{}] N_{};",
             edge.from_node_uid,
             color_name,
-            edge.token.kind.name(),
+            if edge.relation == EdgeRelation::ControlFlow { "next" } else { edge.token.kind.name() },
             style_extra,
             edge.to_node_uid
         )

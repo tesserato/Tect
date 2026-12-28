@@ -85,7 +85,7 @@ pub fn export(graph: &Graph) -> String {
             "    N_{} -> N_{} [label=\"{}\", color=\"{}\", style=\"{}\"];",
             edge.from_node_uid,
             edge.to_node_uid,
-            edge.token.kind.name(),
+            if edge.relation == EdgeRelation::ControlFlow { "next" } else { edge.token.kind.name() },
             color,
             style
         )

@@ -1,41 +1,43 @@
-//! # Tect Logic Engine
+//! Bounded graph-driven architectural execution.
 //!
-//! Orchestrates the architectural simulation by consuming a [ProgramStructure].
-//! It tracks the movement of tokens through pools and handles branching.
-//!
-//! This module is decoupled from source text. It reports logical errors via
-//! [DiagnosticWithContext] which the LSP layer later resolves to file ranges.
+//! Static data dependencies are inferred from contracts and are independent of
+//! declaration order. An output branch may additionally constrain its
+//! successor with an explicit `next` target. Runtime exploration starts at
+//! the root `main` function and never treats an exhausted budget as success.
 
 use crate::models::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
 /// Result of a consumption attempt by a node.
 pub enum Consumed {
-    /// All required tokens were found and consumed. Returns the edges created.
+    /// All required tokens were found and consumed. Returns provenance edges.
     AllTokens(Vec<Edge>),
-    /// Some tokens were missing. Returns the list of missing tokens.
+    /// Some inputs are unavailable. The attempt has not changed the pool.
     SomeTokens(Vec<Token>),
 }
 
-/// Represents tokens that were not consumed during the simulation step.
+/// Tokens left at the end of one explored path.
 pub struct Leftovers {
-    /// Unused variable tokens.
     pub variables: Vec<Token>,
-    /// Unhandled error tokens.
     pub errors: Vec<Token>,
-    /// Unused constant tokens.
     pub constants: Vec<Token>,
 }
 
-/// Evaluates the availability of tokens for a specific execution path.
-///
-/// A `TokenPool` represents the state of available data at a specific point in the
-/// execution flow (similar to a scope or frame). It tracks:
-/// - Available variables, errors, and constants.
-/// - The origin node of each token (for backtracking edges).
-/// - Which nodes have been expanded (visited).
+/// Status of bounded graph analysis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowStatus {
+    /// Every explored path reached a terminal or blocked state.
+    Complete,
+    /// At least one path could not execute a required successor.
+    Blocked,
+    /// A recurrence or analysis limit left at least one path unresolved.
+    Incomplete,
+}
+
+/// Tokens available on one execution path.
 #[derive(Clone)]
 pub struct TokenPool {
     pub variables: Vec<Token>,
@@ -44,67 +46,75 @@ pub struct TokenPool {
     pub token_to_origin_node: HashMap<u32, Arc<Node>>,
     pub expanded_nodes: HashSet<u32>,
     pub constants_used: HashSet<u32>,
+    next_token_uid: u32,
 }
 
 impl TokenPool {
-    /// Creates a new pool seeded with a list of "External Input" tokens.
-    /// These are attributed to the `initial_node`.
+    /// Creates a pool seeded with external inputs attributed to the start node.
     pub fn new(initial_requirements: Vec<Token>, initial_node: Arc<Node>) -> Self {
-        let mut variables = Vec::new();
-        let mut errors = Vec::new();
-        let mut constants = Vec::new();
-        let mut token_to_origin_node = HashMap::new();
-
-        for token in initial_requirements {
-            // Map the token UID to the artificial initial node.
-            token_to_origin_node.insert(token.uid, initial_node.clone());
-            match &token.kind {
-                Kind::Variable(..) => variables.push(token),
-                Kind::Error(..) => errors.push(token),
-                Kind::Constant(..) => constants.push(token),
-            };
-        }
-        Self {
-            variables,
-            errors,
-            constants,
-            token_to_origin_node,
+        let next_token_uid = initial_requirements
+            .iter()
+            .map(|token| token.uid)
+            .max()
+            .unwrap_or(0)
+            .wrapping_add(1);
+        let mut pool = Self {
+            variables: Vec::new(),
+            errors: Vec::new(),
+            constants: Vec::new(),
+            token_to_origin_node: HashMap::new(),
             expanded_nodes: HashSet::new(),
             constants_used: HashSet::new(),
+            next_token_uid,
+        };
+        for token in initial_requirements {
+            pool.token_to_origin_node.insert(token.uid, initial_node.clone());
+            match &token.kind {
+                Kind::Variable(..) => pool.variables.push(token),
+                Kind::Error(..) => pool.errors.push(token),
+                Kind::Constant(..) => pool.constants.push(token),
+            }
+        }
+        pool
+    }
+
+    fn allocate_token_uid(&mut self) -> u32 {
+        let start = self.next_token_uid;
+        loop {
+            let candidate = self.next_token_uid;
+            self.next_token_uid = self.next_token_uid.wrapping_add(1);
+            if !self.token_to_origin_node.contains_key(&candidate) {
+                return candidate;
+            }
+            assert_ne!(
+                self.next_token_uid, start,
+                "Tect exhausted the token occurrence identifier space"
+            );
         }
     }
 
-    /// Adds new tokens produced by a node to the pool.
+    /// Adds outputs to this pool with fresh occurrence identities.
     ///
-    /// If the producer node was already expanded (visited), the tokens are marked
-    /// with `Cardinality::Collection` to represent that they might be produced multiple times
-    /// (e.g., in a loop).
+    /// Re-entering an expanded function marks its outputs as collections,
+    /// preserving Tect's cardinality semantics without conflating separate
+    /// runtime occurrences that happen to come from the same contract slot.
     pub fn produce(&mut self, tokens: Vec<Token>, producer: Arc<Node>) {
         let is_expanded = self.expanded_nodes.contains(&producer.uid);
         for mut token in tokens {
+            token.uid = self.allocate_token_uid();
             if is_expanded {
                 token.cardinality = Cardinality::Collection;
             }
-            self.token_to_origin_node
-                .insert(token.uid, producer.clone());
+            self.token_to_origin_node.insert(token.uid, producer.clone());
             match &token.kind {
                 Kind::Variable(..) => self.variables.push(token),
                 Kind::Error(..) => self.errors.push(token),
                 Kind::Constant(..) => self.constants.push(token),
-            };
+            }
         }
     }
 
-    /// attempts to fulfill the input requirements of a destination node from the pool.
-    ///
-    /// # Logic
-    /// - Matches requirements against available tokens by Kind UID.
-    /// - Checks for infinite loops/recursion (Unitary requirement satisfying Collection token).
-    /// - Creates data flow edges for consumed tokens.
-    ///
-    /// # Returns
-    /// - `Consumed::AllTokens` with edges if successful.
-    /// - `Consumed::SomeTokens` with missing requirements if failed.
+    /// Atomically matches all required inputs, using distinct token occurrences.
     pub fn try_to_consume(&mut self, requirements: Vec<Token>, destination: Arc<Node>) -> Consumed {
         let mut edges = Vec::new();
         let mut consumed_in_step: Vec<Token> = Vec::new();
@@ -118,27 +128,28 @@ impl TokenPool {
                 Kind::Constant(..) => &self.constants,
             };
 
-            // Match based on Kind (Artifact ID), ignoring the specific Token ID instance
             let matched = pool
                 .iter()
-                .find(|t| t.kind.uid() == req.kind.uid() && !consumed_in_step.contains(t))
+                .find(|token| {
+                    token.kind.uid() == req.kind.uid() && !consumed_in_step.contains(token)
+                })
                 .cloned();
 
             match matched {
-                Some(t) => {
-                    if let Some(origin) = self.token_to_origin_node.get(&t.uid) {
+                Some(token) => {
+                    if let Some(origin) = self.token_to_origin_node.get(&token.uid) {
                         if req.cardinality == Cardinality::Unitary
-                            && t.cardinality == Cardinality::Collection
+                            && token.cardinality == Cardinality::Collection
                         {
                             trigger_expansion = true;
                         }
                         edges.push(Edge {
                             from_node_uid: origin.uid,
                             to_node_uid: destination.uid,
-                            token: t.clone(),
+                            token: token.clone(),
                             relation: EdgeRelation::DataFlow,
                         });
-                        consumed_in_step.push(t);
+                        consumed_in_step.push(token);
                     } else {
                         missing.push(req.clone());
                     }
@@ -147,59 +158,88 @@ impl TokenPool {
             }
         }
 
-        if missing.is_empty() {
-            if trigger_expansion {
-                self.expanded_nodes.insert(destination.uid);
-            }
-            for used in &consumed_in_step {
-                if matches!(used.kind, Kind::Constant(..)) {
-                    self.constants_used.insert(used.uid);
-                }
-            }
-            self.variables.retain(|t| !consumed_in_step.contains(t));
-            self.errors.retain(|t| !consumed_in_step.contains(t));
-            Consumed::AllTokens(edges)
-        } else {
-            Consumed::SomeTokens(missing)
+        if !missing.is_empty() {
+            return Consumed::SomeTokens(missing);
         }
+
+        if trigger_expansion {
+            self.expanded_nodes.insert(destination.uid);
+        }
+        for used in &consumed_in_step {
+            if matches!(used.kind, Kind::Constant(..)) {
+                self.constants_used.insert(used.uid);
+            }
+        }
+        self.variables.retain(|token| !consumed_in_step.contains(token));
+        self.errors.retain(|token| !consumed_in_step.contains(token));
+        Consumed::AllTokens(edges)
     }
 
-    /// Returns a snapshot of unused tokens.
     pub fn get_leftover_tokens(&self) -> Leftovers {
         Leftovers {
             variables: self.variables.clone(),
             errors: self.errors.clone(),
-            constants: self
-                .constants
+            constants: self.constants
                 .iter()
-                .filter(|c| !self.constants_used.contains(&c.uid))
+                .filter(|token| !self.constants_used.contains(&token.uid))
                 .cloned()
                 .collect(),
         }
     }
+
+    fn semantic_fingerprint(&self, function_uid: u32) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        function_uid.hash(&mut hasher);
+        let mut tokens: Vec<(u32, Cardinality)> = self.variables.iter()
+            .chain(&self.errors)
+            .chain(&self.constants)
+            .map(|token| (token.kind.uid(), token.cardinality))
+            .collect();
+        tokens.sort_by_key(|(artifact, cardinality)| (
+            *artifact,
+            match cardinality {
+                Cardinality::Unitary => 0u8,
+                Cardinality::Collection => 1u8,
+            },
+        ));
+        tokens.hash(&mut hasher);
+        let mut expanded: Vec<u32> = self.expanded_nodes.iter().copied().collect();
+        expanded.sort_unstable();
+        expanded.hash(&mut hasher);
+        self.constants.len().hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
-/// Whether some function declares `token_name` among the outputs of any of its branches.
+struct PendingExecution {
+    function: Arc<Function>,
+    pool: TokenPool,
+}
+
+fn has_data_dependency(outputs: &[Token], destination: &Function) -> bool {
+    outputs.iter().any(|output| {
+        destination.consumes.iter().any(|required| {
+            output.kind.uid() == required.kind.uid()
+        })
+    })
+}
+
 fn is_produced_by_any_function(structure: &ProgramStructure, token_name: &str) -> bool {
-    structure
-        .catalog
-        .values()
+    structure.catalog.values()
         .flat_map(|function| function.produces.iter().flatten())
         .any(|token| token.kind.name() == token_name)
 }
 
-/// Manages the full architectural flow simulation.
+/// Manages the static architecture graph and bounded execution analysis.
 pub struct Flow {
-    /// Ordered list of nodes derived from the simulation.
     pub nodes: Vec<Arc<Node>>,
-    /// List of all data flow and control edges.
     pub edges: Vec<Edge>,
-    /// Active token pools (representing parallel branches of execution).
     pub pools: Vec<TokenPool>,
-    /// Whether to remove duplicate edges in the final graph.
     pub deduplicate_edges: bool,
-    /// Diagnostics collected during simulation (e.g., flow errors).
     pub diagnostics: Vec<DiagnosticWithContext>,
+    pub status: FlowStatus,
+    /// Maximum number of function invocations explored across all paths.
+    pub max_transitions: usize,
 }
 
 impl Flow {
@@ -210,135 +250,283 @@ impl Flow {
             pools: Vec::new(),
             deduplicate_edges,
             diagnostics: Vec::new(),
+            status: FlowStatus::Complete,
+            max_transitions: 10_000,
         }
     }
 
-    /// Simulates the flow based on the global program structure.
+    /// Sets a smaller analysis budget for callers and tests.
+    pub fn with_max_transitions(mut self, max_transitions: usize) -> Self {
+        self.max_transitions = max_transitions;
+        self
+    }
+
+    /// Builds the source-order-independent architecture graph and explores it
+    /// from `main` up to the configured analysis budget.
     pub fn simulate(&mut self, structure: &ProgramStructure) -> Graph {
-        // Prepare artificial nodes (but do not add them to graph yet)
+        self.nodes.clear();
+        self.edges.clear();
+        self.pools.clear();
+        self.diagnostics.clear();
+        self.status = FlowStatus::Complete;
+
         let initial_node = Arc::new(Node::new_artificial(
-            "InitialNode".to_string(),
-            true,
-            false,
-            false,
+            "InitialNode".to_string(), true, false, false,
         ));
-
         let final_node = Arc::new(Node::new_artificial(
-            "FinalNode".to_string(),
-            false,
-            true,
-            false,
+            "FinalNode".to_string(), false, true, false,
         ));
-
         let fatal_node = Arc::new(Node::new_artificial(
-            "FatalErrors".to_string(),
-            false,
-            false,
-            true,
+            "FatalErrors".to_string(), false, false, true,
         ));
 
-        // 1. Seed Initial Pool
-        let mut initial_tokens = Vec::new();
-        let mut seen_files = HashSet::new();
+        let mut functions: Vec<Arc<Function>> = structure.catalog.values().cloned().collect();
+        functions.sort_by_key(|function| function.uid);
+        let nodes_by_uid: HashMap<u32, Arc<Node>> = functions.iter()
+            .map(|function| (function.uid, Arc::new(Node::new(function.clone()))))
+            .collect();
+        self.nodes.extend(nodes_by_uid.values().cloned());
 
-        for step in &structure.flow {
-            if seen_files.insert(step.span.file_id) {
-                if let Some(func) = structure.catalog.get(&step.function_name) {
-                    initial_tokens.extend(func.consumes.clone());
+        // Static data-flow edges are potential dependencies, not assertions that
+        // every consumer executes on every path.
+        for producer in &functions {
+            let Some(source_node) = nodes_by_uid.get(&producer.uid) else { continue };
+            for (branch_index, branch) in producer.produces.iter().enumerate() {
+                for output in branch {
+                    for consumer in &functions {
+                        if consumer.consumes.iter().any(|required| {
+                            required.kind.uid() == output.kind.uid()
+                        }) {
+                            self.edges.push(Edge {
+                                from_node_uid: source_node.uid,
+                                to_node_uid: consumer.uid,
+                                token: output.clone(),
+                                relation: EdgeRelation::DataFlow,
+                            });
+                        }
+                    }
                 }
-            }
-        }
 
-        self.pools
-            .push(TokenPool::new(initial_tokens, initial_node.clone()));
-
-        // 2. Simulation Loop
-        for step in &structure.flow {
-            let Some(func) = structure.catalog.get(&step.function_name) else {
-                continue;
-            };
-            let node = Arc::new(Node::new(func.clone()));
-            self.nodes.push(node.clone());
-
-            let mut next_pools = Vec::new();
-            let mut step_executed_at_least_once = false;
-            let mut missing_tokens_examples = HashSet::new();
-
-            for pool in &mut self.pools {
-                match pool.try_to_consume(func.consumes.clone(), node.clone()) {
-                    Consumed::AllTokens(new_edges) => {
-                        step_executed_at_least_once = true;
-                        self.edges.extend(new_edges);
-                        if func.produces.is_empty() {
-                            next_pools.push(pool.clone());
-                        } else {
-                            for branch in &func.produces {
-                                let mut branched_pool = pool.clone();
-                                branched_pool.produce(branch.clone(), node.clone());
-                                next_pools.push(branched_pool);
+                if let Some(target) = producer.branch_next.get(&branch_index) {
+                    if let Some(destination) = structure.catalog.get(&target.function_name) {
+                        if let Some(destination_node) = nodes_by_uid.get(&destination.uid) {
+                            if let Some(token) = branch.first() {
+                                self.edges.push(Edge {
+                                    from_node_uid: source_node.uid,
+                                    to_node_uid: destination_node.uid,
+                                    token: token.clone(),
+                                    relation: EdgeRelation::ControlFlow,
+                                });
                             }
                         }
                     }
-                    Consumed::SomeTokens(missing) => {
-                        next_pools.push(pool.clone());
-                        for m in missing {
-                            missing_tokens_examples.insert(m.kind.name().to_string());
-                        }
-                    }
                 }
             }
+        }
 
-            if !step_executed_at_least_once && !func.consumes.is_empty() {
-                let mut missing_list: Vec<String> = missing_tokens_examples.into_iter().collect();
-                missing_list.sort();
-                let mut msg = format!(
-                    "Flow Error: Function '{}' could not execute. Missing inputs: [{}]",
-                    func.name,
-                    missing_list.join(", ")
-                );
-                // A token nobody produces cannot arrive by reordering the flow, and the
-                // seeding rule that decides it is not obvious from the language.
-                let unproduced: Vec<String> = missing_list
-                    .iter()
-                    .filter(|name| !is_produced_by_any_function(structure, name))
-                    .map(|name| format!("'{}'", name))
-                    .collect();
-                if !unproduced.is_empty() {
-                    msg.push_str(&format!(
-                        ". {} never produced by any function: only the inputs of the first step \
-                         of a file are available from the start, so add a function that \
-                         produces {}",
-                        match unproduced.as_slice() {
-                            [only] => format!("{only} is"),
-                            _ => format!("{} are", unproduced.join(", ")),
-                        },
-                        if unproduced.len() == 1 { "it" } else { "them" },
-                    ));
-                }
-
+        let Some(entry_name) = structure.entrypoint.as_deref() else {
+            if structure.diagnostics.iter().all(|d| d.severity != DiagnosticSeverity::ERROR) {
                 self.diagnostics.push(DiagnosticWithContext {
-                    file_id: step.span.file_id,
-                    span: Some(step.span),
-                    message: msg,
-                    severity: DiagnosticSeverity::ERROR, // STRICT MODE: Starvation is fatal
+                    file_id: 0,
+                    span: None,
+                    message: "The root architecture must define a function named 'main'."
+                        .to_string(),
+                    severity: DiagnosticSeverity::ERROR,
                     tags: vec![],
                 });
             }
+            return self.finish_graph();
+        };
+        let Some(entry) = structure.catalog.get(entry_name).cloned() else {
+            return self.finish_graph();
+        };
+        let Some(entry_node) = nodes_by_uid.get(&entry.uid).cloned() else {
+            return self.finish_graph();
+        };
 
-            self.pools = next_pools;
+        // Seed external artifacts exclusively from the root main contract.
+        let initial_pool = TokenPool::new(entry.consumes.clone(), initial_node.clone());
+        for token in &entry.consumes {
+            self.edges.push(Edge {
+                from_node_uid: initial_node.uid,
+                to_node_uid: entry_node.uid,
+                token: token.clone(),
+                relation: EdgeRelation::DataFlow,
+            });
+        }
+        if !entry.consumes.is_empty() {
+            self.nodes.insert(0, initial_node.clone());
         }
 
-        // 3. Process Leftovers and Lazily Add Boundary Nodes
+        let mut pending = VecDeque::new();
+        pending.push_back(PendingExecution {
+            function: entry,
+            pool: initial_pool.clone(),
+        });
+        let mut seen_configurations = HashSet::new();
+        let mut transitions = 0usize;
+        let mut reached_cycle = false;
+        let mut reached_limit = false;
+        let mut reported_blocked = HashSet::new();
+        let mut reported_errors = HashSet::new();
+
+        while let Some(current) = pending.pop_front() {
+            if transitions >= self.max_transitions {
+                reached_limit = true;
+                self.pools.push(current.pool);
+                break;
+            }
+
+            let fingerprint = current.pool.semantic_fingerprint(current.function.uid);
+            if !seen_configurations.insert(fingerprint) {
+                reached_cycle = true;
+                self.pools.push(current.pool);
+                continue;
+            }
+
+            transitions += 1;
+            let Some(node) = nodes_by_uid.get(&current.function.uid).cloned() else {
+                continue;
+            };
+            let mut consumed_pool = current.pool;
+
+            let consumed_edges = match consumed_pool.try_to_consume(
+                current.function.consumes.clone(), node.clone(),
+            ) {
+                Consumed::AllTokens(edges) => edges,
+                Consumed::SomeTokens(missing) => {
+                    if reported_blocked.insert(current.function.uid) {
+                        let missing_names = missing.iter()
+                            .map(|token| token.kind.name().to_string())
+                            .collect::<HashSet<_>>();
+                        let mut missing_names: Vec<_> = missing_names.into_iter().collect();
+                        missing_names.sort();
+                        let never_produced: Vec<String> = missing_names.iter()
+                            .filter(|name| !is_produced_by_any_function(structure, name))
+                            .map(|name| format!("'{}'", name))
+                            .collect();
+                        let mut message = format!(
+                            "Flow Error: Function '{}' is blocked. Missing inputs: [{}]",
+                            current.function.name,
+                            missing_names.join(", ")
+                        );
+                        if !never_produced.is_empty() {
+                            message.push_str(&format!(
+                                ". {} never produced by any function",
+                                never_produced.join(", ")
+                            ));
+                        }
+                        self.diagnostics.push(DiagnosticWithContext {
+                            file_id: structure.symbol_table.get(&current.function.uid)
+                                .map(|meta| meta.definition_span.file_id).unwrap_or(0),
+                            span: structure.symbol_table.get(&current.function.uid)
+                                .map(|meta| meta.definition_span),
+                            message,
+                            severity: DiagnosticSeverity::ERROR,
+                            tags: vec![],
+                        });
+                    }
+                    self.pools.push(consumed_pool);
+                    continue;
+                }
+            };
+            self.edges.extend(consumed_edges);
+
+            if current.function.produces.is_empty() {
+                self.pools.push(consumed_pool);
+                continue;
+            }
+
+            for (branch_index, outputs) in current.function.produces.iter().enumerate() {
+                let mut branch_pool = consumed_pool.clone();
+                branch_pool.produce(outputs.clone(), node.clone());
+
+                if let Some(target) = current.function.branch_next.get(&branch_index) {
+                    if let Some(next_function) = structure.catalog.get(&target.function_name) {
+                        pending.push_back(PendingExecution {
+                            function: next_function.clone(),
+                            pool: branch_pool,
+                        });
+                    } else {
+                        self.pools.push(branch_pool);
+                    }
+                    continue;
+                }
+
+                let mut successors = Vec::new();
+                let mut blocked = Vec::new();
+                for candidate in &functions {
+                    if !has_data_dependency(outputs, candidate) {
+                        continue;
+                    }
+                    let mut probe = branch_pool.clone();
+                    match probe.try_to_consume(candidate.consumes.clone(), nodes_by_uid[&candidate.uid].clone()) {
+                        Consumed::AllTokens(_) => successors.push(candidate.clone()),
+                        Consumed::SomeTokens(missing) => blocked.push((candidate.clone(), missing)),
+                    }
+                }
+
+                if !successors.is_empty() {
+                    for successor in successors {
+                        pending.push_back(PendingExecution {
+                            function: successor,
+                            pool: branch_pool.clone(),
+                        });
+                    }
+                } else if let Some((function, missing)) = blocked.first() {
+                    if reported_blocked.insert(function.uid) {
+                        let mut names: Vec<_> = missing.iter()
+                            .map(|token| token.kind.name().to_string())
+                            .collect();
+                        names.sort();
+                        names.dedup();
+                        self.diagnostics.push(DiagnosticWithContext {
+                            file_id: structure.symbol_table.get(&function.uid)
+                                .map(|meta| meta.definition_span.file_id).unwrap_or(0),
+                            span: structure.symbol_table.get(&function.uid)
+                                .map(|meta| meta.definition_span),
+                            message: format!(
+                                "Flow Error: Function '{}' is blocked. Missing inputs: [{}]",
+                                function.name, names.join(", ")
+                            ),
+                            severity: DiagnosticSeverity::ERROR,
+                            tags: vec![],
+                        });
+                    }
+                    self.pools.push(branch_pool);
+                } else {
+                    self.pools.push(branch_pool);
+                }
+            }
+        }
+
+        if reached_cycle || reached_limit || !pending.is_empty() {
+            self.status = FlowStatus::Incomplete;
+            let reason = if reached_limit || !pending.is_empty() {
+                format!("analysis reached its {} invocation budget", self.max_transitions)
+            } else {
+                "a repeated execution state was detected".to_string()
+            };
+            self.diagnostics.push(DiagnosticWithContext {
+                file_id: structure.symbol_table.get(&entry.uid)
+                    .map(|meta| meta.definition_span.file_id).unwrap_or(0),
+                span: structure.symbol_table.get(&entry.uid)
+                    .map(|meta| meta.definition_span),
+                message: format!(
+                    "Analysis incomplete: {}; this is not evidence of termination.",
+                    reason
+                ),
+                severity: DiagnosticSeverity::WARNING,
+                tags: vec![],
+            });
+        } else if self.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::ERROR) {
+            self.status = FlowStatus::Blocked;
+        }
+
         let mut has_terminal_flow = false;
         let mut has_error_flow = false;
-        // Branches multiply, so one unhandled error can reach the end in many of them.
-        // The warning is about the definition, so it is said once per (error, producer).
-        let mut reported_errors: HashSet<(u32, u32)> = HashSet::new();
-
         for pool in &self.pools {
             let leftovers = pool.get_leftover_tokens();
-
-            // Check for valid leftovers (FinalNode)
             for token in leftovers.variables.into_iter().chain(leftovers.constants) {
                 if let Some(origin) = pool.token_to_origin_node.get(&token.uid) {
                     has_terminal_flow = true;
@@ -350,69 +538,56 @@ impl Flow {
                     });
                 }
             }
-
-            // Check for error leftovers (FatalErrors)
-            for err in leftovers.errors {
-                if let Some(origin) = pool.token_to_origin_node.get(&err.uid) {
+            for error in leftovers.errors {
+                if let Some(origin) = pool.token_to_origin_node.get(&error.uid) {
                     has_error_flow = true;
                     self.edges.push(Edge {
                         from_node_uid: origin.uid,
                         to_node_uid: fatal_node.uid,
-                        token: err.clone(),
+                        token: error.clone(),
                         relation: EdgeRelation::ErrorFlow,
                     });
-
-                    // STRICT MODE: Unhandled errors are warnings.
-                    // Locate the function definition that produced this error to attach the warning.
-                    if !reported_errors.insert((err.kind.uid(), origin.function.uid)) {
-                        continue;
-                    }
-                    if let Some(meta) = structure.symbol_table.get(&origin.function.uid) {
-                        self.diagnostics.push(DiagnosticWithContext {
-                            file_id: meta.definition_span.file_id,
-                            span: Some(meta.definition_span),
-                            message: format!(
-                                "Unhandled Error: '{}' is produced by '{}' but never consumed (rescued).",
-                                err.kind.name(),
-                                origin.function.name
-                            ),
-                            severity: DiagnosticSeverity::WARNING,
-                            tags: vec![],
-                        });
+                    if reported_errors.insert((error.kind.uid(), origin.function.uid)) {
+                        if let Some(meta) = structure.symbol_table.get(&origin.function.uid) {
+                            self.diagnostics.push(DiagnosticWithContext {
+                                file_id: meta.definition_span.file_id,
+                                span: Some(meta.definition_span),
+                                message: format!(
+                                    "Unhandled Error: '{}' is produced by '{}' but never consumed (rescued).",
+                                    error.kind.name(), origin.function.name
+                                ),
+                                severity: DiagnosticSeverity::WARNING,
+                                tags: vec![],
+                            });
+                        }
                     }
                 }
             }
         }
 
-        // 4. Finalize Nodes List
-        // Add InitialNode only if it has outgoing edges
-        if self
-            .edges
-            .iter()
-            .any(|e| e.from_node_uid == initial_node.uid)
-        {
-            // Insert at the beginning for aesthetics
-            self.nodes.insert(0, initial_node.clone());
-        }
-
-        // Add FinalNode if used
         if has_terminal_flow {
-            self.nodes.push(final_node.clone());
+            self.nodes.push(final_node);
         }
-
-        // Add FatalErrors if used
         if has_error_flow {
-            self.nodes.push(fatal_node.clone());
+            self.nodes.push(fatal_node);
         }
+        self.finish_graph()
+    }
 
+    fn finish_graph(&mut self) -> Graph {
         if self.deduplicate_edges {
             let mut seen = HashSet::new();
-            self.edges
-                .retain(|e| seen.insert((e.from_node_uid, e.to_node_uid, e.token.uid)));
+            self.edges.retain(|edge| {
+                seen.insert((
+                    edge.from_node_uid,
+                    edge.to_node_uid,
+                    edge.token.uid,
+                    edge.relation.clone(),
+                ))
+            });
         }
-
         Graph {
-            nodes: self.nodes.iter().map(|n| (**n).clone()).collect(),
+            nodes: self.nodes.iter().map(|node| (**node).clone()).collect(),
             edges: self.edges.clone(),
         }
     }

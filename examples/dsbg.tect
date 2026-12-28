@@ -97,9 +97,8 @@ group IO
 # **Process CLI**
 # Parses the command line arguments provided by the user.
 # Returns the global settings and the specific config path found.
-Environment function ProcessCLI InitialCommand
-    > Settings
-    | PathToConfig
+Environment function main InitialCommand
+    > Settings, PathToConfig
 
 # **Load Config**
 # Reads the configuration file from disk and hydrates the

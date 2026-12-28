@@ -123,6 +123,13 @@ pub fn produce_vis_data(graph: &Graph) -> VisData {
             Kind::Variable(v) => &v.name,
             Kind::Error(er) => &er.name,
         };
+        let label = if e.relation == crate::models::EdgeRelation::ControlFlow {
+            "next".to_string()
+        } else if is_many {
+            format!("[{}]", t_name)
+        } else {
+            t_name.clone()
+        };
 
         let (color, _) = Theme::get_token_color(&e.token.kind);
 
@@ -133,14 +140,11 @@ pub fn produce_vis_data(graph: &Graph) -> VisData {
             id: edge_id,
             from: e.from_node_uid,
             to: e.to_node_uid,
-            label: if is_many {
-                format!("[{}]", t_name)
-            } else {
-                t_name.clone()
-            },
+            label,
             color: color.into(),
             width: if is_many { 5.0 } else { 1.5 },
-            dashes: matches!(e.token.kind, Kind::Constant(_)),
+            dashes: e.relation == crate::models::EdgeRelation::ControlFlow
+                || matches!(e.token.kind, Kind::Constant(_)),
             arrows: "to".into(),
             font: VisFont {
                 color: "#ffffff".into(),

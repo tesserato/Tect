@@ -107,12 +107,17 @@ pub fn export(graph: &Graph) -> String {
             _ => "-->",
         };
 
+        let label = if edge.relation == EdgeRelation::ControlFlow {
+            "next"
+        } else {
+            edge.token.kind.name()
+        };
         writeln!(
             out,
             "    N_{} {}|{}| N_{}",
             edge.from_node_uid,
             arrow,
-            edge.token.kind.name(),
+            label,
             edge.to_node_uid
         )
         .unwrap();

@@ -1,120 +1,118 @@
-//! Flow simulation tests: diagnostics the engine reports
+//! Graph-driven execution tests.
 
 use super::common::{analyze_files, messages};
-use crate::engine::Flow;
+use crate::engine::{Flow, FlowStatus};
+use crate::models::EdgeRelation;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
-/// Simulates `source` and returns the analyzer's and the engine's diagnostics together.
-fn simulate(label: &str, source: &str) -> crate::analyzer::Workspace {
+fn simulate(label: &str, source: &str) -> (crate::analyzer::Workspace, Flow) {
     let mut workspace = analyze_files(label, &[("root.tect", source)], "root.tect");
     let mut flow = Flow::new(true);
     flow.simulate(&workspace.structure);
-    workspace.structure.diagnostics.extend(flow.diagnostics);
-    workspace
+    workspace.structure.diagnostics.extend(flow.diagnostics.clone());
+    (workspace, flow)
 }
 
-/// The engine's errors, which are the only errors a well-formed source can have.
-fn flow_errors(workspace: &crate::analyzer::Workspace) -> Vec<String> {
+fn errors(workspace: &crate::analyzer::Workspace) -> Vec<String> {
     messages(workspace, DiagnosticSeverity::ERROR)
 }
 
 #[test]
-fn an_unhandled_error_is_reported_once_however_many_branches_carry_it() {
-    // `Fork` splits every branch in two, so `Fail`'s error reaches the end in two of them.
+fn branch_specific_next_targets_are_independent() {
+    let source = "\
+variable Start
+variable Left
+variable Right
+variable LeftResult
+variable RightResult
+function main
+    > Start next First
+function First Start
+    > Left next LeftEnd
+    | Right next RightEnd
+function LeftEnd Left
+    > LeftResult
+function RightEnd Right
+    > RightResult
+";
+    let (workspace, flow) = simulate("branch-next", source);
+    assert!(errors(&workspace).is_empty(), "{:?}", errors(&workspace));
+    let first = workspace.structure.catalog["First"].uid;
+    let left = workspace.structure.catalog["LeftEnd"].uid;
+    let right = workspace.structure.catalog["RightEnd"].uid;
+    assert!(flow.edges.iter().any(|edge| edge.from_node_uid == first && edge.to_node_uid == left && edge.relation == EdgeRelation::ControlFlow));
+    assert!(flow.edges.iter().any(|edge| edge.from_node_uid == first && edge.to_node_uid == right && edge.relation == EdgeRelation::ControlFlow));
+}
+
+#[test]
+fn inferred_dependencies_do_not_depend_on_declaration_order() {
+    let source = "\
+variable Input
+variable Intermediate
+variable Output
+function Use Intermediate
+    > Output
+function Make Input
+    > Intermediate
+function main Input
+    > Input next Make
+";
+    let (workspace, flow) = simulate("source-order-independent", source);
+    assert!(errors(&workspace).is_empty(), "{:?}", errors(&workspace));
+    let make = workspace.structure.catalog["Make"].uid;
+    let use_fn = workspace.structure.catalog["Use"].uid;
+    assert!(flow.edges.iter().any(|edge| edge.from_node_uid == make && edge.to_node_uid == use_fn && edge.relation == EdgeRelation::DataFlow));
+}
+
+#[test]
+fn repeated_execution_state_is_reported_as_incomplete() {
+    let source = "\
+variable Tick
+function main
+    > Tick next Loop
+function Loop Tick
+    > Tick next Loop
+";
+    let (workspace, flow) = simulate("cyclic-execution", source);
+    assert_eq!(flow.status, FlowStatus::Incomplete);
+    assert!(messages(&workspace, DiagnosticSeverity::WARNING).iter().any(|message| message.starts_with("Analysis incomplete")));
+}
+
+#[test]
+fn missing_inputs_are_reported_without_source_order_seeding() {
+    let source = "\
+constant Settings
+variable Value
+variable Result
+function main
+    > Value next Use
+function Use Value, Settings
+    > Result
+";
+    let (workspace, _) = simulate("missing-main-input", source);
+    let diagnostics = errors(&workspace);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(diagnostics[0].contains("Function 'Use' is blocked"), "{}", diagnostics[0]);
+    assert!(diagnostics[0].contains("'Settings' never produced by any function"), "{}", diagnostics[0]);
+}
+
+#[test]
+fn unhandled_errors_are_reported_once_for_each_origin() {
     let source = "\
 variable Value
 variable Left
 variable Right
 error Broken
-group G
-G function Fail
-    > Value
+function main
+    > Value next Fail
+function Fail Value
+    > Value next Fork
     | Broken
-G function Fork
+function Fork Value
     > Left
-    > Right
-Fail
-Fork
+    | Right
 ";
-    let workspace = simulate("unhandled-once", source);
-    let unhandled: Vec<String> = messages(&workspace, DiagnosticSeverity::WARNING)
-        .into_iter()
-        .filter(|m| m.starts_with("Unhandled Error"))
-        .collect();
-    assert_eq!(
-        unhandled,
-        vec![
-            "Unhandled Error: 'Broken' is produced by 'Fail' but never consumed (rescued)."
-                .to_string()
-        ]
-    );
-}
-
-#[test]
-fn an_input_no_function_produces_says_so_and_says_how_the_flow_is_seeded() {
-    let source = "\
-constant Settings
-variable Value
-group G
-G function First
-    > Value
-G function Second Value, Settings
-    > Value
-First
-Second
-";
-    let errors = flow_errors(&simulate("never-produced", source));
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].starts_with("Flow Error: Function 'Second' could not execute."));
-    assert!(
-        errors[0].contains("'Settings' is never produced by any function"),
-        "{}",
-        errors[0]
-    );
-    assert!(
-        errors[0].contains("first step"),
-        "the message should explain the seeding rule: {}",
-        errors[0]
-    );
-}
-
-#[test]
-fn an_input_produced_only_later_is_not_called_never_produced() {
-    let source = "\
-variable Value
-variable Other
-group G
-G function Make
-    > Value
-G function Use Value
-    > Other
-Use
-Make
-";
-    // `Use` is the first step of the file, so its input is seeded and it runs: no error.
-    assert_eq!(flow_errors(&simulate("seeded-first", source)), Vec::<String>::new());
-
-    let late = "\
-variable Value
-variable Other
-variable Third
-group G
-G function Make
-    > Value
-G function Start
-    > Third
-G function Use Value, Third
-    > Other
-Start
-Use
-Make
-";
-    let errors = flow_errors(&simulate("produced-later", late));
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("Missing inputs: [Value]"), "{}", errors[0]);
-    assert!(
-        !errors[0].contains("never produced"),
-        "Value is produced by Make, only too late: {}",
-        errors[0]
-    );
+    let (workspace, _) = simulate("unhandled-error", source);
+    let unhandled: Vec<String> = messages(&workspace, DiagnosticSeverity::WARNING).into_iter().filter(|message| message.starts_with("Unhandled Error")).collect();
+    assert_eq!(unhandled, vec!["Unhandled Error: 'Broken' is produced by 'Fail' but never consumed (rescued)."]);
 }
