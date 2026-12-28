@@ -57,6 +57,8 @@ pub enum ExpansionPlanningStatus {
     Overflow,
     /// The exact product exceeded the configured logical-invocation budget.
     BudgetExceeded,
+    /// The matched inputs violated planner invariants.
+    InvalidBindings,
 }
 
 /// One analysis-path group of logical applications expanded over collection inputs.

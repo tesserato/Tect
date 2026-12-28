@@ -6,7 +6,10 @@
 //! root `main` function and never treats an exhausted budget as success.
 
 use crate::invocation::{
-    checked_cartesian_count, ArtifactOccurrenceId, ExpansionGroup, ExpansionGroupId,
+    checked_cartesian_count, ArtifactOccurrenceId, CollectionInput, CollectionInstance,
+    CollectionInstanceId, CollectionProducer, ExpansionGroup, ExpansionGroupId,
+    ExpansionPlanningStatus, InputBinding, InvocationPlanner, LogicalInvocation,
+    LogicalInvocationId,
 };
 use crate::models::*;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -19,10 +22,28 @@ pub enum Consumed {
     /// returned so the caller can identify this application's expansion group.
     AllTokens {
         edges: Vec<Edge>,
-        expansion_sources: Vec<ArtifactOccurrenceId>,
+        expansion_sources: Vec<CollectionInstanceId>,
+        matched_inputs: Vec<MatchedInput>,
     },
     /// Some inputs are unavailable. The attempt has not changed the pool.
     SomeTokens(Vec<Token>),
+}
+
+/// One function-contract input matched to an abstract artifact occurrence.
+#[derive(Debug, Clone)]
+pub struct MatchedInput {
+    pub input_index: usize,
+    pub required_cardinality: Cardinality,
+    pub token: Token,
+}
+
+/// Provenance and optional exact cardinality for a collection occurrence.
+#[derive(Debug, Clone)]
+struct CollectionProvenance {
+    id: CollectionInstanceId,
+    producer: CollectionProducer,
+    source: Option<CollectionSource>,
+    size: Option<usize>,
 }
 
 /// Tokens left at the end of one explored path.
@@ -54,6 +75,7 @@ pub struct TokenPool {
     pub token_to_origin_branch: HashMap<u32, usize>,
     /// Expansion group that caused an occurrence to represent grouped results.
     pub token_to_expansion_group: HashMap<u32, ExpansionGroupId>,
+    collection_provenance: HashMap<u32, CollectionProvenance>,
     pub constants_used: HashSet<u32>,
     next_token_uid: u32,
 }
@@ -74,11 +96,20 @@ impl TokenPool {
             token_to_origin_node: HashMap::new(),
             token_to_origin_branch: HashMap::new(),
             token_to_expansion_group: HashMap::new(),
+            collection_provenance: HashMap::new(),
             constants_used: HashSet::new(),
             next_token_uid,
         };
         for token in initial_requirements {
             pool.token_to_origin_node.insert(token.uid, initial_node.clone());
+            if token.cardinality == Cardinality::Collection {
+                pool.collection_provenance.insert(token.uid, CollectionProvenance {
+                    id: CollectionInstanceId(u64::from(token.uid)),
+                    producer: CollectionProducer::ExternalInput,
+                    source: None,
+                    size: None,
+                });
+            }
             match &token.kind {
                 Kind::Variable(..) => pool.variables.push(token),
                 Kind::Error(..) => pool.errors.push(token),
@@ -105,32 +136,81 @@ impl TokenPool {
 
     /// Adds one output branch to this abstract path with fresh occurrence identities.
     ///
-    /// Only outputs of this expanded application become collection-valued.
-    /// The group is attached to each such occurrence so later analysis does
-    /// not infer expansion from the producer function's historical state.
+    /// Unit outputs of an expanded application become one abstract collection
+    /// of logical results. Explicit collection outputs keep their own supplied
+    /// cardinality; they are not flattened into the expansion group.
+    #[allow(clippy::too_many_arguments)]
     pub fn produce(
         &mut self,
         tokens: Vec<Token>,
         producer: Arc<Node>,
         branch_index: usize,
+        application_id: Option<LogicalInvocationId>,
         expansion_group: Option<ExpansionGroupId>,
-    ) {
+        expanded_size: Option<usize>,
+        collection_cardinalities: &HashMap<CollectionSource, usize>,
+        next_collection_id: &mut u64,
+    ) -> Result<(), ()> {
+        let collection_count = tokens.iter().filter(|token|
+            token.cardinality == Cardinality::Collection ||
+                (expansion_group.is_some() && token.cardinality == Cardinality::Unitary)
+        ).count();
+        let collection_count = u64::try_from(collection_count).map_err(|_| ())?;
+        let next_collection_id_value = (*next_collection_id)
+            .checked_add(collection_count)
+            .ok_or(())?;
+        let mut collection_id = *next_collection_id;
+
         for mut token in tokens {
+            let declared_collection = token.cardinality == Cardinality::Collection;
             token.uid = self.allocate_token_uid();
-            if expansion_group.is_some() {
+            if expansion_group.is_some() && !declared_collection {
                 token.cardinality = Cardinality::Collection;
             }
+
             self.token_to_origin_node.insert(token.uid, producer.clone());
             self.token_to_origin_branch.insert(token.uid, branch_index);
             if let Some(group) = expansion_group {
                 self.token_to_expansion_group.insert(token.uid, group);
             }
+
+            if token.cardinality == Cardinality::Collection {
+                let source = CollectionSource {
+                    producer_uid: producer.uid,
+                    branch_index,
+                    artifact_uid: token.kind.uid(),
+                };
+                let producer_identity = if let Some(group) = expansion_group {
+                    CollectionProducer::ExpansionGroup(group)
+                } else {
+                    CollectionProducer::LogicalInvocation(application_id.ok_or(())?)
+                };
+                let size = if expansion_group.is_some() && !declared_collection {
+                    expanded_size
+                } else {
+                    collection_cardinalities.get(&source).copied()
+                };
+                self.collection_provenance.insert(token.uid, CollectionProvenance {
+                    id: CollectionInstanceId(collection_id),
+                    producer: producer_identity,
+                    source: Some(source),
+                    size,
+                });
+                collection_id += 1;
+            }
+
             match &token.kind {
                 Kind::Variable(..) => self.variables.push(token),
                 Kind::Error(..) => self.errors.push(token),
                 Kind::Constant(..) => self.constants.push(token),
             }
         }
+        *next_collection_id = next_collection_id_value;
+        Ok(())
+    }
+
+    fn collection_provenance(&self, occurrence_id: u32) -> Option<&CollectionProvenance> {
+        self.collection_provenance.get(&occurrence_id)
     }
 
     /// Atomically matches all required inputs, using distinct token occurrences.
@@ -156,7 +236,8 @@ impl TokenPool {
         let mut missing = Vec::new();
         let mut expansion_sources = Vec::new();
 
-        for req in &requirements {
+        let mut matched_inputs = Vec::new();
+        for (input_index, req) in requirements.iter().enumerate() {
             let category = match &req.kind {
                 Kind::Variable(..) => 0,
                 Kind::Error(..) => 1,
@@ -175,8 +256,16 @@ impl TokenPool {
                         if req.cardinality == Cardinality::Unitary
                             && token.cardinality == Cardinality::Collection
                         {
-                            expansion_sources.push(ArtifactOccurrenceId(u64::from(token.uid)));
+                            let collection_id = self.collection_provenance(&token.uid)
+                                .map(|collection| collection.id)
+                                .unwrap_or(CollectionInstanceId(u64::from(token.uid)));
+                            expansion_sources.push(collection_id);
                         }
+                        matched_inputs.push(MatchedInput {
+                            input_index,
+                            required_cardinality: req.cardinality,
+                            token: token.clone(),
+                        });
                         edges.push(Edge {
                             from_node_uid: origin.uid,
                             to_node_uid: destination.uid,
@@ -204,7 +293,7 @@ impl TokenPool {
         }
         self.variables.retain(|token| !consumed_ids.contains(&token.uid));
         self.errors.retain(|token| !consumed_ids.contains(&token.uid));
-        Consumed::AllTokens { edges, expansion_sources }
+        Consumed::AllTokens { edges, expansion_sources, matched_inputs }
     }
 
     pub fn get_leftover_tokens(&self) -> Leftovers {
@@ -263,6 +352,25 @@ fn is_produced_by_any_function(structure: &ProgramStructure, token_name: &str) -
         .any(|token| token.kind.name() == token_name)
 }
 
+/// Derive a stable abstract occurrence identity from a collection and member index.
+///
+/// Cantor pairing keeps member IDs distinct across collections; the high offset
+/// keeps them disjoint from the analyzer's u32 token-occurrence namespace.
+fn collection_member_occurrence_id(
+    collection: CollectionInstanceId,
+    index: usize,
+) -> Option<ArtifactOccurrenceId> {
+    let a = u128::from(collection.0);
+    let b = u128::try_from(index).ok()?;
+    let diagonal = a.checked_add(b)?;
+    let paired = diagonal
+        .checked_mul(diagonal.checked_add(1)?)?
+        .checked_div(2)?
+        .checked_add(b)?;
+    let occurrence = (1u128 << 32).checked_add(paired)?;
+    u64::try_from(occurrence).ok().map(ArtifactOccurrenceId)
+}
+
 /// Identifies one collection-valued output contract in the static architecture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CollectionSource {
@@ -301,6 +409,8 @@ pub struct FlowMetrics {
     pub successor_candidates_probed: usize,
     pub analysis_transitions: usize,
     pub abstract_token_occurrences_produced: usize,
+    pub logical_invocations_derived: usize,
+    pub expanded_invocations_derived: usize,
     pub max_pending_executions: usize,
     pub expansion_estimates: Vec<ExpansionEstimate>,
     /// Sum of estimated collection combinations, or None if any estimate
@@ -416,7 +526,13 @@ pub struct Flow {
     pub metrics: FlowMetrics,
     /// Expansion groups derived during abstract path analysis.
     pub expansion_groups: Vec<ExpansionGroup>,
+    /// Logical applications whose input bindings were established during analysis.
+    pub logical_invocations: Vec<LogicalInvocation>,
+    /// Maximum number of expanded logical applications to enumerate.
+    pub max_expanded_invocations: usize,
     collection_cardinalities: HashMap<CollectionSource, usize>,
+    next_logical_invocation_id: u64,
+    next_collection_instance_id: u64,
 }
 
 impl Flow {
@@ -431,13 +547,26 @@ impl Flow {
             max_transitions: 10_000,
             metrics: FlowMetrics::default(),
             expansion_groups: Vec::new(),
+            logical_invocations: Vec::new(),
+            max_expanded_invocations: 10_000,
             collection_cardinalities: HashMap::new(),
+            next_logical_invocation_id: 0,
+            next_collection_instance_id: u64::from(u32::MAX) + 1,
         }
     }
 
     /// Sets a smaller analysis budget for callers and tests.
     pub fn with_max_transitions(mut self, max_transitions: usize) -> Self {
         self.max_transitions = max_transitions;
+        self
+    }
+
+    /// Sets the maximum number of expanded logical applications to enumerate.
+    ///
+    /// An exact expansion larger than this limit remains represented as a
+    /// bounded expansion group and marks the analysis incomplete.
+    pub fn with_max_expanded_invocations(mut self, max_expanded_invocations: usize) -> Self {
+        self.max_expanded_invocations = max_expanded_invocations;
         self
     }
 
@@ -463,6 +592,9 @@ impl Flow {
         self.status = FlowStatus::Complete;
         self.metrics = FlowMetrics::default();
         self.expansion_groups.clear();
+        self.logical_invocations.clear();
+        self.next_logical_invocation_id = 0;
+        self.next_collection_instance_id = u64::from(u32::MAX) + 1;
 
         let initial_node = Arc::new(Node::new_artificial(
             "InitialNode".to_string(), true, false, false,
@@ -668,22 +800,16 @@ impl Flow {
             };
             let mut consumed_pool = current.pool;
 
-            let (consumed_edges, expansion_group) = match consumed_pool.try_to_consume(
+            let (consumed_edges, expansion_group, matched_inputs) = match consumed_pool.try_to_consume(
                 current.function.consumes.clone(), node.clone(),
             ) {
-                Consumed::AllTokens { edges, expansion_sources } => {
+                Consumed::AllTokens { edges, expansion_sources, matched_inputs } => {
                     let group = if expansion_sources.is_empty() {
                         None
                     } else {
-                        let id = ExpansionGroupId(self.expansion_groups.len() as u64);
-                        self.expansion_groups.push(ExpansionGroup {
-                            id,
-                            function_uid: current.function.uid,
-                            input_collections: expansion_sources,
-                        });
-                        Some(id)
+                        Some(ExpansionGroupId(self.expansion_groups.len() as u64))
                     };
-                    (edges, group)
+                    (edges, group, matched_inputs)
                 },
                 Consumed::SomeTokens(missing) => {
                     if reported_blocked.insert(current.function.uid) {
@@ -723,6 +849,29 @@ impl Flow {
             };
             self.edges.extend(consumed_edges);
 
+            let (application_id, expanded_size, group_status) = self.derive_logical_invocations(
+                &current.function,
+                &consumed_pool,
+                &matched_inputs,
+                expansion_group,
+            );
+
+            if let (Some(group_id), Some(status)) = (expansion_group, group_status) {
+                let input_collections = matched_inputs.iter()
+                    .filter(|input| input.required_cardinality == Cardinality::Unitary
+                        && input.token.cardinality == Cardinality::Collection)
+                    .filter_map(|input| consumed_pool.collection_provenance(&input.token.uid)
+                        .map(|collection| collection.id))
+                    .collect();
+                self.expansion_groups.push(ExpansionGroup {
+                    id: group_id,
+                    function_uid: current.function.uid,
+                    input_collections,
+                    planned_invocations: expanded_size,
+                    status,
+                });
+            }
+
             if current.function.produces.is_empty() {
                 self.pools.push(consumed_pool);
                 continue;
@@ -730,7 +879,27 @@ impl Flow {
 
             for (branch_index, outputs) in current.function.produces.iter().enumerate() {
                 let mut branch_pool = consumed_pool.clone();
-                branch_pool.produce(outputs.clone(), node.clone(), branch_index, expansion_group);
+                if branch_pool.produce(
+                    outputs.clone(),
+                    node.clone(),
+                    branch_index,
+                    application_id,
+                    expansion_group,
+                    expanded_size,
+                    &self.collection_cardinalities,
+                    &mut self.next_collection_instance_id,
+                ).is_err() {
+                    self.status = FlowStatus::Incomplete;
+                    self.diagnostics.push(DiagnosticWithContext {
+                        file_id: structure.symbol_table.get(&current.function.uid)
+                            .map(|meta| meta.definition_span.file_id).unwrap_or(0),
+                        span: structure.symbol_table.get(&current.function.uid)
+                            .map(|meta| meta.definition_span),
+                        message: "Analysis incomplete: collection identity space exhausted.".to_string(),
+                        severity: DiagnosticSeverity::WARNING,
+                        tags: vec![],
+                    });
+                }
                 self.metrics.abstract_token_occurrences_produced += outputs.len();
 
                 if let Some(target) = current.function.branch_next.get(&branch_index) {
@@ -807,10 +976,17 @@ impl Flow {
             }
         }
 
-        if reached_cycle || reached_limit || !pending.is_empty() {
+        if reached_cycle || reached_limit || !pending.is_empty()
+            || self.expansion_groups.iter().any(|group|
+                group.status == ExpansionPlanningStatus::BudgetExceeded)
+        {
             self.status = FlowStatus::Incomplete;
-            let reason = if reached_limit || !pending.is_empty() {
-                format!("analysis reached its {} invocation budget", self.max_transitions)
+            let reason = if self.expansion_groups.iter().any(|group|
+                group.status == ExpansionPlanningStatus::BudgetExceeded)
+            {
+                format!("logical invocation enumeration reached its {} record budget", self.max_expanded_invocations)
+            } else if reached_limit || !pending.is_empty() {
+                format!("analysis reached its {} transition budget", self.max_transitions)
             } else {
                 "a repeated execution state was detected".to_string()
             };
@@ -881,6 +1057,140 @@ impl Flow {
         self.finish_graph()
     }
 
+    fn derive_logical_invocations(
+        &mut self,
+        function: &Function,
+        pool: &TokenPool,
+        matched_inputs: &[MatchedInput],
+        expansion_group: Option<ExpansionGroupId>,
+    ) -> (Option<LogicalInvocationId>, Option<usize>, Option<ExpansionPlanningStatus>) {
+        let mut ordinary_inputs = Vec::new();
+        let mut dimensions = Vec::new();
+        let mut sizes = Vec::new();
+        let mut unresolved = false;
+
+        for matched in matched_inputs {
+            let occurrence = ArtifactOccurrenceId(u64::from(matched.token.uid));
+            if matched.required_cardinality == Cardinality::Unitary
+                && matched.token.cardinality == Cardinality::Collection
+            {
+                let Some(collection) = pool.collection_provenance(&matched.token.uid) else {
+                    unresolved = true;
+                    continue;
+                };
+                let (Some(source), Some(size)) = (collection.source, collection.size) else {
+                    unresolved = true;
+                    continue;
+                };
+                dimensions.push((
+                    matched.input_index,
+                    collection.id,
+                    collection.producer,
+                    source,
+                    size,
+                ));
+                sizes.push(size);
+            } else if matched.required_cardinality == Cardinality::Collection
+                && matched.token.cardinality == Cardinality::Collection
+            {
+                let collection_id = pool.collection_provenance(&matched.token.uid)
+                    .map(|collection| collection.id)
+                    .unwrap_or(CollectionInstanceId(u64::from(matched.token.uid)));
+                ordinary_inputs.push(InputBinding::Collection {
+                    input_index: matched.input_index,
+                    collection: collection_id,
+                });
+            } else {
+                ordinary_inputs.push(InputBinding::Occurrence {
+                    input_index: matched.input_index,
+                    occurrence,
+                });
+            }
+        }
+
+        if let Some(group_id) = expansion_group {
+            if unresolved || dimensions.len() != matched_inputs.iter()
+                .filter(|input| input.required_cardinality == Cardinality::Unitary
+                    && input.token.cardinality == Cardinality::Collection)
+                .count()
+            {
+                return (None, None, Some(ExpansionPlanningStatus::UnknownCardinality));
+            }
+
+            let Some(count) = checked_cartesian_count(&sizes) else {
+                return (None, None, Some(ExpansionPlanningStatus::Overflow));
+            };
+            let remaining_budget = self.max_expanded_invocations
+                .saturating_sub(self.metrics.expanded_invocations_derived);
+            if count > remaining_budget {
+                return (None, Some(count), Some(ExpansionPlanningStatus::BudgetExceeded));
+            }
+
+            let mut collection_inputs = Vec::with_capacity(dimensions.len());
+            for (input_index, collection_id, producer, source, size) in dimensions {
+                let mut members = Vec::new();
+                if count > 0 {
+                    for index in 0..size {
+                        let Some(occurrence) = collection_member_occurrence_id(collection_id, index) else {
+                            return (None, None, Some(ExpansionPlanningStatus::Overflow));
+                        };
+                        members.push(occurrence);
+                    }
+                }
+                collection_inputs.push(CollectionInput {
+                    input_index,
+                    collection: CollectionInstance {
+                        id: collection_id,
+                        producer,
+                        producer_function_uid: source.producer_uid,
+                        branch_index: source.branch_index,
+                        artifact_uid: source.artifact_uid,
+                        members,
+                    },
+                });
+            }
+
+            let start_id = LogicalInvocationId(self.next_logical_invocation_id);
+            let Some(next_id) = start_id.0.checked_add(count as u64) else {
+                return (None, Some(count), Some(ExpansionPlanningStatus::Overflow));
+            };
+            let planner = match InvocationPlanner::new(
+                start_id,
+                function.uid,
+                Some(group_id),
+                ordinary_inputs,
+                collection_inputs,
+            ) {
+                Ok(planner) => planner,
+                Err(_) => return (None, Some(count), Some(ExpansionPlanningStatus::InvalidBindings)),
+            };
+            self.logical_invocations.extend(planner);
+            self.next_logical_invocation_id = next_id;
+            self.metrics.logical_invocations_derived += count;
+            self.metrics.expanded_invocations_derived += count;
+            (None, Some(count), Some(ExpansionPlanningStatus::Exact))
+        } else {
+            let start_id = LogicalInvocationId(self.next_logical_invocation_id);
+            let Some(next_id) = start_id.0.checked_add(1) else {
+                return (None, None, None);
+            };
+            let planner = match InvocationPlanner::new(
+                start_id,
+                function.uid,
+                None,
+                ordinary_inputs,
+                Vec::new(),
+            ) {
+                Ok(planner) => planner,
+                Err(_) => return (None, None, None),
+            };
+            self.logical_invocations.extend(planner);
+            self.next_logical_invocation_id = next_id;
+            self.metrics.logical_invocations_derived += 1;
+            (Some(start_id), None, None)
+        }
+    }
+
     fn finish_graph(&mut self) -> Graph {
         if self.deduplicate_edges {
             let mut seen = HashSet::new();
@@ -896,6 +1206,8 @@ impl Flow {
         Graph {
             nodes: self.nodes.iter().map(|node| (**node).clone()).collect(),
             edges: self.edges.clone(),
+            logical_invocations: self.logical_invocations.clone(),
+            expansion_groups: self.expansion_groups.clone(),
             complexity: Some(GraphComplexity {
                 static_function_nodes: self.metrics.static_nodes,
                 static_dependency_edges: self.metrics.static_edges,
@@ -907,6 +1219,8 @@ impl Flow {
                 abstract_token_occurrences_produced:
                     self.metrics.abstract_token_occurrences_produced,
                 max_pending_executions: self.metrics.max_pending_executions,
+                logical_invocations_derived: self.metrics.logical_invocations_derived,
+                expanded_invocations_derived: self.metrics.expanded_invocations_derived,
                 estimated_expansion_combinations:
                     self.metrics.estimated_expansion_combinations,
                 expansion_estimates: self.metrics.expansion_estimates.iter()

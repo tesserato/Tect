@@ -97,7 +97,10 @@ fn expansion_applies_only_to_the_current_logical_application() {
 
     let group = crate::invocation::ExpansionGroupId(7);
     let unitary_output = Token::new(kind.clone(), Cardinality::Unitary, 20);
-    pool.produce(vec![unitary_output], producer.clone(), 2, Some(group));
+    pool.produce(
+        vec![unitary_output], producer.clone(), 2, Some(crate::invocation::LogicalInvocationId(1)),
+        Some(group), Some(1), &HashMap::new(), &mut (1u64 << 32),
+    ).unwrap();
     let expanded_output = pool.variables.last().unwrap();
     assert_eq!(expanded_output.cardinality, Cardinality::Collection);
     assert_eq!(pool.token_to_expansion_group.get(&expanded_output.uid), Some(&group));
@@ -106,7 +109,10 @@ fn expansion_applies_only_to_the_current_logical_application() {
     // A later, unrelated application of the same function has no expansion
     // context, so its unitary output remains unitary.
     let later_output = Token::new(kind, Cardinality::Unitary, 21);
-    pool.produce(vec![later_output], producer, 3, None);
+    pool.produce(
+        vec![later_output], producer, 3, Some(crate::invocation::LogicalInvocationId(2)),
+        None, None, &HashMap::new(), &mut (1u64 << 32),
+    ).unwrap();
     assert_eq!(pool.variables.last().unwrap().cardinality, Cardinality::Unitary);
     assert!(!pool.token_to_expansion_group.contains_key(&pool.variables.last().unwrap().uid));
     assert_eq!(pool.token_to_origin_branch.get(&pool.variables.last().unwrap().uid), Some(&3));
@@ -118,9 +124,15 @@ fn each_production_gets_a_fresh_token_occurrence_id() {
     let token = Token::new(kind, Cardinality::Unitary, 7);
     let producer = Arc::new(Node::new_artificial("FreshTokenProducer".to_string(), false, false, false));
     let mut pool = TokenPool::new(Vec::new(), producer.clone());
-    pool.produce(vec![token.clone()], producer.clone(), 0, None);
+    pool.produce(
+        vec![token.clone()], producer.clone(), 0, Some(crate::invocation::LogicalInvocationId(1)),
+        None, None, &HashMap::new(), &mut (1u64 << 32),
+    ).unwrap();
     let first = pool.variables[0].uid;
-    pool.produce(vec![token], producer, 0, None);
+    pool.produce(
+        vec![token], producer, 0, Some(crate::invocation::LogicalInvocationId(2)),
+        None, None, &HashMap::new(), &mut (1u64 << 32),
+    ).unwrap();
     let second = pool.variables[1].uid;
     assert_ne!(first, second);
 }

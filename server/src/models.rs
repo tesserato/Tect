@@ -467,7 +467,13 @@ pub struct GraphComplexity {
     pub analysis_transitions: usize,
     /// Number of abstract output token occurrences added during analysis.
     pub abstract_token_occurrences_produced: usize,
-    /// Largest pending execution frontier observed by the analyzer.
+    /// Number of logical component applications with fully derived bindings.
+    #[serde(default)]
+    pub logical_invocations_derived: usize,
+    /// Number of enumerated member-wise applications in expansion groups.
+    #[serde(default)]
+    pub expanded_invocations_derived: usize,
+    /// Largest pending analysis frontier observed by the analyzer.
     pub max_pending_executions: usize,
     /// Estimated Cartesian expansion combinations, or None when cardinality
     /// metadata is missing or ambiguous.
