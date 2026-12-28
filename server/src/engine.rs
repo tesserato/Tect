@@ -115,28 +115,43 @@ impl TokenPool {
 
     /// Atomically matches all required inputs, using distinct token occurrences.
     pub fn try_to_consume(&mut self, requirements: Vec<Token>, destination: Arc<Node>) -> Consumed {
+        // Build one occurrence index per artifact category and kind. This
+        // changes repeated input matching from repeated full-pool scans to
+        // one O(T) index build followed by O(1)-amortized lookups.
+        let mut candidates_by_kind: HashMap<(u8, u32), Vec<Token>> = HashMap::new();
+        for token in &self.variables {
+            candidates_by_kind.entry((0, token.kind.uid())).or_default().push(token.clone());
+        }
+        for token in &self.errors {
+            candidates_by_kind.entry((1, token.kind.uid())).or_default().push(token.clone());
+        }
+        for token in &self.constants {
+            candidates_by_kind.entry((2, token.kind.uid())).or_default().push(token.clone());
+        }
+
+        let mut cursors: HashMap<(u8, u32), usize> = HashMap::new();
         let mut edges = Vec::new();
         let mut consumed_in_step: Vec<Token> = Vec::new();
+        let mut consumed_ids = HashSet::new();
         let mut missing = Vec::new();
         let mut trigger_expansion = false;
 
         for req in &requirements {
-            let pool = match &req.kind {
-                Kind::Variable(..) => &self.variables,
-                Kind::Error(..) => &self.errors,
-                Kind::Constant(..) => &self.constants,
+            let category = match &req.kind {
+                Kind::Variable(..) => 0,
+                Kind::Error(..) => 1,
+                Kind::Constant(..) => 2,
             };
-
-            let matched = pool
-                .iter()
-                .find(|token| {
-                    token.kind.uid() == req.kind.uid() && !consumed_in_step.contains(token)
-                })
+            let key = (category, req.kind.uid());
+            let cursor = cursors.entry(key).or_insert(0);
+            let matched = candidates_by_kind.get(&key)
+                .and_then(|tokens| tokens.get(*cursor))
                 .cloned();
 
             match matched {
                 Some(token) => {
                     if let Some(origin) = self.token_to_origin_node.get(&token.uid) {
+                        *cursor += 1;
                         if req.cardinality == Cardinality::Unitary
                             && token.cardinality == Cardinality::Collection
                         {
@@ -148,6 +163,7 @@ impl TokenPool {
                             token: token.clone(),
                             relation: EdgeRelation::DataFlow,
                         });
+                        consumed_ids.insert(token.uid);
                         consumed_in_step.push(token);
                     } else {
                         missing.push(req.clone());
@@ -169,8 +185,8 @@ impl TokenPool {
                 self.constants_used.insert(used.uid);
             }
         }
-        self.variables.retain(|token| !consumed_in_step.contains(token));
-        self.errors.retain(|token| !consumed_in_step.contains(token));
+        self.variables.retain(|token| !consumed_ids.contains(&token.uid));
+        self.errors.retain(|token| !consumed_ids.contains(&token.uid));
         Consumed::AllTokens(edges)
     }
 
@@ -227,18 +243,135 @@ struct PendingExecution {
     history: HashSet<ExecutionFingerprint>,
 }
 
-fn has_data_dependency(outputs: &[Token], destination: &Function) -> bool {
-    outputs.iter().any(|output| {
-        destination.consumes.iter().any(|required| {
-            output.kind.uid() == required.kind.uid()
-        })
-    })
-}
-
 fn is_produced_by_any_function(structure: &ProgramStructure, token_name: &str) -> bool {
     structure.catalog.values()
         .flat_map(|function| function.produces.iter().flatten())
         .any(|token| token.kind.name() == token_name)
+}
+
+/// Identifies one collection-valued output contract in the static architecture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CollectionSource {
+    pub producer_uid: u32,
+    pub branch_index: usize,
+    pub artifact_uid: u32,
+}
+
+/// A symbolic estimate for one consumer's collection expansion.
+///
+/// Each input dimension lists possible collection-producing contracts. A
+/// concrete product is reported only when every dimension has exactly one
+/// source and the host supplied its cardinality.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpansionEstimate {
+    pub consumer_uid: u32,
+    pub input_artifact_uids: Vec<u32>,
+    pub source_candidates: Vec<Vec<CollectionSource>>,
+    pub cardinalities: Vec<Option<usize>>,
+    pub has_repeated_artifact_dimensions: bool,
+    pub combinations: Option<usize>,
+}
+
+/// Structural and abstract-analysis complexity counters for one simulation.
+///
+/// These metrics are observational: they do not influence graph traversal or
+/// scheduling. Static graph size is captured before runtime edges are added.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FlowMetrics {
+    pub static_nodes: usize,
+    pub static_edges: usize,
+    pub max_static_out_degree: usize,
+    pub input_contract_slots_indexed: usize,
+    pub output_contract_slots_indexed: usize,
+    pub successor_candidates_probed: usize,
+    pub analysis_transitions: usize,
+    pub abstract_token_occurrences_produced: usize,
+    pub max_pending_executions: usize,
+    pub expansion_estimates: Vec<ExpansionEstimate>,
+    /// Sum of estimated collection combinations, or None if any estimate
+    /// cannot be resolved from unambiguous host-supplied cardinalities.
+    pub estimated_expansion_combinations: Option<usize>,
+}
+
+fn estimate_collection_expansions(
+    functions: &[Arc<Function>],
+    cardinalities: &HashMap<CollectionSource, usize>,
+) -> Vec<ExpansionEstimate> {
+    let mut sources_by_artifact: HashMap<u32, Vec<CollectionSource>> = HashMap::new();
+    for producer in functions {
+        for (branch_index, branch) in producer.produces.iter().enumerate() {
+            for output in branch {
+                if output.cardinality == Cardinality::Collection {
+                    sources_by_artifact
+                        .entry(output.kind.uid())
+                        .or_default()
+                        .push(CollectionSource {
+                            producer_uid: producer.uid,
+                            branch_index,
+                            artifact_uid: output.kind.uid(),
+                        });
+                }
+            }
+        }
+    }
+    for sources in sources_by_artifact.values_mut() {
+        sources.sort_by_key(|source|
+            (source.producer_uid, source.branch_index, source.artifact_uid)
+        );
+        sources.dedup();
+    }
+
+    functions.iter().filter_map(|consumer| {
+        let mut input_artifact_uids = Vec::new();
+        let mut source_candidates = Vec::new();
+        let mut has_repeated_artifact_dimensions = false;
+
+        for requirement in &consumer.consumes {
+            if requirement.cardinality != Cardinality::Unitary {
+                continue;
+            }
+
+            if let Some(candidates) = sources_by_artifact.get(&requirement.kind.uid()) {
+                if !candidates.is_empty() {
+                    if input_artifact_uids.contains(&requirement.kind.uid()) {
+                        has_repeated_artifact_dimensions = true;
+                    }
+                    input_artifact_uids.push(requirement.kind.uid());
+                    source_candidates.push(candidates.clone());
+                }
+            }
+        }
+
+        if source_candidates.is_empty() {
+            return None;
+        }
+
+        let resolved_cardinalities: Vec<Option<usize>> = source_candidates.iter()
+            .map(|candidates| {
+                if candidates.len() == 1 {
+                    cardinalities.get(&candidates[0]).copied()
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let combinations = if has_repeated_artifact_dimensions {
+            None
+        } else {
+            resolved_cardinalities.iter().try_fold(1usize, |product, size| {
+                size.and_then(|size| product.checked_mul(size))
+            })
+        };
+
+        Some(ExpansionEstimate {
+            consumer_uid: consumer.uid,
+            input_artifact_uids,
+            source_candidates,
+            cardinalities: resolved_cardinalities,
+            has_repeated_artifact_dimensions,
+            combinations,
+        })
+    }).collect()
 }
 
 /// Manages the static architecture graph and bounded execution analysis.
@@ -249,8 +382,11 @@ pub struct Flow {
     pub deduplicate_edges: bool,
     pub diagnostics: Vec<DiagnosticWithContext>,
     pub status: FlowStatus,
-    /// Maximum number of function invocations explored across all paths.
+    /// Maximum number of abstract function transitions explored across all paths.
     pub max_transitions: usize,
+    /// Complexity counters collected during the most recent simulation.
+    pub metrics: FlowMetrics,
+    collection_cardinalities: HashMap<CollectionSource, usize>,
 }
 
 impl Flow {
@@ -263,12 +399,26 @@ impl Flow {
             diagnostics: Vec::new(),
             status: FlowStatus::Complete,
             max_transitions: 10_000,
+            metrics: FlowMetrics::default(),
+            collection_cardinalities: HashMap::new(),
         }
     }
 
     /// Sets a smaller analysis budget for callers and tests.
     pub fn with_max_transitions(mut self, max_transitions: usize) -> Self {
         self.max_transitions = max_transitions;
+        self
+    }
+
+    /// Supplies concrete collection sizes known by the host runtime.
+    ///
+    /// Keys identify producer output contracts, not source-language symbols.
+    /// Missing or ambiguous sizes remain symbolic in the expansion report.
+    pub fn with_collection_cardinalities(
+        mut self,
+        cardinalities: HashMap<CollectionSource, usize>,
+    ) -> Self {
+        self.collection_cardinalities = cardinalities;
         self
     }
 
@@ -280,6 +430,7 @@ impl Flow {
         self.pools.clear();
         self.diagnostics.clear();
         self.status = FlowStatus::Complete;
+        self.metrics = FlowMetrics::default();
 
         let initial_node = Arc::new(Node::new_artificial(
             "InitialNode".to_string(), true, false, false,
@@ -298,16 +449,29 @@ impl Flow {
             .collect();
         self.nodes.extend(nodes_by_uid.values().cloned());
 
+        // Index consumers by artifact kind once. This avoids rescanning every
+        // function for every producer output (quadratic in function count).
+        let mut consumers_by_kind: HashMap<u32, Vec<Arc<Function>>> = HashMap::new();
+        for consumer in &functions {
+            let mut indexed_kinds = HashSet::new();
+            for required in &consumer.consumes {
+                if indexed_kinds.insert(required.kind.uid()) {
+                    consumers_by_kind
+                        .entry(required.kind.uid())
+                        .or_default()
+                        .push(consumer.clone());
+                }
+            }
+        }
+
         // Static data-flow edges are potential dependencies, not assertions that
         // every consumer executes on every path.
         for producer in &functions {
             let Some(source_node) = nodes_by_uid.get(&producer.uid) else { continue };
             for (branch_index, branch) in producer.produces.iter().enumerate() {
                 for output in branch {
-                    for consumer in &functions {
-                        if consumer.consumes.iter().any(|required| {
-                            required.kind.uid() == output.kind.uid()
-                        }) {
+                    if let Some(consumers) = consumers_by_kind.get(&output.kind.uid()) {
+                        for consumer in consumers {
                             self.edges.push(Edge {
                                 from_node_uid: source_node.uid,
                                 to_node_uid: consumer.uid,
@@ -334,6 +498,46 @@ impl Flow {
                 }
             }
         }
+
+        self.metrics.static_nodes = functions.len();
+        self.metrics.static_edges = self.edges.iter()
+            .map(|edge| (
+                edge.from_node_uid,
+                edge.to_node_uid,
+                edge.token.uid,
+                edge.relation.clone(),
+            ))
+            .collect::<HashSet<_>>()
+            .len();
+        self.metrics.input_contract_slots_indexed = functions.iter()
+            .map(|function| function.consumes.len())
+            .sum();
+        self.metrics.output_contract_slots_indexed = functions.iter()
+            .flat_map(|function| function.produces.iter())
+            .map(Vec::len)
+            .sum();
+        let mut static_destinations: HashMap<u32, HashSet<u32>> = HashMap::new();
+        for edge in &self.edges {
+            static_destinations.entry(edge.from_node_uid)
+                .or_default()
+                .insert(edge.to_node_uid);
+        }
+        self.metrics.max_static_out_degree = static_destinations.values()
+            .map(HashSet::len)
+            .max()
+            .unwrap_or(0);
+        self.metrics.expansion_estimates =
+            estimate_collection_expansions(&functions, &self.collection_cardinalities);
+        self.metrics.estimated_expansion_combinations =
+            if self.metrics.expansion_estimates.iter().all(|estimate|
+                estimate.combinations.is_some()
+            ) {
+                self.metrics.expansion_estimates.iter().try_fold(0usize, |total, estimate| {
+                    total.checked_add(estimate.combinations.unwrap_or(0))
+                })
+            } else {
+                None
+            };
 
         // Keep the static graph available to the editor, but never execute an
         // IR whose parsing, imports, or symbol resolution already failed.
@@ -401,6 +605,7 @@ impl Flow {
             pool: initial_pool.clone(),
             history: HashSet::new(),
         });
+        self.metrics.max_pending_executions = pending.len();
         let mut transitions = 0usize;
         let mut reached_cycle = false;
         let mut reached_limit = false;
@@ -425,6 +630,7 @@ impl Flow {
             path_history.insert(fingerprint);
 
             transitions += 1;
+            self.metrics.analysis_transitions += 1;
             let Some(node) = nodes_by_uid.get(&current.function.uid).cloned() else {
                 continue;
             };
@@ -480,6 +686,7 @@ impl Flow {
             for (branch_index, outputs) in current.function.produces.iter().enumerate() {
                 let mut branch_pool = consumed_pool.clone();
                 branch_pool.produce(outputs.clone(), node.clone());
+                self.metrics.abstract_token_occurrences_produced += outputs.len();
 
                 if let Some(target) = current.function.branch_next.get(&branch_index) {
                     if let Some(next_function) = structure.catalog.get(&target.function_name) {
@@ -488,18 +695,30 @@ impl Flow {
                             pool: branch_pool,
                             history: path_history.clone(),
                         });
+                        self.metrics.max_pending_executions = self.metrics.max_pending_executions.max(pending.len());
                     } else {
                         self.pools.push(branch_pool);
                     }
                     continue;
                 }
 
+                let mut candidate_uids = HashSet::new();
+                let mut candidates = Vec::new();
+                for output in outputs {
+                    if let Some(consumers) = consumers_by_kind.get(&output.kind.uid()) {
+                        for candidate in consumers {
+                            if candidate_uids.insert(candidate.uid) {
+                                candidates.push(candidate.clone());
+                            }
+                        }
+                    }
+                }
+                candidates.sort_by_key(|candidate| candidate.uid);
+                self.metrics.successor_candidates_probed += candidates.len();
+
                 let mut successors = Vec::new();
                 let mut blocked = Vec::new();
-                for candidate in &functions {
-                    if !has_data_dependency(outputs, candidate) {
-                        continue;
-                    }
+                for candidate in &candidates {
                     let mut probe = branch_pool.clone();
                     match probe.try_to_consume(candidate.consumes.clone(), nodes_by_uid[&candidate.uid].clone()) {
                         Consumed::AllTokens(_) => successors.push(candidate.clone()),
@@ -514,6 +733,7 @@ impl Flow {
                             pool: branch_pool.clone(),
                             history: path_history.clone(),
                         });
+                        self.metrics.max_pending_executions = self.metrics.max_pending_executions.max(pending.len());
                     }
                 } else if let Some((function, missing)) = blocked.first() {
                     if reported_blocked.insert(function.uid) {
@@ -631,6 +851,32 @@ impl Flow {
         Graph {
             nodes: self.nodes.iter().map(|node| (**node).clone()).collect(),
             edges: self.edges.clone(),
+            complexity: Some(GraphComplexity {
+                static_function_nodes: self.metrics.static_nodes,
+                static_dependency_edges: self.metrics.static_edges,
+                max_static_out_degree: self.metrics.max_static_out_degree,
+                input_contract_slots_indexed: self.metrics.input_contract_slots_indexed,
+                output_contract_slots_indexed: self.metrics.output_contract_slots_indexed,
+                successor_candidates_probed: self.metrics.successor_candidates_probed,
+                analysis_transitions: self.metrics.analysis_transitions,
+                abstract_token_occurrences_produced:
+                    self.metrics.abstract_token_occurrences_produced,
+                max_pending_executions: self.metrics.max_pending_executions,
+                estimated_expansion_combinations:
+                    self.metrics.estimated_expansion_combinations,
+                expansion_estimates: self.metrics.expansion_estimates.iter()
+                    .map(|estimate| GraphExpansionEstimate {
+                        consumer_uid: estimate.consumer_uid,
+                        input_artifact_uids: estimate.input_artifact_uids.clone(),
+                        source_candidate_counts: estimate.source_candidates.iter()
+                            .map(Vec::len)
+                            .collect(),
+                        cardinalities: estimate.cardinalities.clone(),
+                        has_repeated_artifact_dimensions: estimate.has_repeated_artifact_dimensions,
+                        combinations: estimate.combinations,
+                    })
+                    .collect(),
+            }),
         }
     }
 }
