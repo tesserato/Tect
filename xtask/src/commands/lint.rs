@@ -1,13 +1,13 @@
 use anyhow::Result;
 
 use crate::context::ProjectContext;
-use crate::process::run;
+use crate::process::run as run_process;
 
 /// Run the repository's Rust quality checks.
 pub fn run(context: &ProjectContext, fix: bool) -> Result<()> {
     if fix {
-        run("cargo", ["fmt", "--all"], context.root())?;
-        run(
+        run_process("cargo", ["fmt", "--all"], context.root())?;
+        run_process(
             "cargo",
             [
                 "fix",
@@ -20,12 +20,12 @@ pub fn run(context: &ProjectContext, fix: bool) -> Result<()> {
         )?;
     }
 
-    run(
+    run_process(
         "cargo",
         ["fmt", "--all", "--", "--check"],
         context.root(),
     )?;
-    run(
+    run_process(
         "cargo",
         [
             "clippy",
@@ -37,12 +37,12 @@ pub fn run(context: &ProjectContext, fix: bool) -> Result<()> {
         ],
         context.root(),
     )?;
-    run(
+    run_process(
         "cargo",
         ["check", "--workspace", "--all-targets"],
         context.root(),
     )?;
-    run(
+    run_process(
         "cargo",
         ["test", "--workspace", "--all-targets"],
         context.root(),
