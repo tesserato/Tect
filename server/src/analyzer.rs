@@ -17,6 +17,17 @@ use tower_lsp::lsp_types::{DiagnosticSeverity, DiagnosticTag, Url};
 #[grammar = "tect.pest"]
 pub struct TectParser;
 
+/// Which definitions a sweep of pass 1 makes.
+///
+/// Functions come last because they refer to groups, and a group may live in another file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DefinitionPhase {
+    /// Constants, variables, errors and groups.
+    Declarations,
+    /// Function skeletons.
+    Functions,
+}
+
 /// The orchestrator for the analysis pipeline.
 ///
 /// `Workspace` manages the state of the compiler service, including:
@@ -55,7 +66,9 @@ impl Workspace {
     /// 1. **Dependency Discovery**: Recursively scans imports starting from the root file to build the dependency graph.
     /// 2. **Cycle Detection**: Checks for circular dependencies in the graph.
     /// 3. **Multi-Pass Parsing**:
-    ///     - **Pass 1 (Definitions)**: Parses all files to populate the symbol table (constants, variables, functions).
+    ///     - **Pass 1 (Definitions)**: Parses all files to populate the symbol table. Declarations
+    ///       (artifacts, groups) of every file come before function skeletons of any file, so a
+    ///       function may use a group declared in a file it imports.
     ///     - **Pass 2 (Resolution)**: Parses files again to link function contracts and flow steps to defined symbols.
     /// 4. **Validation**: Checks for unused symbols and other global consistency rules.
     ///
@@ -133,9 +146,13 @@ impl Workspace {
         }
 
         // 3. Multi-Pass Parsing
-        // Pass 1: Definitions
-        for file_id in &visited_order {
-            self.pass_definitions(*file_id);
+        // Pass 1: Definitions. Two sweeps, because `visited_order` starts at the root and a
+        // function names its group while it is defined: one sweep would define the root's
+        // functions before the groups of the files it imports exist.
+        for phase in [DefinitionPhase::Declarations, DefinitionPhase::Functions] {
+            for file_id in &visited_order {
+                self.pass_definitions(*file_id, phase);
+            }
         }
 
         // Pass 2: Resolution & Linking
@@ -268,7 +285,7 @@ impl Workspace {
     /// - Function skeletons (name, group, docs), but NOT their contracts.
     ///
     /// This ensures that symbols are available for resolution in Pass 2, regardless of definition order.
-    fn pass_definitions(&mut self, file_id: FileId) {
+    fn pass_definitions(&mut self, file_id: FileId, phase: DefinitionPhase) {
         let content: &str = match self.source_manager.get_content(file_id) {
             Some(c) => c,
             None => return,
@@ -279,6 +296,10 @@ impl Workspace {
         let pairs = match parse_res {
             Ok(mut p) => p.next().unwrap(),
             Err(e) => {
+                // Reported once: the second sweep reads the same text.
+                if phase == DefinitionPhase::Functions {
+                    return;
+                }
                 let start_off = match e.line_col {
                     pest::error::LineColLocation::Pos((l, c)) => {
                         self.pos_to_offset(&content_owned, l, c)
@@ -298,12 +319,22 @@ impl Workspace {
         };
 
         for pair in pairs.into_inner() {
-            match pair.as_rule() {
-                Rule::const_def => self.define_type(&pair, "constant", file_id),
-                Rule::var_def => self.define_type(&pair, "variable", file_id),
-                Rule::err_def => self.define_type(&pair, "error", file_id),
-                Rule::group_def => self.define_group(&pair, file_id),
-                Rule::func_def => self.define_function_skeleton(&pair, file_id),
+            match (phase, pair.as_rule()) {
+                (DefinitionPhase::Declarations, Rule::const_def) => {
+                    self.define_type(&pair, "constant", file_id)
+                }
+                (DefinitionPhase::Declarations, Rule::var_def) => {
+                    self.define_type(&pair, "variable", file_id)
+                }
+                (DefinitionPhase::Declarations, Rule::err_def) => {
+                    self.define_type(&pair, "error", file_id)
+                }
+                (DefinitionPhase::Declarations, Rule::group_def) => {
+                    self.define_group(&pair, file_id)
+                }
+                (DefinitionPhase::Functions, Rule::func_def) => {
+                    self.define_function_skeleton(&pair, file_id)
+                }
                 _ => {}
             }
         }

@@ -25,9 +25,23 @@ struct Block {
 /// (like functions and token lists), and reconstructs the file. It attempts to preserve
 /// vertical spacing (blank lines) from the original source where appropriate.
 ///
+/// The line ending of the result is the source's own: `\r\n` if the source contains one,
+/// `\n` otherwise. Blocks are rebuilt with `\n` but some are copied verbatim from the source,
+/// so without this a CRLF file came back with both.
+///
 /// # Returns
 /// `Some(String)` containing the formatted code if parsing succeeds, or `None` if parsing fails.
 pub fn format_tect_source(content: &str) -> Option<String> {
+    let formatted = format_blocks(content)?.replace("\r\n", "\n");
+    if content.contains("\r\n") {
+        Some(formatted.replace('\n', "\r\n"))
+    } else {
+        Some(formatted)
+    }
+}
+
+/// Parses and reassembles `content`, leaving line endings as the blocks happen to have them.
+fn format_blocks(content: &str) -> Option<String> {
     let mut blocks = Vec::new();
 
     let parsed = match TectParser::parse(Rule::program, content) {

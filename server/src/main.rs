@@ -26,7 +26,7 @@ mod tests;
 #[command(
     name = "tect",
     author = "Tesserato",
-    version = "0.0.4",
+    version,
     propagate_version = true,
     about = "Architectural specification language & visualizer",
     long_about = r#"
