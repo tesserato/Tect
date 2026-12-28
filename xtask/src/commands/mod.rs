@@ -19,7 +19,10 @@ pub fn run(context: &ProjectContext, command: Command) -> Result<()> {
         Command::Vscode { command } => vscode::run(context, command),
         Command::Release { command } => release::run(context, command),
         Command::Deps { command } => match command {
-            DepsCommand::Update => deps::run(context),
+            DepsCommand::Upgrade {
+                incompatible,
+                dry_run,
+            } => deps::run(context, incompatible, dry_run),
         },
         Command::Toolchain { command } => match command {
             ToolchainCommand::Update => toolchain::run(context),

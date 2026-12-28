@@ -101,7 +101,15 @@ pub(crate) enum ReleaseCommand {
 #[derive(Debug, Subcommand)]
 pub(crate) enum DepsCommand {
     /// Upgrade Rust dependency requirements and update the lockfile.
-    Update,
+    #[command(alias = "update")]
+    Upgrade {
+        /// Allow semver-incompatible dependency versions.
+        #[arg(long)]
+        incompatible: bool,
+        /// Preview manifest changes without modifying Cargo.toml or Cargo.lock.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -119,6 +127,41 @@ pub fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_dependency_upgrade_options() {
+        let cli = Cli::try_parse_from([
+            "xtask",
+            "deps",
+            "upgrade",
+            "--incompatible",
+            "--dry-run",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Deps {
+                command: DepsCommand::Upgrade {
+                    incompatible: true,
+                    dry_run: true
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn keeps_the_previous_dependency_update_command_as_an_alias() {
+        let cli = Cli::try_parse_from(["xtask", "deps", "update"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Deps {
+                command: DepsCommand::Upgrade {
+                    incompatible: false,
+                    dry_run: false
+                }
+            }
+        ));
+    }
 
     #[test]
     fn parses_nested_vscode_package_command() {
