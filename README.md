@@ -136,21 +136,23 @@ The publish command pushes the release branch, publishes the crate, creates the
 version tag, and pushes that tag. It requires a clean working tree and an exact
 version confirmation.
 
-Rust dependency upgrades use Cargo Edit. Install it once with `cargo install cargo-edit`,
-then run:
+Dependency maintenance has two distinct operations:
+
+- `cargo xtask deps update` runs `cargo update`. It refreshes `Cargo.lock`
+  within the version requirements already declared in the manifests; it does not
+  rewrite those requirements.
+- `cargo xtask deps upgrade` uses Cargo Edit to upgrade the version requirements
+  in `Cargo.toml`, then refreshes `Cargo.lock`. By default it stays within
+  semver-compatible versions. Pass `--incompatible` to allow breaking-version
+  upgrades, or `--dry-run` to preview changes without modifying either file.
+
+Install Cargo Edit once before using `deps upgrade`:
 
 ```bash
-cargo xtask deps upgrade
-cargo xtask deps upgrade --dry-run
-cargo xtask deps upgrade --incompatible
+cargo install cargo-edit
 ```
 
-By default, the upgrade uses the latest semver-compatible versions. The
-`--incompatible` option also permits breaking-version upgrades. The dry run
-previews manifest changes and does not refresh the lockfile. A normal upgrade
-also runs `cargo update` to refresh `Cargo.lock`. The previous
-`cargo xtask deps update` spelling remains available as an alias.
-Toolchain updates are handled separately with `cargo xtask toolchain update`.
+Rust toolchain updates are separate: `cargo xtask toolchain update`.
 
 `generate_codebase.ps1` remains the dedicated CodeWeaver helper and is not
 managed by xtask.

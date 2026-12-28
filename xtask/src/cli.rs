@@ -100,10 +100,11 @@ pub(crate) enum ReleaseCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum DepsCommand {
-    /// Upgrade Rust dependency requirements and update the lockfile.
-    #[command(alias = "update")]
+    /// Update locked dependency versions within the existing manifest requirements.
+    Update,
+    /// Upgrade dependency requirements in Cargo.toml using Cargo Edit.
     Upgrade {
-        /// Allow semver-incompatible dependency versions.
+        /// Also allow semver-incompatible (potentially breaking) versions.
         #[arg(long)]
         incompatible: bool,
         /// Preview manifest changes without modifying Cargo.toml or Cargo.lock.
@@ -129,14 +130,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_dependency_upgrade_options() {
-        let args = ["xtask", "deps", "upgrade", "--incompatible", "--dry-run"];
-        let cli = Cli::try_parse_from(args).unwrap();
+    fn parses_dependency_update_as_a_separate_command() {
+        let cli = Cli::try_parse_from(["xtask", "deps", "update"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Deps {
+                command: DepsCommand::Update
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_incompatible_dependency_upgrade() {
+        let cli = Cli::try_parse_from(["xtask", "deps", "upgrade", "--incompatible"]).unwrap();
         assert!(matches!(
             cli.command,
             Command::Deps {
                 command: DepsCommand::Upgrade {
                     incompatible: true,
+                    dry_run: false
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_dependency_upgrade_dry_run() {
+        let cli = Cli::try_parse_from(["xtask", "deps", "upgrade", "--dry-run"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Deps {
+                command: DepsCommand::Upgrade {
+                    incompatible: false,
                     dry_run: true
                 }
             }
@@ -144,8 +169,8 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_previous_dependency_update_command_as_an_alias() {
-        let cli = Cli::try_parse_from(["xtask", "deps", "update"]).unwrap();
+    fn dependency_upgrade_defaults_to_compatible_versions() {
+        let cli = Cli::try_parse_from(["xtask", "deps", "upgrade"]).unwrap();
         assert!(matches!(
             cli.command,
             Command::Deps {
