@@ -150,6 +150,13 @@ function RightEnd Shared
     > RightResult
 ";
     let mut workspace = analyze_files("budget-frontier", &[("root.tect", source)], "root.tect");
+    assert_eq!(workspace.structure.entrypoint.as_deref(), Some("main"));
+    let main = workspace.structure.catalog.get("main").expect("main must be analyzed");
+    assert_eq!(main.produces.len(), 1, "main IR: {main:#?}");
+    assert_eq!(main.produces[0].len(), 1, "main output IR: {main:#?}");
+    assert_eq!(main.produces[0][0].kind.name(), "Shared");
+    assert_eq!(workspace.structure.catalog["LeftEnd"].consumes[0].kind.name(), "Shared");
+    assert_eq!(workspace.structure.catalog["RightEnd"].consumes[0].kind.name(), "Shared");
     let mut flow = Flow::new(true).with_max_transitions(1);
     flow.simulate(&workspace.structure);
     workspace.structure.diagnostics.extend(flow.diagnostics.clone());

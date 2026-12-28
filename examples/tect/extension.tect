@@ -23,7 +23,7 @@ variable WebviewPanel
 # **Activate Extension**
 # Spawns the LSP Client binary.
 Client function Activate UserInput
-    > LSPMessage
+    > LSPMessage next HandleDidChange
 
 # **Render Graph**
 # Updates the Webview with new data.
