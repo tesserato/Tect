@@ -1,0 +1,155 @@
+use std::path::PathBuf;
+
+use anyhow::{bail, Result};
+use clap::{Parser, Subcommand};
+
+#[derive(Debug, Parser)]
+#[command(name = "xtask", about = "Tect development and maintenance tasks")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Build and smoke-test the Rust CLI and VS Code extension.
+    Build,
+    /// Run workspace formatting, linting, compilation and tests.
+    Lint {
+        /// Apply formatting and automatic Rust fixes before checking.
+        #[arg(long)]
+        fix: bool,
+    },
+    /// Build an architecture diagram using the Tect CLI.
+    Run {
+        #[arg(long, value_name = "PATH", default_value = "examples/dsbg.tect")]
+        input: PathBuf,
+        #[arg(long, value_name = "PATH", default_value = "architecture.html")]
+        output: PathBuf,
+    },
+    /// Manage the VS Code extension.
+    Vscode {
+        #[command(subcommand)]
+        command: VscodeCommand,
+    },
+    /// Inspect, prepare and publish a Tect crate release.
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
+    },
+    /// Update Rust dependencies.
+    Deps {
+        #[command(subcommand)]
+        command: DepsCommand,
+    },
+    /// Update the installed Rust toolchain.
+    Toolchain {
+        #[command(subcommand)]
+        command: ToolchainCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum VscodeCommand {
+    /// Build the Tect server for a Rust target.
+    BuildServer {
+        #[arg(long, value_name = "TRIPLE")]
+        target: String,
+    },
+    /// Stage a previously built server binary in the extension.
+    StageBinary {
+        #[arg(long, value_name = "TRIPLE")]
+        target: String,
+        #[arg(long, value_name = "PATH")]
+        source: Option<PathBuf>,
+    },
+    /// Prepare license and packaging assets.
+    Prepare,
+    /// Compile the VS Code extension.
+    Compile,
+    /// Package a VSIX for the host or specified Rust target.
+    Package {
+        #[arg(long, value_name = "TRIPLE")]
+        target: Option<String>,
+    },
+    /// Install an existing VSIX into the local VS Code installation.
+    Install {
+        #[arg(long, value_name = "PATH")]
+        vsix: Option<PathBuf>,
+    },
+    /// Upgrade extension dependencies.
+    UpdateDeps,
+}
+
+#[derive(Debug, Subcommand)]
+enum ReleaseCommand {
+    /// List the files included in the crate package.
+    Inspect,
+    /// Validate the Git state and build a package without publishing.
+    Prepare,
+    /// Publish and tag a release after confirming its exact version.
+    Publish {
+        #[arg(long, value_name = "VERSION")]
+        confirm_version: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DepsCommand {
+    /// Upgrade Rust dependency requirements and update the lockfile.
+    Update,
+}
+
+#[derive(Debug, Subcommand)]
+enum ToolchainCommand {
+    /// Update rustup and the installed Rust toolchains.
+    Update,
+}
+
+pub fn run() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Build => bail!("The build task is not implemented yet."),
+        Command::Lint { fix: _ } => bail!("The lint task is not implemented yet."),
+        Command::Run { input: _, output: _ } => bail!("The run task is not implemented yet."),
+        Command::Vscode { command: _ } => bail!("The VS Code tasks are not implemented yet."),
+        Command::Release { command: _ } => bail!("The release tasks are not implemented yet."),
+        Command::Deps { command: _ } => bail!("The dependency task is not implemented yet."),
+        Command::Toolchain { command: _ } => bail!("The toolchain task is not implemented yet."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_nested_vscode_package_command() {
+        let cli = Cli::try_parse_from(["xtask", "vscode", "package"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Vscode {
+                command: VscodeCommand::Package { target: None }
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_explicit_run_paths() {
+        let cli = Cli::try_parse_from([
+            "xtask",
+            "run",
+            "--input",
+            "examples/dsbg.tect",
+            "--output",
+            "out.html",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Run { input, output }
+                if input == PathBuf::from("examples/dsbg.tect")
+                    && output == PathBuf::from("out.html")
+        ));
+    }
+}
