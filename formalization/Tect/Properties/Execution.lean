@@ -42,56 +42,52 @@ theorem expanded_outputs_are_collections
 
 /--
 Every branch successor retains all tokens that were present before
-production. The branch can add tokens, but cannot mutate another branch's
-input pool.
+production. Each branch has its own output set and continuation target.
 -/
 theorem branch_successor_preserves_existing_tokens
-    (state successor : State) (function : FunctionDefinition)
-    (branches : List (List Token))
+    (state : State) (function : FunctionDefinition)
+    (branches : List OutputBranch) (successor : State × OutputBranch)
     (isSuccessor : successor ∈ branchSuccessors state function branches)
     (token : Token) (available : token ∈ state.available) :
-    token ∈ successor.available := by
+    token ∈ successor.1.available := by
   rcases List.mem_map.mp isSuccessor with ⟨branch, _, successorEq⟩
   subst successor
-  exact produce_preserves_existing_tokens state function branch token available
+  exact produce_preserves_existing_tokens
+    state function branch.outputs token available
 
-/-- Branching does not alter expansion metadata in any successor. -/
+/-- Branching preserves expansion metadata in every successor pool. -/
 theorem branch_successor_preserves_expansion_metadata
-    (state successor : State) (function : FunctionDefinition)
-    (branches : List (List Token))
+    (state : State) (function : FunctionDefinition)
+    (branches : List OutputBranch) (successor : State × OutputBranch)
     (isSuccessor : successor ∈ branchSuccessors state function branches) :
-    successor.expandedFunctions = state.expandedFunctions := by
+    successor.1.expandedFunctions = state.expandedFunctions := by
   rcases List.mem_map.mp isSuccessor with ⟨branch, _, successorEq⟩
   subst successor
   rfl
 
-/-- Branching does not alter the used-constant record in any successor. -/
+/-- Branching preserves the used-constant record in every successor pool. -/
 theorem branch_successor_preserves_used_constants
-    (state successor : State) (function : FunctionDefinition)
-    (branches : List (List Token))
+    (state : State) (function : FunctionDefinition)
+    (branches : List OutputBranch) (successor : State × OutputBranch)
     (isSuccessor : successor ∈ branchSuccessors state function branches) :
-    successor.usedConstants = state.usedConstants := by
+    successor.1.usedConstants = state.usedConstants := by
   rcases List.mem_map.mp isSuccessor with ⟨branch, _, successorEq⟩
   subst successor
   rfl
 
-/--
-A branch successor's available pool consists precisely of the original pool
-followed by the adjusted outputs of that branch.
--/
-theorem branch_successor_has_own_outputs
-    (state successor : State) (function : FunctionDefinition)
-    (branches : List (List Token))
+/-- A branch successor retains exactly the output branch's control target. -/
+theorem branch_successor_preserves_target
+    (state : State) (function : FunctionDefinition)
+    (branches : List OutputBranch) (successor : State × OutputBranch)
     (isSuccessor : successor ∈ branchSuccessors state function branches) :
-    ∃ branch, branch ∈ branches ∧
-      successor.available = state.available ++ adjustedOutputs state function branch := by
+    ∃ branch, branch ∈ branches ∧ successor.2 = branch := by
   rcases List.mem_map.mp isSuccessor with ⟨branch, branchIn, successorEq⟩
   subst successor
   exact ⟨branch, branchIn, rfl⟩
 
 /--
 Matching a constant leaves the entire available pool untouched. This is the
-read-only-token rule of Tect, independently of the matching algorithm.
+read-only-token rule of Tect.
 -/
 theorem constant_matching_preserves_pool
     (available : List Token) (actual : Token) :
@@ -116,11 +112,9 @@ theorem error_matching_erases_matched_occurrence
       available.erase actual := by
   exact consumeMatched_error available actual
 
-
 /--
 For a single required input, successful matching applies exactly the
 artifact-kind-specific consumption rule and records a constant as used.
-This connects the abstract consumption operation to the actual matcher.
 -/
 theorem single_input_matching_effect
     (program : Program) (required actual : Token) (available : List Token)
@@ -138,22 +132,10 @@ theorem single_input_matching_effect
         , if kind == ArtifactKind.constant then [actual.id] else [] ) := by
   simp [matchInputs, candidate, resolvedKind, consumeMatched]
 
-/--
-A failed function attempt leaves the pool unchanged.
-
-The evaluator can therefore retain a pool when a particular ordered flow step
-cannot run on it.
--/
-theorem failed_execution_preserves_pool
-    (program : Program) (state : State) (function : FunctionDefinition)
-    (failed : executeFunction program state function = none) :
-    advance program state function = [state] := by
-  simp [advance, failed]
-
-/-- Evaluating an empty flow leaves the supplied active pools unchanged. -/
-theorem empty_flow_preserves_states
-    (program : Program) (states : List State) :
-    run program states [] = states := by
+/-- Zero fuel preserves the analysis frontier exactly. -/
+theorem zero_fuel_preserves_frontier
+    (program : Program) (frontier : List Configuration) :
+    runFuel program 0 frontier = frontier := by
   rfl
 
 end Tect.Properties

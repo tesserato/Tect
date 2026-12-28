@@ -2,7 +2,7 @@
 
 This directory contains a Lean 4 specification of Tect's language-level model
 and execution semantics. It is deliberately independent of the Rust
-implementation and has no application-specific token vocabulary.
+implementation and uses no application-specific token vocabulary.
 
 ## Build
 
@@ -18,20 +18,43 @@ The Lean project uses the standard library only.
 
 ## Layout
 
-- `Tect/Core/Types.lean`: language entities and the resolved program structure.
-- `Tect/Semantics/Execution.lean`: token matching, production, branching, and
-  the current ordered-flow evaluator.
-- `Tect/Properties/Execution.lean`: proved properties of that evaluator.
+- `Tect/Core/Types.lean`: declarations, branch contracts, a single main
+  entry point, runtime state, and execution outcomes.
+- `Tect/Semantics/Execution.lean`: input matching, branch production,
+  successor inference, and bounded graph-driven execution.
+- `Tect/Properties/Execution.lean`: proved properties of matching,
+  production, branching, and bounded execution.
 - `Tect/Refinement/RustEngine.lean`: normalized Rust token-pool view and the
-  currently established single-input matcher bridge.
+  still-limited single-input matcher bridge.
 - `Tect/Universality/CounterMachine.lean`: deterministic two-counter machine
   semantics, bounded execution, and instruction-level correctness lemmas.
 - `Tect/Universality/CounterMachineEncoding.lean`: translation of machine
-  instructions into abstract function nodes with branch-specific continuations,
-  with a proved one-step and finite-fuel execution correspondence.
+  instructions into abstract function nodes with branch-specific successors,
+  with proved one-step and finite-fuel execution correspondence.
 - `Tect.lean`: public import entry point.
 
-## Proof boundary
+## Graph execution rules
+
+A program has one entry-point function, represented by the function whose
+source name is `main`. Its input contract seeds the initial external tokens.
+There is no source-ordered invocation list.
+
+Each output branch may carry a `next` target. That target constrains the
+control continuation for that branch. When it is absent, a successor is
+inferred if that branch produces an artifact consumed by the candidate and
+the candidate's complete input contract is available in the current pool.
+Every eligible candidate is explored; source declaration order does not select
+one. Explicit control continuation and inferred data dependencies remain
+separate concepts.
+
+A zero-output function has no branch-specific explicit successor; it can
+continue only when the program model supplies a data-producing branch.
+Terminal and blocked paths are retained distinctly. A bounded run reports
+`incomplete` while any path still has a ready function; fuel exhaustion is
+never reported as successful termination. Cycles are allowed by the transition
+relation.
+
+## Counter-machine proof boundary
 
 The counter-machine modules formalize a restricted primitive library:
 increment, and conditional decrement with a zero test. They map each machine

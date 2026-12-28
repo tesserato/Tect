@@ -2,17 +2,13 @@ namespace Tect
 
 /-- Stable identity of an artifact declaration. -/
 abbrev ArtifactId := Nat
-
 /-- Stable identity of a token occurrence in a contract or runtime pool. -/
 abbrev TokenId := Nat
-
 /-- Stable identity of a function definition. -/
 abbrev FunctionId := Nat
-
 /-- Stable identity of a logical group. -/
 abbrev GroupId := Nat
-
-/-- Stable identity of a source file in the resolved flow. -/
+/-- Stable identity of a source file. -/
 abbrev FileId := Nat
 
 /-- The three artifact categories understood by Tect. -/
@@ -28,12 +24,7 @@ inductive Cardinality where
   | collection
   deriving DecidableEq, BEq, Repr
 
-/--
-A declaration of an artifact type.
-
-The identifier, rather than the display name, is used when contracts are
-matched. Names are retained for diagnostics and presentation.
--/
+/-- A declaration of an artifact type. -/
 structure ArtifactDeclaration where
   id : ArtifactId
   name : String
@@ -59,56 +50,60 @@ structure Token where
   cardinality : Cardinality
   deriving DecidableEq, BEq, Repr
 
-/--
-A function contract.
+/-- One alternative output branch and its optional control-flow target. -/
+structure OutputBranch where
+  outputs : List Token
+  next : Option FunctionId := none
+  deriving Repr
 
-`consumes` is the input list from Tect's current IR. Whether a matched input
-is removed from the pool is determined by its artifact kind: variables and
-errors are removed, while constants remain available. Each inner list in
-`produces` is one alternative output branch.
+/--
+A function contract. Each output branch is an alternative. Its optional
+`next` target constrains control continuation for that branch; when absent,
+eligible successors are inferred from the branch's outputs and consumers.
 -/
 structure FunctionDefinition where
   id : FunctionId
   name : String
   group : Option GroupId := none
   consumes : List Token
-  produces : List (List Token)
+  produces : List OutputBranch
   deriving Repr
 
-/-- One ordered flow invocation, retaining its source-file identity. -/
-structure FlowStep where
-  functionId : FunctionId
-  fileId : FileId
-  deriving DecidableEq, Repr
-
 /--
-The resolved, whole-program representation.
-
-Imports are resolved before this representation is evaluated. The ordered
-`flow` contains references to function definitions; a function definition
-may therefore be invoked more than once.
+The resolved, whole-program representation. Exactly one function is selected
+as the root entry point by the source analyzer; there is no ordered flow list.
 -/
 structure Program where
   artifacts : List ArtifactDeclaration
   groups : List GroupDefinition
   functions : List FunctionDefinition
-  flow : List FlowStep
+  entrypoint : FunctionId
   deriving Repr
 
-/--
-The cumulative runtime pool.
-
-- `available` contains all tokens not yet consumed, including leftovers
-  from every earlier flow step.
-- `expandedFunctions` records functions whose unitary input matched a
-  collection token.
-- `usedConstants` records constant occurrences that have been matched;
-  constants remain in `available`, but are no longer reported as unused.
--/
+/-- The cumulative runtime pool. -/
 structure State where
   available : List Token
   expandedFunctions : List FunctionId := []
   usedConstants : List TokenId := []
+  deriving Repr
+
+/-- Whether execution is ready to invoke a function or has reached an outcome. -/
+inductive ControlState where
+  | ready (functionId : FunctionId)
+  | completed
+  | blocked (functionId : FunctionId)
+  deriving DecidableEq, Repr
+
+/-- One path in the graph-driven execution. -/
+structure Configuration where
+  control : ControlState
+  state : State
+  deriving Repr
+
+/-- Bounded analysis distinguishes a settled frontier from a fuel-limited one. -/
+inductive AnalysisResult where
+  | settled (frontier : List Configuration)
+  | incomplete (frontier : List Configuration)
   deriving Repr
 
 namespace Program
@@ -126,27 +121,30 @@ def findFunction (program : Program) (id : FunctionId) :
 /--
 Structural validity conditions for the resolved program.
 
-This checks unique declaration identifiers and ensures that every contract
-and flow reference resolves. It intentionally does not attempt to reproduce
-all parser and multi-file analyzer diagnostics.
+Every referenced artifact, group, function successor, and the entry point
+must resolve. The analyzer separately enforces source-level constraints such
+as a root-file `main` definition and unique names.
 -/
 def WellFormed (program : Program) : Prop :=
   (program.artifacts.map (fun artifact => artifact.id)).Nodup ∧
   (program.groups.map (fun group => group.id)).Nodup ∧
   (program.functions.map (fun function => function.id)).Nodup ∧
+  (program.findFunction program.entrypoint).isSome ∧
   (∀ function ∈ program.functions,
     ∀ token ∈ function.consumes,
       (program.findArtifact token.artifact).isSome) ∧
   (∀ function ∈ program.functions,
     ∀ branch ∈ function.produces,
-      ∀ token ∈ branch,
+      ∀ token ∈ branch.outputs,
         (program.findArtifact token.artifact).isSome) ∧
+  (∀ function ∈ program.functions,
+    ∀ branch ∈ function.produces,
+      ∀ target, branch.next = some target →
+        (program.findFunction target).isSome) ∧
   (∀ function ∈ program.functions,
     ∀ groupId,
       function.group = some groupId →
-        (program.groups.any (fun group => group.id == groupId)) = true) ∧
-  (∀ flowStep ∈ program.flow,
-    (program.findFunction flowStep.functionId).isSome)
+        (program.groups.any (fun group => group.id == groupId)) = true)
 
 end Program
 end Tect

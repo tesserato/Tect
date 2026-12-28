@@ -13,8 +13,7 @@ def artifactKind? (program : Program) (artifactId : ArtifactId) :
 The pool effect of matching one token occurrence.
 
 Constants are read-only: they remain in the pool. Variables and errors are
-consumable: one matching occurrence is erased. Keeping this operation
-separate makes the language rule explicit and independently provable.
+consumable: one matching occurrence is erased.
 -/
 def consumeMatched (kind : ArtifactKind) (available : List Token)
     (actual : Token) : List Token :=
@@ -39,14 +38,9 @@ theorem consumeMatched_error (available : List Token) (actual : Token) :
 Match a function's inputs against the cumulative available pool.
 
 The `used` accumulator prevents one available occurrence from satisfying two
-inputs in the same function, including repeated constant inputs. Constants
-remain in the pool after matching; variables and errors are removed.
-
-The result contains the remaining pool, whether a collection-to-unitary match
-triggered expansion, and the constant occurrence identifiers used.
-
-If any input is unavailable, this function returns `none` and exposes no
-partially modified state.
+inputs, including repeated constant inputs. Constants remain in the pool after
+matching; variables and errors are removed. A failed match exposes no partial
+state.
 -/
 def matchInputs (program : Program) :
     List Token → List Token → List TokenId →
@@ -84,11 +78,9 @@ def matchInputs (program : Program) :
                     )
 
 /--
-Add one output branch to the cumulative pool.
-
-When the producing function has previously been expanded, its outputs are
-represented as collections, matching the current engine's re-entry rule.
-Existing tokens are never replaced by the new outputs.
+When a function has previously been expanded, outputs from later invocations
+are marked as collections. This preserves Tect's cardinality/expansion
+semantics; it is not a general-purpose list type.
 -/
 def adjustedOutputs (state : State) (function : FunctionDefinition)
     (outputs : List Token) : List Token :=
@@ -98,28 +90,20 @@ def adjustedOutputs (state : State) (function : FunctionDefinition)
     else
       token)
 
-/-- Add one output branch to the cumulative pool. -/
+/-- Add one branch's outputs to the cumulative pool. -/
 def produce (state : State) (function : FunctionDefinition)
     (outputs : List Token) : State :=
   { state with available := state.available ++ adjustedOutputs state function outputs }
 
-/-- Produce the alternative successor pools for a function invocation. -/
+/-- Produce independent successor pools, retaining each branch's control target. -/
 def branchSuccessors (state : State) (function : FunctionDefinition)
-    (branches : List (List Token)) : List State :=
-  branches.map (produce state function)
+    (branches : List OutputBranch) : List (State × OutputBranch) :=
+  branches.map (fun branch => (produce state function branch.outputs, branch))
 
-/--
-Execute a function against one pool.
-
-A successful function with no declared output branches has one successor
-containing only the post-input pool. Otherwise, each declared output branch
-creates an independent successor pool.
-
-The function's expansion marker is recorded before outputs are added, so
-outputs from the expansion-triggering invocation are collections.
--/
+/-- Execute a function against one pool and produce one successor per output branch. -/
 def executeFunction (program : Program) (state : State)
-    (function : FunctionDefinition) : Option (List State) := do
+    (function : FunctionDefinition) :
+    Option (List (State × OutputBranch)) := do
   let (remaining, triggersExpansion, constantsUsed) ←
     matchInputs program function.consumes state.available []
   let expandedFunctions :=
@@ -133,70 +117,127 @@ def executeFunction (program : Program) (state : State)
       usedConstants := constantsUsed ++ state.usedConstants }
   let outputBranches :=
     if function.produces.isEmpty then
-      [[]]
+      [{ outputs := [], next := none }]
     else
       function.produces
   pure (branchSuccessors nextState function outputBranches)
 
 /--
-Advance one pool through one function.
-
-If the function cannot execute on this particular pool, that pool survives
-unchanged. This is important when a flow step executes on some active pools
-but not on others.
+A data dependency exists when at least one artifact produced on this branch
+is consumed by the destination function. This static relation is independent
+of declaration order.
 -/
-def advance (program : Program) (state : State)
-    (function : FunctionDefinition) : List State :=
-  match executeFunction program state function with
-  | none => [state]
-  | some successors => successors
+def hasDataDependency (branch : OutputBranch)
+    (destination : FunctionDefinition) : Bool :=
+  branch.outputs.any (fun output =>
+    destination.consumes.any (fun requirement =>
+      output.artifact == requirement.artifact))
 
-/-- Apply a flow reference to one pool. -/
-def step (program : Program) (state : State)
-    (functionId : FunctionId) : List State :=
-  match program.findFunction functionId with
-  | none => [state]
-  | some function => advance program state function
+/-- Whether a destination's complete input contract can be matched in a pool. -/
+def canExecute (program : Program) (state : State)
+    (function : FunctionDefinition) : Bool :=
+  match matchInputs program function.consumes state.available [] with
+  | none => false
+  | some _ => true
 
 /--
-Derive external input tokens from the first flow invocation encountered in
-each source file, matching the current flow builder's seeding rule.
--/
-def seedTokens (program : Program) : List Token :=
-  let (_, tokens) :=
-    program.flow.foldl
-      (fun (seenFiles, accumulated) flowStep =>
-        if seenFiles.contains flowStep.fileId then
-          (seenFiles, accumulated)
-        else
-          let seenFiles := flowStep.fileId :: seenFiles
-          match program.findFunction flowStep.functionId with
-          | none => (seenFiles, accumulated)
-          | some function => (seenFiles, accumulated ++ function.consumes))
-      ([], [])
-  tokens
+Select continuations for one successful output branch.
 
-/-- Initial runtime state derived from the resolved program's flow. -/
-def initialState (program : Program) : State :=
-  { available := seedTokens program }
+An explicit branch target constrains control continuation. Without one, all
+functions that both consume an artifact from this branch and can satisfy
+their complete input contract become possible successors.
+-/
+def continueFromBranch (program : Program) (state : State)
+    (branch : OutputBranch) : List Configuration :=
+  match branch.next with
+  | some target =>
+      [{ control := .ready target, state := state }]
+  | none =>
+      let destinations := program.functions.filter (fun candidate =>
+        hasDataDependency branch candidate &&
+        canExecute program state candidate)
+      if destinations.isEmpty then
+        [{ control := .completed, state := state }]
+      else
+        destinations.map (fun candidate =>
+          { control := .ready candidate.id, state := state })
+
+/-- One graph-driven transition for one execution path. -/
+def stepConfiguration (program : Program)
+    (configuration : Configuration) : List Configuration :=
+  match configuration.control with
+  | .completed => [configuration]
+  | .blocked _ => [configuration]
+  | .ready functionId =>
+      match program.findFunction functionId with
+      | none =>
+          [{ control := .blocked functionId, state := configuration.state }]
+      | some function =>
+          match executeFunction program configuration.state function with
+          | none =>
+              [{ control := .blocked functionId, state := configuration.state }]
+          | some successors =>
+              successors.flatMap (fun (nextState, branch) =>
+                continueFromBranch program nextState branch)
+
+/-- The initial pool is seeded only from the `main` function's input contract. -/
+def initialConfiguration (program : Program) : Configuration :=
+  match program.findFunction program.entrypoint with
+  | none =>
+      { control := .blocked program.entrypoint, state := { available := [] } }
+  | some entry =>
+      { control := .ready program.entrypoint, state := { available := entry.consumes } }
+
+/-- Advance every active configuration by one graph transition. -/
+def stepMany (program : Program) (frontier : List Configuration) :
+    List Configuration :=
+  frontier.flatMap (stepConfiguration program)
 
 /--
-Evaluate an ordered flow over a collection of active pools.
-
-Every step sees the complete state produced by all earlier steps. Tokens not
-consumed by a function remain in that pool, and outputs are appended to it.
-Alternative outputs fork the pool into independent successor states.
+Explore all graph paths for at most `fuel` transitions. Completed and blocked
+paths remain in the frontier; cycles remain ready and therefore cannot be
+mistaken for successful completion.
 -/
-def run (program : Program) : List State → List FlowStep → List State
-  | states, [] => states
-  | states, flowStep :: remainingFlow =>
-      let nextStates :=
-        states.flatMap (fun state =>
-          step program state flowStep.functionId)
-      run program nextStates remainingFlow
+def runFuel (program : Program) : Nat → List Configuration → List Configuration
+  | 0, frontier => frontier
+  | fuel + 1, frontier => runFuel program fuel (stepMany program frontier)
 
-/-- Evaluate a complete program from its derived initial token pool. -/
-def evaluate (program : Program) : List State :=
-  run program [initialState program] program.flow
+/-- Whether a configuration is settled (completed or blocked). -/
+def isSettled (configuration : Configuration) : Bool :=
+  match configuration.control with
+  | .ready _ => false
+  | .completed | .blocked _ => true
+
+/--
+Run a bounded analysis. `incomplete` means at least one path still has a
+ready function when the budget is exhausted; it is not a claim of termination
+or nontermination.
+-/
+def runBounded (program : Program) (fuel : Nat) : AnalysisResult :=
+  let frontier := runFuel program fuel [initialConfiguration program]
+  if frontier.all isSettled then
+    .settled frontier
+  else
+    .incomplete frontier
+
+/-- Zero fuel leaves the supplied execution frontier unchanged. -/
+theorem runFuel_zero (program : Program) (frontier : List Configuration) :
+    runFuel program 0 frontier = frontier := by
+  rfl
+
+/-- A completed configuration is stable under graph execution. -/
+theorem completed_configuration_is_stable
+    (program : Program) (state : State) :
+    stepConfiguration program { control := .completed, state := state } =
+      [{ control := .completed, state := state }] := by
+  rfl
+
+/-- A blocked configuration is stable under graph execution. -/
+theorem blocked_configuration_is_stable
+    (program : Program) (state : State) (functionId : FunctionId) :
+    stepConfiguration program
+      { control := .blocked functionId, state := state } =
+      [{ control := .blocked functionId, state := state }] := by
+  rfl
 
 end Tect.Semantics
