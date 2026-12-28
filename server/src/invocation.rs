@@ -3,29 +3,41 @@
 //! The planner works only with abstract artifact-occurrence identities. It
 //! does not hold artifact values, invoke components, or manage execution state.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 /// Identity of one abstract artifact occurrence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ArtifactOccurrenceId(pub u64);
 
 /// Identity of one logical application of a component contract.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LogicalInvocationId(pub u64);
 
 /// Identity of one collection occurrence in an analysis path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CollectionInstanceId(pub u64);
 
 /// Identity shared by the logical applications derived from one expansion.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ExpansionGroupId(pub u64);
 
-/// One abstract collection occurrence produced by a logical application.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The abstract source of one collection occurrence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CollectionProducer {
+    /// A collection supplied as an external input to the root architecture.
+    ExternalInput,
+    /// A collection-valued output of one ordinary logical application.
+    LogicalInvocation(LogicalInvocationId),
+    /// Unit output occurrences grouped by one expanded application.
+    ExpansionGroup(ExpansionGroupId),
+}
+
+/// One abstract collection occurrence produced by a logical application or expansion group.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CollectionInstance {
     pub id: CollectionInstanceId,
-    pub producer_invocation: LogicalInvocationId,
+    pub producer: CollectionProducer,
     pub producer_function_uid: u32,
     pub branch_index: usize,
     pub artifact_uid: u32,
@@ -33,17 +45,34 @@ pub struct CollectionInstance {
     pub members: Vec<ArtifactOccurrenceId>,
 }
 
+/// How completely an expansion group could be enumerated during analysis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpansionPlanningStatus {
+    /// Every required collection size was known and all bindings were derived.
+    Exact,
+    /// At least one required collection size was not supplied.
+    UnknownCardinality,
+    /// A product or member identity exceeded the representable range.
+    Overflow,
+    /// The exact product exceeded the configured logical-invocation budget.
+    BudgetExceeded,
+}
+
 /// One analysis-path group of logical applications expanded over collection inputs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ExpansionGroup {
     pub id: ExpansionGroupId,
     pub function_uid: u32,
     /// Abstract collection occurrences that triggered this expansion.
-    pub input_collections: Vec<ArtifactOccurrenceId>,
+    pub input_collections: Vec<CollectionInstanceId>,
+    /// Exact count when all dimensions were known and representable.
+    pub planned_invocations: Option<usize>,
+    pub status: ExpansionPlanningStatus,
 }
 
 /// How one function-contract input is bound for a logical application.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InputBinding {
     /// A unitary artifact occurrence supplied independently of expansion.
     Occurrence {
@@ -74,14 +103,14 @@ impl InputBinding {
 }
 
 /// A collection instance assigned to one unitary function input.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CollectionInput {
     pub input_index: usize,
     pub collection: CollectionInstance,
 }
 
 /// One abstract application of a function contract to selected input bindings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LogicalInvocation {
     pub id: LogicalInvocationId,
     pub function_uid: u32,
@@ -361,7 +390,7 @@ mod tests {
     fn collection(id: u64, artifact_uid: u32, members: &[u64]) -> CollectionInstance {
         CollectionInstance {
             id: CollectionInstanceId(id),
-            producer_invocation: LogicalInvocationId(id + 100),
+            producer: CollectionProducer::LogicalInvocation(LogicalInvocationId(id + 100)),
             producer_function_uid: artifact_uid + 1000,
             branch_index: 0,
             artifact_uid,

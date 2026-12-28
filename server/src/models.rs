@@ -485,6 +485,12 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     /// The collection of edges connecting the nodes.
     pub edges: Vec<Edge>,
+    /// Logical applications derived from abstract input occurrences.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logical_invocations: Vec<crate::invocation::LogicalInvocation>,
+    /// Collection expansions identified during abstract path analysis.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expansion_groups: Vec<crate::invocation::ExpansionGroup>,
     /// Optional complexity report. Older graph JSON without this field remains valid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub complexity: Option<GraphComplexity>,
