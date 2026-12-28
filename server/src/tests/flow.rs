@@ -139,17 +139,20 @@ function Join Result
 #[test]
 fn the_analysis_budget_preserves_the_entire_pending_frontier() {
     let source = "\\
-variable Input
-variable Shared
+variable Start
 variable LeftResult
 variable RightResult
-function main Input
-    > Shared next LeftEnd
-    | Shared next RightEnd
-function LeftEnd Shared
-    > LeftResult
-function RightEnd Shared
-    > RightResult
+variable LeftDone
+variable RightDone
+function main
+    > Start next Fork
+function Fork Start
+    > LeftResult next LeftEnd
+    | RightResult next RightEnd
+function LeftEnd LeftResult
+    > LeftDone
+function RightEnd RightResult
+    > RightDone
 ";
     let mut workspace = analyze_files("budget-frontier", &[("root.tect", source)], "root.tect");
     assert_eq!(
@@ -165,7 +168,7 @@ function RightEnd Shared
     assert_eq!(main.produces[0][0].kind.name(), "Shared");
     assert_eq!(workspace.structure.catalog["LeftEnd"].consumes[0].kind.name(), "Shared");
     assert_eq!(workspace.structure.catalog["RightEnd"].consumes[0].kind.name(), "Shared");
-    let mut flow = Flow::new(true).with_max_transitions(1);
+    let mut flow = Flow::new(true).with_max_transitions(2);
     flow.simulate(&workspace.structure);
     workspace.structure.diagnostics.extend(flow.diagnostics.clone());
     assert_eq!(flow.status, FlowStatus::Incomplete);
