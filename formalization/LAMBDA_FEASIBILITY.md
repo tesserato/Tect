@@ -26,7 +26,9 @@ The initial reduction examples cover:
 1. Identity: `(λx.x) y → y`.
 2. Constant function: `(λx.y) z → y`.
 3. Higher-order application:
-   `(λf.λx.f x) (λz.z) → λx.(λz.z) x`.
+   `(λf.λx.f x) (λz.z) → λx.(λz.z) x → λx.x`.
+4. Capture avoidance: substitution alpha-renames a conflicting binder.
+5. Shadowing: substitution stops at a binder for the substituted variable.
 
 These examples validate the basic syntax and substitution path. They are not
 yet a proof of confluence, normalization properties, standardization, or

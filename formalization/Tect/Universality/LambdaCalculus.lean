@@ -116,4 +116,26 @@ theorem constant_application :
   apply Beta.contract
   simp [substitute]
 
+/-- Substitution alpha-renames a binder that would capture a free variable. -/
+theorem substitution_avoids_capture :
+    substitute 0 (.var 1)
+      (.lam 1 (.app (.var 0) (.var 1))) =
+      .lam 2 (.app (.var 1) (.var 2)) := by
+  simp [substitute, freeVariables, allNames, freshName, renameBound]
+
+/-- Substitution does not cross a binder for the substituted variable. -/
+theorem substitution_respects_shadowing :
+    substitute 0 (.var 1) (.lam 0 (.var 0)) =
+      .lam 0 (.var 0) := by
+  simp [substitute]
+
+/-- The higher-order example can continue reducing beneath its returned abstraction. -/
+theorem higher_order_application_continues :
+    Beta
+      (.lam 1 (.app (.lam 2 (.var 2)) (.var 1)))
+      (.lam 1 (.var 1)) := by
+  apply Beta.abstraction
+  apply Beta.contract
+  simp [substitute]
+
 end Tect.Universality
