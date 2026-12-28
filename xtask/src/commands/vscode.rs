@@ -5,7 +5,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::cli::VscodeCommand;
 use crate::context::ProjectContext;
-use crate::process::{npm_executable, npx_executable, run};
+use crate::process::{npm_executable, npx_executable, run as run_process};
 
 const SUPPORTED_TARGETS: &[&str] = &[
     "x86_64-unknown-linux-gnu",
@@ -74,7 +74,7 @@ fn staged_filename(target: &str) -> Result<&'static str> {
 
 fn build_server(context: &ProjectContext, target: &str) -> Result<()> {
     validate_target(target)?;
-    run(
+    run_process(
         "cargo",
         [
             "build",
@@ -93,6 +93,8 @@ fn stage_binary(
     target: &str,
     source: Option<&Path>,
 ) -> Result<PathBuf> {
+    let executable = executable_name(target)?;
+    let filename = staged_filename(target)?;
     let source = source
         .map(|path| context.resolve(path))
         .unwrap_or_else(|| {
@@ -101,9 +103,8 @@ fn stage_binary(
                 .join("target")
                 .join(target)
                 .join("release")
-                .join(executable_name(target).unwrap_or("tect"))
+                .join(executable)
         });
-    let filename = staged_filename(target)?;
     if !source.is_file() {
         bail!("Tect server binary does not exist: {}", source.display());
     }
@@ -153,7 +154,7 @@ fn prepare(context: &ProjectContext) -> Result<()> {
 }
 
 fn compile(context: &ProjectContext) -> Result<()> {
-    run(
+    run_process(
         npm_executable(),
         ["run", "compile"],
         &context.extension_dir(),
@@ -169,7 +170,7 @@ fn package(context: &ProjectContext, target: &str) -> Result<()> {
     run(npm_executable(), ["ci"], &extension_dir)?;
     run(npm_executable(), ["run", "compile"], &extension_dir)?;
     run(npm_executable(), ["run", "package"], &extension_dir)?;
-    run(
+    run_process(
         npx_executable(),
         ["@vscode/vsce", "package"],
         &extension_dir,
@@ -181,16 +182,19 @@ fn install(context: &ProjectContext, requested_vsix: Option<&Path>) -> Result<()
     let vsix = match requested_vsix {
         Some(path) => context.resolve(path),
         None => {
-            let mut candidates = fs::read_dir(&extension_dir)
+            let mut candidates = Vec::new();
+            for entry in fs::read_dir(&extension_dir)
                 .with_context(|| format!("could not read {}", extension_dir.display()))?
-                .filter_map(std::result::Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| {
-                    path.extension()
-                        .and_then(|extension| extension.to_str())
-                        .is_some_and(|extension| extension.eq_ignore_ascii_case("vsix"))
-                })
-                .collect::<Vec<_>>();
+            {
+                let path = entry?.path();
+                let is_vsix = path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("vsix"));
+                if is_vsix {
+                    candidates.push(path);
+                }
+            }
             candidates.sort();
 
             match candidates.as_slice() {
@@ -218,7 +222,7 @@ fn install(context: &ProjectContext, requested_vsix: Option<&Path>) -> Result<()
 
 fn update_dependencies(context: &ProjectContext) -> Result<()> {
     let extension_dir = context.extension_dir();
-    run(
+    run_process(
         npx_executable(),
         ["npm-check-updates", "-u", "--deep"],
         &extension_dir,
