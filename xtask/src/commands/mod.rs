@@ -1,4 +1,5 @@
 mod build;
+mod lint;
 mod run;
 
 use anyhow::{bail, Result};
@@ -9,8 +10,8 @@ use crate::context::ProjectContext;
 pub fn run(context: &ProjectContext, command: Command) -> Result<()> {
     match command {
         Command::Build => build::run(context),
+        Command::Lint { fix } => lint::run(context, fix),
         Command::Run { input, output } => run::run(context, input, output),
-        Command::Lint { .. } => bail!("the lint task has not been migrated yet"),
         Command::Vscode { command } => match command {
             VscodeCommand::BuildServer { .. }
             | VscodeCommand::StageBinary { .. }
