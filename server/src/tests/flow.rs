@@ -248,9 +248,13 @@ function main Input
 ";
     let (workspace, flow) = simulate("unresolved-next", source);
     assert_eq!(flow.status, FlowStatus::Blocked);
-    assert!(errors(&workspace).iter().any(|message|
-        message.contains("Undefined function: 'MissingFunction'")
-    ));
+    assert!(
+        errors(&workspace).iter().any(|message|
+            message.contains("Undefined function: 'MissingFunction'")
+        ),
+        "diagnostics: {:?}",
+        errors(&workspace)
+    );
     let main = workspace.structure.catalog["main"].uid;
     assert!(flow.edges.iter().any(|edge| edge.from_node_uid == main));
 }
