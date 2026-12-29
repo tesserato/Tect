@@ -553,4 +553,66 @@ theorem stepConfiguration_preserves_runtime_identity_invariant
                     program pair.1 pair.2 producedInvariant
                     successor continuationMember
 
+
+/-- One step of the whole frontier preserves the invariant on every path. -/
+theorem stepMany_preserves_runtime_identity_invariant
+    (program : Program) (frontier : List Configuration)
+    (invariant : ∀ configuration ∈ frontier,
+      RuntimeIdentityInvariant configuration.state)
+    (successor : Configuration)
+    (member : successor ∈ stepMany program frontier) :
+    RuntimeIdentityInvariant successor.state := by
+  rcases List.mem_flatMap.mp member with
+    ⟨configuration, configurationMember, successorMember⟩
+  exact stepConfiguration_preserves_runtime_identity_invariant
+    program configuration (invariant configuration configurationMember)
+    successor successorMember
+
+/--
+Bounded graph execution preserves runtime occurrence uniqueness and cursor
+freshness for every path in its frontier. This theorem concerns the current
+abstract graph executor, not the separate logical expansion enumerator.
+-/
+theorem runFuel_preserves_runtime_identity_invariant
+    (program : Program) (fuel : Nat) (frontier : List Configuration)
+    (invariant : ∀ configuration ∈ frontier,
+      RuntimeIdentityInvariant configuration.state)
+    (configuration : Configuration)
+    (member : configuration ∈ runFuel program fuel frontier) :
+    RuntimeIdentityInvariant configuration.state := by
+  induction fuel generalizing frontier with
+  | zero =>
+      simpa [runFuel] using invariant configuration member
+  | succ fuel inductionHypothesis =>
+      apply inductionHypothesis
+        (frontier := stepMany program frontier)
+      · intro next nextMember
+        exact stepMany_preserves_runtime_identity_invariant
+          program frontier invariant next nextMember
+      · simpa [runFuel] using member
+
+/--
+Every configuration reachable within a fixed fuel budget from the resolved
+entry point has unique occurrence IDs and a fresh allocation cursor, provided
+the entry contract's seed IDs are unique.
+-/
+theorem initial_runFuel_preserves_runtime_identity_invariant
+    (program : Program) (entry : FunctionDefinition)
+    (entrypointResolves :
+      program.findFunction program.entrypoint = some entry)
+    (entryIdsUnique : RuntimeOccurrenceIdsUnique entry.consumes)
+    (fuel : Nat) (configuration : Configuration)
+    (member :
+      configuration ∈
+        runFuel program fuel [initialConfiguration program]) :
+    RuntimeIdentityInvariant configuration.state := by
+  apply runFuel_preserves_runtime_identity_invariant
+    program fuel [initialConfiguration program]
+  · intro initial initialMember
+    simp at initialMember
+    subst initial
+    exact initialConfiguration_preserves_runtime_identity_invariant
+      program entry entrypointResolves entryIdsUnique
+  · exact member
+
 end Tect.Universality
