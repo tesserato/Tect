@@ -413,6 +413,77 @@ pub struct Edge {
     pub relation: EdgeRelation,
 }
 
+/// One consumer's potential Cartesian expansion in an analyzed graph.
+/// Why an expansion count is or is not exact.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpansionResolution {
+    /// At least one uniquely identified source has no supplied member count.
+    #[default]
+    UnknownCardinality,
+    /// Every source and cardinality is unambiguous and the product is representable.
+    Exact,
+    /// At least one input can be supplied by multiple collection sources.
+    AmbiguousSources,
+    /// Repeated artifact requirements cannot reuse one collection occurrence.
+    RepeatedInput,
+    /// The product of known cardinalities exceeds the supported integer range.
+    Overflow,
+}
+
+/// One consumer's potential Cartesian expansion in an analyzed graph.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct GraphExpansionEstimate {
+    pub consumer_uid: u32,
+    pub input_artifact_uids: Vec<u32>,
+    /// Number of possible collection-producing contracts for each input dimension.
+    pub source_candidate_counts: Vec<usize>,
+    /// Supplied cardinalities; None means the source is unknown or ambiguous.
+    pub cardinalities: Vec<Option<usize>>,
+    /// Repeated artifact inputs require distinct collection occurrences.
+    pub has_repeated_artifact_dimensions: bool,
+    /// Cartesian product when every dimension has one known source and size.
+    pub combinations: Option<usize>,
+    /// Classification that distinguishes unknown, ambiguous, repeated, and overflowing cases.
+    #[serde(default)]
+    pub resolution: ExpansionResolution,
+}
+
+/// Structural and observed complexity information attached to an analyzed graph.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct GraphComplexity {
+    /// Number of declared function nodes, excluding synthetic boundary nodes.
+    pub static_function_nodes: usize,
+    /// Number of potential static data-flow and control-flow edges.
+    pub static_dependency_edges: usize,
+    /// Maximum number of distinct static successors of any function.
+    pub max_static_out_degree: usize,
+    /// Number of input and output contract slots visited while building indexes.
+    pub input_contract_slots_indexed: usize,
+    pub output_contract_slots_indexed: usize,
+    /// Candidate successor functions whose input contracts were probed.
+    pub successor_candidates_probed: usize,
+    /// Number of abstract function transitions explored by the analyzer.
+    pub analysis_transitions: usize,
+    /// Number of abstract output token occurrences added during analysis.
+    pub abstract_token_occurrences_produced: usize,
+    /// Number of logical component applications with fully derived bindings.
+    #[serde(default)]
+    pub logical_invocations_derived: usize,
+    /// Number of enumerated member-wise applications in expansion groups.
+    #[serde(default)]
+    pub expanded_invocations_derived: usize,
+    /// Largest pending analysis frontier observed by the analyzer.
+    pub max_pending_executions: usize,
+    /// Estimated Cartesian expansion combinations, or None when cardinality
+    /// metadata is missing or ambiguous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_expansion_combinations: Option<usize>,
+    /// Per-consumer collection expansion estimates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expansion_estimates: Vec<GraphExpansionEstimate>,
+}
+
 /// Represents the full execution graph.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct Graph {
@@ -420,6 +491,15 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     /// The collection of edges connecting the nodes.
     pub edges: Vec<Edge>,
+    /// Logical applications derived from abstract input occurrences.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logical_invocations: Vec<crate::invocation::LogicalInvocation>,
+    /// Collection expansions identified during abstract path analysis.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expansion_groups: Vec<crate::invocation::ExpansionGroup>,
+    /// Optional complexity report. Older graph JSON without this field remains valid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub complexity: Option<GraphComplexity>,
 }
 
 // --- Symbol Metadata ---

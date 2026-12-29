@@ -3,11 +3,11 @@
     "tasks": [
         {
             "label": "build-all",
-            "type": "shell",
-            "command": "powershell",
+            "type": "process",
+            "command": "cargo",
             "args": [
-                "-ExecutionPolicy", "Bypass",
-                "-File", "${workspaceFolder}/build.ps1"
+                "xtask",
+                "build"
             ],
             "group": {
                 "kind": "build",

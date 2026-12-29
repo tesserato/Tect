@@ -393,9 +393,8 @@ impl Workspace {
         };
 
         for pair in pairs.into_inner() {
-            match pair.as_rule() {
-                Rule::func_def => self.link_function_contracts(&pair, file_id),
-                _ => {}
+            if pair.as_rule() == Rule::func_def {
+                self.link_function_contracts(&pair, file_id);
             }
         }
     }

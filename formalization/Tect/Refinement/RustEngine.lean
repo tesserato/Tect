@@ -6,11 +6,11 @@ open Tect
 open Tect.Semantics
 
 /--
-A normalized view of the Rust engine's `TokenPool`.
+A normalized view of the Rust analyzer's abstract `TokenPool`.
 
 The Rust implementation stores the three artifact kinds in separate vectors
 and stores provenance in `token_to_origin_node`. The formal semantics stores
-one ordered token list and does not model graph provenance. This view makes
+one ordered occurrence list and does not model graph provenance. This view makes
 that representation boundary explicit without claiming that the Rust data
 structure is definitionally equal to the Lean state.
 -/
@@ -19,9 +19,8 @@ structure RustPoolView where
   errors : List Token
   constants : List Token
   originTokenIds : List TokenId
-  expandedNodes : List FunctionId
   constantsUsed : List TokenId
-  /-- Rust's next fresh runtime occurrence identifier. -/
+  /-- Rust's next fresh abstract occurrence identifier. -/
   nextTokenId : TokenId
   deriving Repr
 
@@ -31,25 +30,19 @@ namespace RustPoolView
 def available (pool : RustPoolView) : List Token :=
   pool.variables ++ pool.errors ++ pool.constants
 
-/-- Project the runtime-relevant fields into the language-level state. -/
+/-- Project the abstract-analysis fields into the language-level state. -/
 def toCoreState (pool : RustPoolView) : State :=
   { available := pool.available
-    expandedFunctions := pool.expandedNodes
     usedConstants := pool.constantsUsed
     nextTokenId := pool.nextTokenId }
 
-/-- The projection preserves the normalized available-token sequence. -/
+/-- The projection preserves the normalized available-occurrence sequence. -/
 theorem toCoreState_available (pool : RustPoolView) :
     pool.toCoreState.available =
       pool.variables ++ pool.errors ++ pool.constants := by
   rfl
 
-/-- The projection preserves expanded-node metadata. -/
-theorem toCoreState_expandedNodes (pool : RustPoolView) :
-    pool.toCoreState.expandedFunctions = pool.expandedNodes := by
-  rfl
-
-/-- The projection preserves the fresh-token supply. -/
+/-- The projection preserves the fresh-occurrence supply. -/
 theorem toCoreState_nextTokenId (pool : RustPoolView) :
     pool.toCoreState.nextTokenId = pool.nextTokenId := by
   rfl
@@ -62,7 +55,7 @@ theorem toCoreState_constantsUsed (pool : RustPoolView) :
 /--
 Every token represented in a Rust pool has an origin entry.
 
-The Rust engine only matches a token when `token_to_origin_node` contains
+The Rust analyzer only matches an occurrence when `token_to_origin_node` contains
 its UID. This invariant is therefore a precondition for relating a successful
 Rust match to the origin-free core semantics.
 -/
@@ -87,10 +80,10 @@ def RefinementInvariant (pool : RustPoolView) : Prop :=
 end RustPoolView
 
 /--
-For a single required input, the core transition applies the kind-specific
-consumption rule and records a used constant. This is the current proven
-single-input bridge point; a multi-input refinement theorem is intentionally
-not claimed here.
+For a single required input, the abstract transition applies the
+kind-specific consumption rule and records a used constant. This is the
+current proven single-input bridge point; a multi-input refinement theorem
+is intentionally not claimed here.
 -/
 theorem single_input_core_match_effect
     (program : Program) (required actual : Token) (pool : RustPoolView)

@@ -14,6 +14,7 @@ mod analyzer;
 mod engine;
 mod export;
 mod formatter;
+mod invocation;
 mod lsp;
 mod models;
 mod source_manager;
@@ -82,6 +83,11 @@ enum Commands {
         /// Output file path
         #[arg(short, long, value_name = "OUTPUT")]
         output: PathBuf,
+
+        /// Supply a collection size as PRODUCER:BRANCH:ARTIFACT=SIZE.
+        /// Repeat for each collection input dimension.
+        #[arg(long = "collection-size", value_name = "PRODUCER:BRANCH:ARTIFACT=SIZE")]
+        collection_sizes: Vec<String>,
     },
 
     /// Format Tect source code.
@@ -139,14 +145,67 @@ async fn main() -> Result<()> {
     };
 
     match cmd {
-        Commands::Build { input, output } => handle_build(input, output),
+        Commands::Build { input, output, collection_sizes } =>
+            handle_build(input, output, collection_sizes),
         Commands::Fmt { input, output } => handle_fmt(input, output),
         Commands::Check { input } => handle_check(input),
         Commands::Serve => handle_serve().await,
     }
 }
 
-fn handle_build(input: PathBuf, output: PathBuf) -> Result<()> {
+fn parse_collection_sizes(
+    specifications: &[String],
+    structure: &models::ProgramStructure,
+) -> Result<HashMap<engine::CollectionSource, usize>> {
+    let mut cardinalities = HashMap::new();
+
+    for specification in specifications {
+        let (source, size) = specification.split_once('=')
+            .context("collection size must use PRODUCER:BRANCH:ARTIFACT=SIZE")?;
+        let size = size.parse::<usize>()
+            .with_context(|| format!("invalid collection size in '{specification}'"))?;
+        let mut parts = source.split(':');
+        let producer_name = parts.next().filter(|part| !part.is_empty())
+            .context("collection size is missing its producer name")?;
+        let branch_index = parts.next()
+            .context("collection size is missing its output branch index")?
+            .parse::<usize>()
+            .with_context(|| format!("invalid branch index in '{specification}'"))?;
+        let artifact_name = parts.next().filter(|part| !part.is_empty())
+            .context("collection size is missing its artifact name")?;
+        if parts.next().is_some() {
+            anyhow::bail!("invalid collection size source '{source}'");
+        }
+
+        let producer = structure.catalog.get(producer_name)
+            .with_context(|| format!("unknown collection producer '{producer_name}'"))?;
+        let branch = producer.produces.get(branch_index)
+            .with_context(|| format!("producer '{producer_name}' has no output branch {branch_index}"))?;
+        let output = branch.iter().find(|token|
+            token.kind.name() == artifact_name
+                && token.cardinality == models::Cardinality::Collection
+        ).with_context(|| format!(
+            "'{artifact_name}' is not a collection output of '{producer_name}' branch {branch_index}"
+        ))?;
+
+        let key = engine::CollectionSource {
+            producer_uid: producer.uid,
+            branch_index,
+            artifact_uid: output.kind.uid(),
+        };
+        if cardinalities.insert(key, size).is_some() {
+            anyhow::bail!("duplicate collection size for '{specification}'");
+        }
+    }
+
+    Ok(cardinalities)
+}
+
+fn handle_build(
+    input: PathBuf,
+    output: PathBuf,
+    collection_sizes: Vec<String>,
+) -> Result<()> {
     let content = fs::read_to_string(&input).context("Failed to read input file")?;
     let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
     let root_uri =
@@ -156,8 +215,9 @@ fn handle_build(input: PathBuf, output: PathBuf) -> Result<()> {
     let mut workspace = analyzer::Workspace::new();
     workspace.analyze(root_uri, Some(content));
 
-    // 2. Simulate: Run the flow engine to determine graph edges
-    let mut flow = engine::Flow::new(true);
+    // 2. Simulate: Run the flow engine to determine graph edges and complexity
+    let cardinalities = parse_collection_sizes(&collection_sizes, &workspace.structure)?;
+    let mut flow = engine::Flow::new(true).with_collection_cardinalities(cardinalities);
     let graph = flow.simulate(&workspace.structure);
 
     // 3. Export: Generate output based on file extension
