@@ -140,4 +140,128 @@ theorem adjustedOutputs_preserves_ids
       outputs.map Token.id := by
   simp [adjustedOutputs]
 
+
+private theorem nodup_append_of_no_overlap
+    {α : Type} (left right : List α)
+    (leftNodup : left.Nodup) (rightNodup : right.Nodup)
+    (noOverlap : ∀ value, value ∈ left → value ∉ right) :
+    (left ++ right).Nodup := by
+  induction left with
+  | nil =>
+      simpa using rightNodup
+  | cons head tail inductionHypothesis =>
+      rcases leftNodup with ⟨headNotTail, tailNodup⟩
+      have tailNoOverlap :
+          ∀ value, value ∈ tail → value ∉ right := by
+        intro value member
+        exact noOverlap value (by simp [member])
+      have headNotRight : head ∉ right :=
+        noOverlap head (by simp)
+      have headNotAppend : head ∉ tail ++ right := by
+        simp only [List.mem_append]
+        exact not_or.mpr ⟨headNotTail, headNotRight⟩
+      apply List.nodup_cons.mpr
+      exact ⟨headNotAppend,
+        inductionHypothesis tailNodup tailNoOverlap⟩
+
+private theorem adjustedFreshOutputs_id_lower_bound
+    (expanded : Bool) (nextId : TokenId) (outputs : List Token) :
+    ∀ token ∈ adjustedOutputs expanded (freshenOutputs nextId outputs),
+      nextId ≤ token.id := by
+  intro token member
+  rcases List.mem_map.mp member with ⟨freshToken, freshMember, equality⟩
+  have lowerBound :=
+    freshenOutputs_id_lower_bound nextId outputs freshToken freshMember
+  have sameId := congrArg Token.id equality
+  omega
+
+private theorem adjustedFreshOutputs_id_lt_advanced_cursor
+    (expanded : Bool) (nextId : TokenId) (outputs : List Token) :
+    ∀ token ∈ adjustedOutputs expanded (freshenOutputs nextId outputs),
+      token.id < nextId + outputs.length := by
+  intro token member
+  rcases List.mem_map.mp member with ⟨freshToken, freshMember, equality⟩
+  have upperBound :=
+    freshenOutputs_id_lt_advanced_cursor nextId outputs freshToken freshMember
+  have sameId := congrArg Token.id equality
+  omega
+
+/--
+The initial runtime pool satisfies the occurrence identity invariant when
+the entry contract's occurrence IDs are unique. The fresh cursor is computed
+as one greater than the maximum seed ID.
+-/
+theorem initialConfiguration_preserves_runtime_identity_invariant
+    (program : Program) (entry : FunctionDefinition)
+    (entrypointResolves :
+      program.findFunction program.entrypoint = some entry)
+    (entryIdsUnique : RuntimeOccurrenceIdsUnique entry.consumes) :
+    RuntimeIdentityInvariant (initialConfiguration program).state := by
+  constructor
+  · simpa [initialConfiguration, entrypointResolves,
+      RuntimeOccurrenceIdsUnique] using entryIdsUnique
+  · intro token member
+    have fresh :=
+      token_id_lt_nextTokenIdAfter entry.consumes token member
+    simpa [initialConfiguration, entrypointResolves] using fresh
+
+/--
+Appending freshly allocated outputs preserves unique occurrence IDs and
+cursor freshness, provided the input state already satisfies both
+invariants. This is the central invariant needed to justify occurrence IDs
+as distinct resources rather than arbitrary labels.
+-/
+theorem produce_preserves_runtime_identity_invariant
+    (state : State) (expanded : Bool) (outputs : List Token)
+    (invariant : RuntimeIdentityInvariant state) :
+    RuntimeIdentityInvariant (produce state expanded outputs) := by
+  rcases invariant with ⟨availableUnique, cursorFresh⟩
+  constructor
+  · change
+      (state.available.map Token.id ++
+        (adjustedOutputs expanded
+          (freshenOutputs state.nextTokenId outputs)).map Token.id).Nodup
+    apply nodup_append_of_no_overlap
+    · exact availableUnique
+    · rw [adjustedOutputs_preserves_ids]
+      exact freshenOutputs_ids_nodup state.nextTokenId outputs
+    · intro id memberAvailable memberFresh
+      rcases List.mem_map.mp memberAvailable with
+        ⟨availableToken, availableMember, idEqual⟩
+      rcases List.mem_map.mp memberFresh with
+        ⟨freshToken, freshMember, freshIdEqual⟩
+      have oldUpper := cursorFresh availableToken availableMember
+      have newLower := adjustedFreshOutputs_id_lower_bound
+        expanded state.nextTokenId outputs freshToken freshMember
+      have oldId : availableToken.id = id := idEqual.symm
+      have newId : freshToken.id = id := by
+        have adjustedId := congrArg Token.id freshIdEqual
+        exact adjustedId.symm
+      omega
+  · intro token member
+    change token ∈
+      state.available ++
+        adjustedOutputs expanded
+          (freshenOutputs state.nextTokenId outputs) at member
+    rcases List.mem_append.mp member with oldMember | freshMember
+    · have oldUpper := cursorFresh token oldMember
+      simp only [produce]
+      omega
+    · have freshUpper := adjustedFreshOutputs_id_lt_advanced_cursor
+        expanded state.nextTokenId outputs token freshMember
+      simp only [produce]
+      omega
+
+/-- Each state produced by branching preserves the runtime identity invariant. -/
+theorem branchSuccessors_preserve_runtime_identity_invariant
+    (state : State) (expanded : Bool) (branches : List OutputBranch)
+    (invariant : RuntimeIdentityInvariant state)
+    (successor : State × OutputBranch)
+    (member : successor ∈ branchSuccessors state expanded branches) :
+    RuntimeIdentityInvariant successor.1 := by
+  rcases List.mem_map.mp member with ⟨branch, _, equality⟩
+  subst successor
+  exact produce_preserves_runtime_identity_invariant
+    state expanded branch.outputs invariant
+
 end Tect.Universality
