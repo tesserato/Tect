@@ -233,4 +233,116 @@ theorem countStepConfiguration_ready_successor_has_net_path
                     supply eligible predicates.2
                 simpa [candidateEquality] using path
 
+/--
+Expose the static arc witnessing one count-net step. This is the elimination
+form used when proving completeness of the phase-expanded catalogue.
+-/
+theorem CountNetStep.exists_arc
+    (program : Program) {source target : CountNetConfiguration}
+    (step : CountNetStep program source target) :
+    ∃ arc, arc ∈ programCountNetArcCatalog program ∧
+      arc.source = source.phase ∧
+      target = arc.fire source.supply ∧
+      arc.Enabled source.supply := by
+  cases step with
+  | fire member enabled =>
+      exact ⟨arc, member, rfl, rfl, enabled⟩
+
+/--
+An arc in the static catalogue whose source is an invocation phase must be
+the invocation arc for a declared function and one of its output branches.
+-/
+theorem countNetCatalog_invoke_source_shape
+    (program : Program) (functionId : FunctionId)
+    (arc : CountNetArc)
+    (member : arc ∈ programCountNetArcCatalog program)
+    (source : arc.source = .invoke functionId) :
+    ∃ function branch,
+      function ∈ program.functions ∧
+      function.id = functionId ∧
+      branch ∈ functionOutputBranches function ∧
+      arc = functionBranchCountNetArc program function branch := by
+  unfold programCountNetArcCatalog at member
+  rcases List.mem_flatMap.mp member with
+    ⟨producer, producerMember, innerMember⟩
+  rcases List.mem_append.mp innerMember with invocationMember | dispatchMember
+  · rcases List.mem_map.mp invocationMember with
+      ⟨branch, branchMember, arcEquality⟩
+    cases arcEquality
+    have functionIdEquality : producer.id = functionId := by
+      simpa [functionBranchCountNetArc] using source
+    exact ⟨producer, branch, producerMember, functionIdEquality,
+      branchMember, rfl⟩
+  · rcases List.mem_flatMap.mp dispatchMember with
+      ⟨branch, branchMember, branchArcMember⟩
+    rcases List.mem_append.mp branchArcMember with
+      explicitMember | inferredMember
+    · cases next : branch.next with
+      | none =>
+          simp [explicitDispatchCountNetArcs, next] at explicitMember
+      | some target =>
+          simp [explicitDispatchCountNetArcs, next] at explicitMember
+          rcases List.mem_singleton.mp explicitMember with arcEquality
+          cases arcEquality
+          simp [explicitDispatchCountNetArc] at source
+    · cases next : branch.next with
+      | some target =>
+          simp [inferredDispatchCountNetArcs, next] at inferredMember
+      | none =>
+          simp [inferredDispatchCountNetArcs, next] at inferredMember
+          rcases List.mem_map.mp inferredMember with
+            ⟨candidate, candidateMember, arcEquality⟩
+          cases arcEquality
+          simp [inferredDispatchCountNetArc] at source
+
+/--
+An arc in the static catalogue whose source is a dispatch phase must be
+either the explicit next-target jump or an inferred read-only candidate arc.
+-/
+theorem countNetCatalog_dispatch_source_shape
+    (program : Program) (branch : OutputBranch)
+    (arc : CountNetArc)
+    (member : arc ∈ programCountNetArcCatalog program)
+    (source : arc.source = .dispatch branch) :
+    (∃ target, branch.next = some target ∧
+      arc = explicitDispatchCountNetArc branch target) ∨
+    (∃ candidate, branch.next = none ∧
+      candidate ∈ program.functions ∧
+      arc = inferredDispatchCountNetArc program branch candidate) := by
+  unfold programCountNetArcCatalog at member
+  rcases List.mem_flatMap.mp member with
+    ⟨producer, producerMember, innerMember⟩
+  rcases List.mem_append.mp innerMember with invocationMember | dispatchMember
+  · rcases List.mem_map.mp invocationMember with
+      ⟨outputBranch, outputBranchMember, arcEquality⟩
+    cases arcEquality
+    simp [functionBranchCountNetArc] at source
+  · rcases List.mem_flatMap.mp dispatchMember with
+      ⟨outputBranch, outputBranchMember, branchArcMember⟩
+    rcases List.mem_append.mp branchArcMember with
+      explicitMember | inferredMember
+    · cases next : outputBranch.next with
+      | none =>
+          simp [explicitDispatchCountNetArcs, next] at explicitMember
+      | some target =>
+          simp [explicitDispatchCountNetArcs, next] at explicitMember
+          rcases List.mem_singleton.mp explicitMember with arcEquality
+          cases arcEquality
+          have branchEquality : outputBranch = branch :=
+            CountNetPhase.dispatch.inj source
+          subst outputBranch
+          exact Or.inl ⟨target, next, rfl⟩
+    · cases next : outputBranch.next with
+      | some target =>
+          simp [inferredDispatchCountNetArcs, next] at inferredMember
+      | none =>
+          simp [inferredDispatchCountNetArcs, next] at inferredMember
+          rcases List.mem_map.mp inferredMember with
+            ⟨candidate, candidateMember, arcEquality⟩
+          cases arcEquality
+          have branchEquality : outputBranch = branch :=
+            CountNetPhase.dispatch.inj source
+          subst outputBranch
+          exact Or.inr ⟨candidate, next, candidateMember, rfl⟩
+
 end Tect.Universality
