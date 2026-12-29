@@ -413,3 +413,38 @@ encoding therefore relies on a guard operation that the current positive
 Tect input matcher does not provide. It is not a refinement of the existing
 Tect execution semantics and must not be used as evidence that the present
 language can implement a two-counter machine.
+
+## Runtime occurrence identity invariants
+
+The new `TokenFreshnessBoundary.lean` results establish the conditions under
+which occurrence IDs behave as distinct runtime resources:
+
+- `token_id_lt_nextTokenIdAfter`: every token in the initial entry pool has
+  an ID below the cursor produced by `nextTokenIdAfter`.
+- `freshenOutputs_id_lower_bound`,
+  `freshenOutputs_id_lt_advanced_cursor`, and
+  `freshenOutputs_ids_nodup`: one output application receives a contiguous,
+  non-overlapping sequence of IDs beginning at the cursor.
+- `produce_preserves_runtime_identity_invariant`: if the input pool has
+  unique occurrence IDs and all IDs are below the cursor, producing outputs
+  preserves both properties.
+- `matchInputs_preserves_pool_identity_invariant`: a successful match
+  preserves uniqueness and the cursor bound for the residual pool.
+- `stepConfiguration_preserves_runtime_identity_invariant` and
+  `runFuel_preserves_runtime_identity_invariant`: the invariants hold on all
+  successors and bounded frontiers once they hold initially.
+- `initial_runFuel_preserves_runtime_identity_invariant`: in particular,
+  the result holds when the entry contract's seed IDs are unique.
+
+The initial uniqueness condition is explicit. The current formal
+`Program.WellFormed` predicate does not require unique IDs in arbitrary
+hand-constructed input contracts or runtime states. This development proves
+preservation from a valid seed; it does not claim that every possible
+`State` is valid, nor that the Rust frontend/runtime has been refined to
+these invariants.
+
+This is the foundation for the next abstraction: under unique occurrence
+IDs, a match-local used-ID set prevents constant reuse while consumable
+occurrences are erased, so each requirement effectively spends one distinct
+occurrence of its artifact. A count-based characterization of matching
+must still be proved; it is not assumed here.
