@@ -58,16 +58,25 @@ The Lean project uses the standard library only.
   ignores runtime ID/cardinality; arbitrary injective runtime-ID relabelling
   preserves matching; and complete graph transitions commute with uniform
   additive shifts of runtime IDs and the fresh-ID cursor.
-- `LambdaCalculus/FEASIBILITY.md`: scope, findings, and open proof obligations
-  for encoding lambda calculus using the existing Tect model.
+- `LambdaCalculus/AlphaSubstitution.lean`: well-scoped de Bruijn shifting
+  and depth-aware instantiation, with a proof relating named capture-avoiding
+  substitution to instantiation under arbitrary outer binder environments.
+- `LambdaCalculus/AlphaBeta.lean`: an environment-depth-indexed beta
+  relation over alpha-normalized terms, with named-to-normalized soundness
+  and normalized-to-named lifting.
+- `LambdaCalculus/BetaAlphaCompatibility.lean`: root contraction
+  alpha-invariance, full compatible one-step alpha-invariance, and
+  finite multi-step alpha-invariance, including capture and enclosing-binder
+  regression examples.
+- `LambdaCalculus/FEASIBILITY.md`: scope, findings, and remaining proof
+  obligations for encoding lambda calculus using the existing Tect model.
 
-The lambda-calculus definition also proves the substitution identity law for
-all terms. These results are local semantic properties, not a complete
-substitution metatheory or an encoding of lambda evaluation.
-
-The feasibility document distinguishes local matcher properties from a full
-lambda evaluator. It does not claim that Tect is computationally universal or
-that every indirect encoding is impossible.
+The formal lambda-calculus track now has a complete alpha-invariance result
+for compatible beta reduction. It remains separate from an encoding of lambda
+evaluation: no concrete representation of arbitrary closures/environments or
+simulation by Tect's existing transitions has yet been proved. The feasibility
+study does not claim computational universality or an unrestricted
+impossibility result.
 
 ## Turing-machine track
 

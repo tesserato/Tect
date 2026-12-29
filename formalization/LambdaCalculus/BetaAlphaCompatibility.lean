@@ -543,4 +543,32 @@ theorem betaMulti_respects_alpha_equivalence
       exact
         ⟨target', BetaMulti.step mappedStep mappedRemainder, targetEquivalent⟩
 
+/--
+Regression: a beta argument refers to an enclosing binder, and the contracted
+body places that reference beneath another lambda. This checks that de Bruijn
+instantiation shifts the replacement rather than capturing the inner binder.
+-/
+theorem beta_alpha_shift_under_abstraction_example :
+    ∃ target',
+      Beta
+        (.lam 17
+          (.app
+            (.lam 29 (.lam 31 (.var 29)))
+            (.var 17)))
+        target' ∧
+      AlphaEquivalent
+        (.lam 17 (.lam 31 (.var 17)))
+        target' := by
+  have sourceReduction :
+      Beta
+        (.lam 17
+          (.app
+            (.lam 29 (.lam 31 (.var 29)))
+            (.var 17)))
+        (.lam 17 (.lam 31 (.var 17))) := by
+    apply Beta.abstraction
+    apply Beta.contract
+    rfl
+  exact beta_respects_alpha_equivalence (by rfl) sourceReduction
+
 end Tect.Universality

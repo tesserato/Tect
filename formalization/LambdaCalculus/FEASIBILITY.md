@@ -27,7 +27,27 @@ indices. The relation is proved reflexive, symmetric, and transitive. A
 general theorem proves that renaming a binder to a name absent from its body
 preserves alpha-equivalence, including beneath nested abstractions.
 
-A further restricted result proves that substitution for an abstraction's binder commutes with a fresh renaming of that binder when the replacement is binder-safe for the body. Consequently, the corresponding root beta-contracta are alpha-equivalent in this capture-free case. The development still does not establish the full substitution metatheory,
+The substitution development now relates named capture-avoiding substitution
+to depth-aware de Bruijn instantiation. The correspondence is valid beneath
+arbitrary outer binder environments, including when the argument refers to
+those enclosing binders. `AlphaSubstitution.lean` defines the
+well-scopedness, shifting, and instantiation operations used by that proof.
+
+`AlphaBeta.lean` defines beta reduction over alpha-normalized terms,
+indexed by the surrounding binder depth. It proves both directions needed
+for the correspondence: named beta steps induce normalized steps, and every
+normalized step can be lifted to a named step from any representation with
+the same normal form.
+
+`BetaAlphaCompatibility.lean` proves
+`beta_respects_alpha_equivalence` for the full compatible beta
+relation: reductions at the root, in either application position, and beneath
+abstractions all have matching reductions from alpha-equivalent terms. The
+finite reflexive-transitive closure is also alpha-invariant modulo
+alpha-equivalence. Regression examples cover asymmetric capture avoidance and
+an argument that refers to an enclosing binder beneath a nested abstraction.
+
+These results close the alpha-invariance obligation. They do not establish
 confluence, normalization, or computational universality.
 
 ## Relevant Tect semantics
@@ -226,23 +246,20 @@ every indirect encoding.
 
 ## Remaining proof obligations
 
-1. Prove the remaining general substitution properties: composition and
-   preservation of free variables; prove the full capture-avoidance
-   construction.
-2. Lift alpha-invariance of root beta contraction through compatible
-   application and abstraction reduction contexts. The root-redex case is
-   proved; the full one-step compatibility theorem remains open.
-3. Define a concrete representation of arbitrary lambda terms, including
+The substitution, alpha-equivalence, and complete beta alpha-invariance
+obligations are now proved. The remaining work concerns execution by Tect.
+
+1. Define a concrete representation of arbitrary lambda terms, including
    closures and environments, using existing Tect program and token structures.
-4. Formalize and prove the guard/multiplicity invariants required by the
-   representation.
-5. Define observable results and prove inactive branches cannot introduce
+2. Formalize and prove the guard, identity, multiplicity, and environment
+   invariants required by that representation.
+3. Define observable results and prove inactive branches cannot introduce
    spurious results.
-6. Prove a beta-step simulation theorem using only existing Tect transitions.
-7. Prove that every observable Tect result corresponds to the encoded lambda
-   computation.
-8. If no encoding can be defined, formalize a restricted encoding class and
-   prove impossibility for that class.
+4. Prove a beta-step simulation theorem using only existing Tect transitions.
+5. Prove the converse: every observable Tect result corresponds to the
+   encoded lambda computation.
+6. If no suitable encoding can be constructed, formalize a restricted
+   encoding class and prove impossibility for that class.
 
 ## Current result and next boundary
 
@@ -502,28 +519,33 @@ in a beta reduct was already free in the source term. The contraction case
 uses the exact substitution equation; the application and abstraction cases
 lift the result through compatible reduction contexts.
 
-## Alpha-invariance of root beta contraction
+## Alpha-invariance of compatible beta reduction
 
-`BetaAlphaCompatibility.lean` proves
-`betaContract_respects_alpha_equivalent_redex`: if two root redexes have
-alpha-equivalent abstractions and alpha-equivalent arguments, their contracta
-are alpha-equivalent. The theorem imposes no binder-freshness restriction on
-either argument.
+`AlphaSubstitution.lean` defines depth-aware de Bruijn instantiation.
+The operation shifts the argument under nested binders, replaces the index
+bound by the eliminated abstraction, and decrements indices referring to
+binders outside it. The module proves well-scopedness and the correspondence
+between named capture-avoiding substitution and instantiation under arbitrary
+outer environments.
 
-The proof relates named substitution to substitution over alpha-normalized
-terms. It chooses a common fresh name for the two outer binders, normalizes
-the renamed bodies under the common binder, and then applies the unrestricted
-substitution-compatibility theorem. This handles cases where one representation
-requires an internal capture-avoiding rename and the other does not.
-`betaContract_alpha_equivalent_capture_example` is a checked regression
-example for that asymmetric case.
+`AlphaBeta.lean` defines the normalized compatible beta relation.
+`beta_to_alphaBeta` maps every named step into that relation, while
+`alphaBeta_lifts_to_named` reconstructs a named step from any named
+representative of the same normalized source.
 
-This proves alpha-invariance for root contractions. The compatible `Beta`
-relation also permits reductions beneath abstractions and in either side of
-applications; lifting root-contraction invariance through those contexts is
-still open. In particular, this is not yet a theorem that every one-step
-reduction from an arbitrary alpha-equivalent source has a matching reduction
-from the other source.
+`BetaAlphaCompatibility.lean` combines those directions to prove
+`beta_respects_alpha_equivalence`: every compatible one-step reduction
+from a term has a corresponding reduction from any alpha-equivalent source,
+with alpha-equivalent contracta. The theorem covers root contractions,
+function-position reductions, argument-position reductions, and reductions
+beneath abstractions. `BetaMulti` and
+`betaMulti_respects_alpha_equivalence` extend this result to finite
+reduction sequences.
+
+The regression examples cover the asymmetric capture-avoidance case and a
+beta argument referring to an enclosing lambda binder beneath a nested
+abstraction. This closes the full alpha-invariance proof obligation; it does
+not supply a Tect evaluator or establish computational universality.
 
 ## Exact suffix-append behavior of matching
 
@@ -589,9 +611,12 @@ alpha-equivalent beneath any additional binder environment. The file also
 proves congruence under application and abstraction contexts and lifts
 fresh-binder renaming to arbitrary surrounding environments.
 
-These results establish context stability of alpha-equivalence. Compatibility
-of capture-avoiding substitution with alpha-equivalence is still a separate
-theorem; it must account for the fresh-name choices made by substitution.
+These results establish context stability of alpha-equivalence. The
+unrestricted compatibility of capture-avoiding substitution with alpha-
+equivalence is proved separately in
+`SubstitutionAlphaSourceCompatibility.lean`. The depth-aware form of
+that substitution correspondence is developed in
+`AlphaSubstitution.lean` for the beta-reduction proof.
 
 The composition development also includes
 `substitute_distinct_variable_composition`, a structural equality under
