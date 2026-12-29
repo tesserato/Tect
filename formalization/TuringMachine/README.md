@@ -1,4 +1,4 @@
-# Turing-machine universality work
+# Two-counter machine boundary study
 
 This directory contains an intermediate two-counter-machine model. It is not
 a formalization of a Turing machine and does not establish that Tect is

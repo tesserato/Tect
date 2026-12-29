@@ -1,5 +1,10 @@
 # Computational universality via guarded transitions
 
+This track studies a hypothetical extension of Tect. Tect itself is not
+claimed to be Turing complete (see [../CLAIMS.md](../CLAIMS.md)). Absence
+guards are also what would make reachability-style questions about a program
+undecidable, so the extension is a measure of the boundary, not a roadmap item.
+
 ## Objective
 
 This development investigates the smallest semantic extension that makes
@@ -9,9 +14,9 @@ the multiplicities of two artifact IDs; its finite instruction labels are
 represented by control locations.
 
 The development is constructive. The earlier lambda-calculus feasibility
-results remain useful as a record of what the existing, unextended semantics
-cannot directly express, but the intended result is now a positive
-computational-universality theorem for an explicitly extended semantics.
+results record what the existing, unextended semantics cannot directly
+express; this track gives a positive universality theorem for an explicitly
+extended semantics, to show where that boundary lies.
 
 ## Minimal semantic extension
 

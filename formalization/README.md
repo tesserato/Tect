@@ -4,12 +4,21 @@ This directory contains a Lean 4 specification of Tect's language-level model
 and execution semantics. It is deliberately independent of the Rust
 implementation and uses no application-specific token vocabulary.
 
-The research tracks are kept separate from the core Tect formalization:
+What is and is not claimed is listed in [CLAIMS.md](CLAIMS.md); Tect is not
+claimed to be Turing complete.
+
+The research tracks are kept separate from the core Tect formalization. They
+are boundary studies: they establish what the current semantics can and cannot
+express, and their negative results are as important as the positive ones.
 - `LambdaCalculus/` contains the untyped lambda-calculus feasibility study
-  and supporting proofs about graph execution and token matching.
+  and supporting proofs about graph execution and token matching. Its count-net
+  results characterize the analysis as a finite-control monotone system.
 - `TuringMachine/` contains the two-counter machine model and its abstract
-  graph encoding. It does not yet contain a Turing-machine-to-two-counter
+  graph encoding. It does not contain a Turing-machine-to-two-counter
   reduction.
+- `ComputationalUniversality/` contains a compilation of two-counter machines
+  into an extended semantics with absence guards, which the current language
+  does not have.
 
 ## Build
 
@@ -120,8 +129,9 @@ two-counter-machine scope and the outstanding reduction obligations.
 
 ## Computational-universality track
 
-See [ComputationalUniversality/README.md](ComputationalUniversality/README.md)
-for the constructive guarded-transition extension. It defines finite
+This track studies a hypothetical extension, not the language. See
+[ComputationalUniversality/README.md](ComputationalUniversality/README.md)
+for the guarded-transition extension. It defines finite
 artifact-multiplicity markings, presence/absence guards, atomic
 consume/produce effects, and a finite two-counter-machine compiler. The Lean
 proof establishes exact one-step and finite-fuel correspondence between a
