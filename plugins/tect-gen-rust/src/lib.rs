@@ -125,12 +125,9 @@ fn outcome_enum(function: &Function) -> String {
 }
 
 fn function_unit(function: &Function) -> Unit {
-    let mut text = String::new();
-    if function.outputs.len() > 1 {
-        text += &outcome_enum(function);
-        text += "\n";
-    }
-    text += &doc_lines(function.docs.as_deref());
+    // The function comes first: Tect puts the link tag above the unit, and the tag belongs
+    // above the function. The outcome enum follows it.
+    let mut text = doc_lines(function.docs.as_deref());
     if !function.expansion.is_empty() {
         if function.docs.is_some() {
             text += "///\n";
@@ -151,6 +148,10 @@ fn function_unit(function: &Function) -> Unit {
     };
     text += "#[allow(unused_variables)]\n";
     text += &format!("pub fn {}({}){returns} {{\n    todo!()\n}}\n", snake_case(&function.name), parameters.join(", "));
+    if function.outputs.len() > 1 {
+        text += "\n";
+        text += &outcome_enum(function);
+    }
     Unit { kind: UnitKind::Function, name: function.name.clone(), text }
 }
 
@@ -285,6 +286,7 @@ mod tests {
         parse.expansion = vec![Expansion::Zip(vec![Expansion::Input(0), Expansion::Input(1)])];
         let text = function_unit(&parse).text;
         assert!(text.contains("pub enum ParseOutcome {"), "{text}");
+        assert!(text.find("pub fn parse").unwrap() < text.find("pub enum").unwrap(), "{text}");
         assert!(text.contains("    Branch0(Page),"), "{text}");
         assert!(text.contains("    Branch1(BadPage, Vec<Hint>),"), "{text}");
         assert!(text.contains("    Branch2,"), "{text}");
