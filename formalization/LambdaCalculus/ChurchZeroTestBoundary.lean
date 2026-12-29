@@ -1,4 +1,5 @@
 import LambdaCalculus.BetaAlphaCompatibility
+import LambdaCalculus.CountNetMonotonicity
 
 namespace Tect.Universality
 
@@ -121,5 +122,70 @@ theorem church_zero_test_distinguishes_zero_and_one :
     BetaMulti (.app churchIsZero churchZero) churchTrue ∧
       BetaMulti (.app churchIsZero churchOne) churchFalse :=
   ⟨churchIsZero_zero_reduces_true, churchIsZero_one_reduces_false⟩
+
+/--
+A restricted unary count representation of a Church numeral: its value is
+the number of occurrences at one artifact place. All other artifact counts
+are held fixed by the base vector.
+-/
+def unaryChurchSupply
+    (base : ArtifactSupplyVector) (artifact : ArtifactId) (value : Nat) :
+    ArtifactSupplyVector :=
+  fun candidate =>
+    if candidate = artifact then value else base candidate
+
+/-- The unary marking for zero is component-wise below the marking for one. -/
+theorem unaryChurchSupply_zero_le_one
+    (base : ArtifactSupplyVector) (artifact : ArtifactId) :
+    ArtifactSupplyLE
+      (unaryChurchSupply base artifact 0)
+      (unaryChurchSupply base artifact 1) := by
+  intro candidate
+  by_cases sameArtifact : candidate = artifact <;>
+    simp [unaryChurchSupply, sameArtifact]
+
+/--
+A faithful unary-count zero-test would make one fixed true-result phase
+reachable from the zero marking, but not from the one marking, without
+changing the starting phase or any other artifact count.
+-/
+def UnaryChurchZeroTestFaithful
+    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (base : ArtifactSupplyVector) (artifact : ArtifactId) : Prop :=
+  CountNetPhaseReachable program sourcePhase trueResultPhase
+      (unaryChurchSupply base artifact 0) ∧
+    ¬ CountNetPhaseReachable program sourcePhase trueResultPhase
+      (unaryChurchSupply base artifact 1)
+
+/--
+The count-net model cannot faithfully implement the Church zero test under
+the restricted unary representation described above. The Church source
+program distinguishes zero from one, but count-net reachability is monotone
+when only that artifact count is increased.
+-/
+theorem churchZeroTest_unaryCountControlSimulation_impossible
+    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (base : ArtifactSupplyVector) (artifact : ArtifactId) :
+    ¬ UnaryChurchZeroTestFaithful
+      program sourcePhase trueResultPhase base artifact := by
+  intro faithful
+  have supplyOrder :=
+    unaryChurchSupply_zero_le_one base artifact
+  have oneReachable :=
+    CountNetPhaseReachable.monotone
+      program sourcePhase trueResultPhase
+      (unaryChurchSupply base artifact 0)
+      (unaryChurchSupply base artifact 1)
+      supplyOrder faithful.1
+  exact faithful.2 oneReachable
+
+/--
+The Church term itself realizes the two different Boolean outcomes that the
+restricted count representation would have to preserve.
+-/
+theorem churchZeroTest_source_distinguishes_zero_and_one :
+    BetaMulti (.app churchIsZero churchZero) churchTrue ∧
+      BetaMulti (.app churchIsZero churchOne) churchFalse :=
+  church_zero_test_distinguishes_zero_and_one
 
 end Tect.Universality
