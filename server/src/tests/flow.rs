@@ -711,3 +711,53 @@ fn benchmark_static_graph_scaling() {
         );
     }
 }
+
+/// Chain of `steps` fallible steps. Each failure is rescued by a handler that
+/// produces the same artifact as the success branch, so every path re-joins
+/// with an equivalent pool and the number of paths doubles per step.
+fn rejoining_failure_chain(steps: usize) -> String {
+    use std::fmt::Write as _;
+
+    let mut source = String::from("variable Input\n");
+    for index in 0..=steps {
+        writeln!(&mut source, "variable T{index}").unwrap();
+    }
+    for index in 0..steps {
+        writeln!(&mut source, "error E{index}").unwrap();
+    }
+    source.push_str("function main Input\n    > T0\n");
+    for index in 0..steps {
+        writeln!(
+            &mut source,
+            "function S{index} T{index}\n    > T{next}\n    | E{index}\nfunction H{index} E{index}\n    > T{next}",
+            next = index + 1,
+        ).unwrap();
+    }
+    source
+}
+
+#[test]
+#[ignore = "manual path-explosion benchmark; run with --ignored --nocapture"]
+fn benchmark_rejoining_failure_chain_scaling() {
+    use std::time::Instant;
+
+    for steps in [4usize, 8, 10, 12, 14] {
+        let source = rejoining_failure_chain(steps);
+        let workspace = analyze_files(
+            "rejoining-failure-chain-benchmark",
+            &[("root.tect", &source)],
+            "root.tect",
+        );
+        let started = Instant::now();
+        let mut flow = Flow::new(true);
+        let graph = flow.simulate(&workspace.structure);
+        println!(
+            "steps={steps}, transitions={}, edges={}, invocations={}, status={:?}, elapsed={:?}",
+            flow.metrics.analysis_transitions,
+            graph.edges.len(),
+            graph.logical_invocations.len(),
+            flow.status,
+            started.elapsed(),
+        );
+    }
+}
