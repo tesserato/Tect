@@ -125,12 +125,17 @@ enum Commands {
     ///   2. Semantic analysis (symbol resolution, cycle detection)
     ///   3. Flow simulation (starvation and dead-end detection)
     ///
-    /// Exits with a non-zero code if errors are found.
+    /// Exits with a non-zero code if errors are found, or warnings with
+    /// `--deny-warnings`.
     #[command(visible_alias = "c")]
     Check {
         /// Input .tect file
         #[arg(value_name = "INPUT")]
         input: PathBuf,
+
+        /// Treat warnings as failures, for CI
+        #[arg(long)]
+        deny_warnings: bool,
     },
 
     /// Report how function applications grow with collection sizes.
@@ -173,7 +178,8 @@ async fn main() -> Result<()> {
         Commands::Build { input, output, collection_sizes } =>
             handle_build(input, output, collection_sizes, merge_policy),
         Commands::Fmt { input, output } => handle_fmt(input, output),
-        Commands::Check { input } => handle_check(input, merge_policy),
+        Commands::Check { input, deny_warnings } =>
+            handle_check(input, deny_warnings, merge_policy),
         Commands::Cost { input } => handle_cost(input, merge_policy),
         Commands::Serve => handle_serve().await,
     }
@@ -332,7 +338,11 @@ fn handle_cost(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
     }
 }
 
-fn handle_check(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
+fn handle_check(
+    input: PathBuf,
+    deny_warnings: bool,
+    merge_policy: state::MergePolicy,
+) -> Result<()> {
     let content = fs::read_to_string(&input).context("Failed to read input file")?;
     let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
     let root_uri =
@@ -408,7 +418,7 @@ fn handle_check(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> 
     }
 
     println!();
-    if err_count > 0 {
+    if err_count > 0 || (deny_warnings && warn_count > 0) {
         eprintln!(
             "{} Found {} errors, {} warnings.",
             "Failure:".red().bold(),
