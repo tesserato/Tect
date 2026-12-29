@@ -40,6 +40,7 @@ import LambdaCalculus.CountNetPhaseModel
 import LambdaCalculus.CountNetMonotonicity
 import LambdaCalculus.CountNetMacroSimulation
 import LambdaCalculus.CountNetMacroCompleteness
+import LambdaCalculus.CountNetPathSimulation
 import LambdaCalculus.CountNetDeadlockBoundary
 import LambdaCalculus.MonotoneProgressBoundary
 import LambdaCalculus.FinitePlaceBoundary
