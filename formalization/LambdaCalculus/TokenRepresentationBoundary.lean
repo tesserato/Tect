@@ -494,4 +494,55 @@ theorem matchInputs_ignores_unrelated_prepended_artifact
               simp [matchInputs, candidateUnchanged, candidate, kindResult,
                 consume, recursive]
 
+
+/-- The first unused occurrence of the required artifact in a token pool. -/
+private def firstMatchingOccurrence
+    (required : Token) (used : List TokenId)
+    (available : List Token) : Option Token :=
+  available.find? (fun actual =>
+    actual.artifact == required.artifact &&
+      !(used.contains actual.id))
+
+/--
+Selecting the first matching occurrence is equivalent to first projecting
+the pool onto the required artifact and then selecting the first unused ID.
+Tokens of every other artifact are skipped.
+-/
+theorem firstMatchingOccurrence_uses_only_artifact_projection
+    (required : Token) (used : List TokenId)
+    (available : List Token) :
+    firstMatchingOccurrence required used available =
+      (available.filter
+        (fun actual => actual.artifact == required.artifact)).find?
+          (fun actual => !(used.contains actual.id)) := by
+  induction available with
+  | nil =>
+      rfl
+  | cons actual rest ih =>
+      by_cases artifactMatches :
+          actual.artifact == required.artifact
+      · by_cases alreadyUsed : used.contains actual.id
+        · simp [firstMatchingOccurrence, artifactMatches, alreadyUsed,
+            List.find?, ih]
+        · simp [firstMatchingOccurrence, artifactMatches, alreadyUsed]
+      · simp [firstMatchingOccurrence, artifactMatches, ih]
+
+/--
+If two pools have the same ordered subsequence for the required artifact,
+they select the same occurrence even when unrelated artifacts are
+interleaved differently.
+-/
+theorem firstMatchingOccurrence_interleaving_invariant
+    (required : Token) (used : List TokenId)
+    (left right : List Token)
+    (sameArtifactProjection :
+      left.filter (fun actual => actual.artifact == required.artifact) =
+        right.filter
+          (fun actual => actual.artifact == required.artifact)) :
+    firstMatchingOccurrence required used left =
+      firstMatchingOccurrence required used right := by
+  rw [firstMatchingOccurrence_uses_only_artifact_projection,
+    firstMatchingOccurrence_uses_only_artifact_projection,
+    sameArtifactProjection]
+
 end Tect.Universality
