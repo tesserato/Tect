@@ -177,7 +177,7 @@ private def tokenIdentity (token : Token) : TokenId × ArtifactId :=
   (token.id, token.artifact)
 
 /-- Two tokens have the same artifact and occurrence identity. -/
-private def SameTokenIdentity (left right : Token) : Prop :=
+def SameTokenIdentity (left right : Token) : Prop :=
   left.id = right.id ∧ left.artifact = right.artifact
 
 /-- Tokens already used by the current match are invisible to later inputs. -/
@@ -538,5 +538,264 @@ theorem continueFromBranch_controls_ignore_cardinality_assignment
   | none =>
       simp [continueFromBranch, next,
         canExecute_ignores_cardinality_assignment]
+
+
+/-- Equality of ordered token identities, excluding cardinality. -/
+def SameTokenIdentitySequence (left right : List Token) : Prop :=
+  List.Forall₂ SameTokenIdentity left right
+
+/--
+Observational relation for matcher results. It preserves success/failure,
+the residual occurrence/artifact sequence, and the IDs of matched constants.
+It intentionally ignores expansion metadata and token cardinalities.
+-/
+def MatchOutcomeIdentityEquivalent
+    (left right : Option (List Token × Bool × List TokenId)) : Prop :=
+  match left, right with
+  | none, none => True
+  | some leftResult, some rightResult =>
+      SameTokenIdentitySequence leftResult.1.1 rightResult.1.1 ∧
+        leftResult.2 = rightResult.2
+  | _, _ => False
+
+private theorem erase_preserves_identity_sequence_after_find
+    {left right : List Token}
+    (same : List.Forall₂ SameTokenIdentity left right)
+    (leftPredicate rightPredicate : Token → Bool)
+    (predicatesAgree : ∀ leftToken rightToken,
+      SameTokenIdentity leftToken rightToken →
+        leftPredicate leftToken = rightPredicate rightToken)
+    (leftPredicateRespectsIdentity : ∀ first second,
+      SameTokenIdentity first second →
+        leftPredicate first = leftPredicate second)
+    (rightPredicateRespectsIdentity : ∀ first second,
+      SameTokenIdentity first second →
+        rightPredicate first = rightPredicate second)
+    (actualLeft actualRight : Token)
+    (leftFound : left.find? leftPredicate = some actualLeft)
+    (rightFound : right.find? rightPredicate = some actualRight) :
+    List.Forall₂ SameTokenIdentity
+      (left.erase actualLeft) (right.erase actualRight) := by
+  induction same generalizing actualLeft actualRight with
+  | nil =>
+      simp at leftFound
+  | @cons leftHead rightHead leftTail rightTail headRelated tailRelated ih =>
+      have headPredicatesAgree :=
+        predicatesAgree leftHead rightHead headRelated
+      cases leftMatches : leftPredicate leftHead with
+      | false =>
+          have rightDoesNotMatch :
+              rightPredicate rightHead = false := by
+            rw [← headPredicatesAgree]
+            exact leftMatches
+          have leftTailFound :
+              leftTail.find? leftPredicate = some actualLeft := by
+            simpa [List.find?, leftMatches] using leftFound
+          have rightTailFound :
+              rightTail.find? rightPredicate = some actualRight := by
+            simpa [List.find?, rightDoesNotMatch] using rightFound
+          have leftHeadUnequal :
+              (leftHead == actualLeft) = false := by
+            cases comparison : (leftHead == actualLeft) with
+            | false =>
+                rfl
+            | true =>
+                have equality : leftHead = actualLeft :=
+                  LawfulBEq.eq_of_beq comparison
+                have identity : SameTokenIdentity leftHead actualLeft :=
+                  ⟨congrArg Token.id equality,
+                    congrArg Token.artifact equality⟩
+                have predicatesEqual :=
+                  leftPredicateRespectsIdentity leftHead actualLeft identity
+                have actualMatches :=
+                  find?_some_satisfies leftPredicate
+                    (leftHead :: leftTail) leftFound
+                have headMatches : leftPredicate leftHead = true := by
+                  rw [predicatesEqual]
+                  exact actualMatches
+                simp [leftMatches] at headMatches
+          have rightHeadUnequal :
+              (rightHead == actualRight) = false := by
+            cases comparison : (rightHead == actualRight) with
+            | false =>
+                rfl
+            | true =>
+                have equality : rightHead = actualRight :=
+                  LawfulBEq.eq_of_beq comparison
+                have identity : SameTokenIdentity rightHead actualRight :=
+                  ⟨congrArg Token.id equality,
+                    congrArg Token.artifact equality⟩
+                have predicatesEqual :=
+                  rightPredicateRespectsIdentity rightHead actualRight identity
+                have actualMatches :=
+                  find?_some_satisfies rightPredicate
+                    (rightHead :: rightTail) rightFound
+                have headMatches : rightPredicate rightHead = true := by
+                  rw [predicatesEqual]
+                  exact actualMatches
+                simp [rightDoesNotMatch] at headMatches
+          have tailsRelated :=
+            ih leftTailFound rightTailFound
+          simpa [List.erase, leftHeadUnequal, rightHeadUnequal] using
+            List.Forall₂.cons headRelated tailsRelated
+      | true =>
+          have rightMatches : rightPredicate rightHead = true := by
+            rw [← headPredicatesAgree]
+            exact leftMatches
+          have leftSelected :
+              leftHead = actualLeft := by
+            simpa [List.find?, leftMatches] using leftFound
+          have rightSelected :
+              rightHead = actualRight := by
+            simpa [List.find?, rightMatches] using rightFound
+          subst actualLeft
+          subst actualRight
+          simpa [List.erase] using tailRelated
+
+private theorem matchInputs_preserves_identity_outcome
+    (program : Program) (requirements : List Token)
+    (left right : List Token) (used : List TokenId)
+    (same : SameTokenIdentitySequence left right) :
+    MatchOutcomeIdentityEquivalent
+      (matchInputs program requirements left used)
+      (matchInputs program requirements right used) := by
+  induction requirements generalizing left right used with
+  | nil =>
+      simp [matchInputs, MatchOutcomeIdentityEquivalent,
+        SameTokenIdentitySequence]
+  | cons required remaining ih =>
+      let predicate := fun actual : Token =>
+        actual.artifact == required.artifact &&
+          !(used.contains actual.id)
+      have candidateIdentity :
+          (left.find? predicate).map tokenIdentity =
+            (right.find? predicate).map tokenIdentity :=
+        find?_respects_forall₂_identity
+          SameTokenIdentity predicate predicate tokenIdentity tokenIdentity
+          (by
+            intro leftToken rightToken identity
+            simp [predicate, identity.1, identity.2])
+          (by
+            intro leftToken rightToken identity
+            exact Prod.ext identity.1 identity.2)
+          same
+      cases leftCandidate : left.find? predicate with
+      | none =>
+          cases rightCandidate : right.find? predicate with
+          | none =>
+              simp [matchInputs, predicate, leftCandidate, rightCandidate,
+                MatchOutcomeIdentityEquivalent]
+          | some rightActual =>
+              simp [leftCandidate, rightCandidate, tokenIdentity] at
+                candidateIdentity
+      | some leftActual =>
+          cases rightCandidate : right.find? predicate with
+          | none =>
+              simp [leftCandidate, rightCandidate, tokenIdentity] at
+                candidateIdentity
+          | some rightActual =>
+              have identitiesEqual :
+                  tokenIdentity leftActual = tokenIdentity rightActual := by
+                simpa [leftCandidate, rightCandidate] using candidateIdentity
+              have idsEqual : leftActual.id = rightActual.id :=
+                congrArg Prod.fst identitiesEqual
+              have artifactsEqual : leftActual.artifact = rightActual.artifact :=
+                congrArg Prod.snd identitiesEqual
+              have predicatesAgree :
+                  ∀ leftToken rightToken,
+                    SameTokenIdentity leftToken rightToken →
+                      predicate leftToken = predicate rightToken := by
+                intro leftToken rightToken identity
+                simp [predicate, identity.1, identity.2]
+              have predicateRespectsIdentity :
+                  ∀ first second, SameTokenIdentity first second →
+                    predicate first = predicate second := by
+                intro first second identity
+                simp [predicate, identity.1, identity.2]
+              have kindEqual :
+                  artifactKind? program leftActual.artifact =
+                    artifactKind? program rightActual.artifact := by
+                rw [artifactsEqual]
+              cases leftKind :
+                  artifactKind? program leftActual.artifact with
+              | none =>
+                  have rightKind :
+                      artifactKind? program rightActual.artifact = none := by
+                    simpa [kindEqual] using leftKind
+                  simp [matchInputs, predicate, leftCandidate, rightCandidate,
+                    leftKind, rightKind, MatchOutcomeIdentityEquivalent]
+              | some kind =>
+                  have rightKind :
+                      artifactKind? program rightActual.artifact = some kind := by
+                    simpa [kindEqual] using leftKind
+                  have consumedSame :
+                      SameTokenIdentitySequence
+                        (consumeMatched kind left leftActual)
+                        (consumeMatched kind right rightActual) := by
+                    cases kind with
+                    | constant =>
+                        simpa [consumeMatched, SameTokenIdentitySequence] using same
+                    | variable =>
+                        simpa [consumeMatched, SameTokenIdentitySequence] using
+                          erase_preserves_identity_sequence_after_find
+                            same predicate predicate predicatesAgree
+                            predicateRespectsIdentity predicateRespectsIdentity
+                            leftActual rightActual leftCandidate rightCandidate
+                    | error =>
+                        simpa [consumeMatched, SameTokenIdentitySequence] using
+                          erase_preserves_identity_sequence_after_find
+                            same predicate predicate predicatesAgree
+                            predicateRespectsIdentity predicateRespectsIdentity
+                            leftActual rightActual leftCandidate rightCandidate
+                  have recursive :=
+                    ih
+                      (left := consumeMatched kind left leftActual)
+                      (right := consumeMatched kind right rightActual)
+                      (used := leftActual.id :: used)
+                      consumedSame
+                  have recursiveWithRightId :
+                      MatchOutcomeIdentityEquivalent
+                        (matchInputs program remaining
+                          (consumeMatched kind left leftActual)
+                          (leftActual.id :: used))
+                        (matchInputs program remaining
+                          (consumeMatched kind right rightActual)
+                          (rightActual.id :: used)) := by
+                    simpa [idsEqual] using recursive
+                  simp [matchInputs, predicate, leftCandidate, rightCandidate,
+                    leftKind, rightKind, MatchOutcomeIdentityEquivalent,
+                    recursiveWithRightId]
+
+private theorem sameTokenIdentitySequence_reassignCardinality
+    (cardinalityForId : TokenId → Cardinality)
+    (available : List Token) :
+    SameTokenIdentitySequence available
+      (available.map (reassignRuntimeCardinality cardinalityForId)) := by
+  induction available with
+  | nil =>
+      simp [SameTokenIdentitySequence]
+  | cons token rest ih =>
+      simp only [List.map_cons, SameTokenIdentitySequence]
+      exact List.Forall₂.cons
+        ⟨rfl, rfl⟩ ih
+
+/--
+Cardinality reassignment preserves the full matcher outcome modulo
+cardinality and expansion metadata: success/failure, residual occurrence and
+artifact order, and matched constant occurrence IDs are all unchanged.
+-/
+theorem matchInputs_cardinality_assignment_preserves_identity_outcome
+    (program : Program) (requirements : List Token)
+    (available : List Token) (used : List TokenId)
+    (cardinalityForId : TokenId → Cardinality) :
+    MatchOutcomeIdentityEquivalent
+      (matchInputs program requirements available used)
+      (matchInputs program requirements
+        (available.map (reassignRuntimeCardinality cardinalityForId)) used) :=
+  matchInputs_preserves_identity_outcome
+    program requirements available
+    (available.map (reassignRuntimeCardinality cardinalityForId)) used
+    (sameTokenIdentitySequence_reassignCardinality
+      cardinalityForId available)
 
 end Tect.Universality
