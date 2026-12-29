@@ -67,4 +67,172 @@ theorem contract_occurrence_ids_do_not_affect_matching
   | cons required remaining ih =>
       simp [matchInputs, ih]
 
+/-- Relabel one runtime occurrence without changing its artifact or cardinality. -/
+private def renameRuntimeTokenId
+    (rename : TokenId → TokenId) (token : Token) : Token :=
+  { token with id := rename token.id }
+
+/-- A bijective-on-its-image renaming preserves membership in a renamed ID list. -/
+private theorem mem_map_rename_iff
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename)
+    (ids : List TokenId) (target : TokenId) :
+    rename target ∈ ids.map rename ↔ target ∈ ids := by
+  constructor
+  · intro member
+    rcases List.mem_map.mp member with ⟨source, sourceMember, mappedEq⟩
+    have sourceEq : source = target := injective mappedEq
+    simpa [sourceEq] using sourceMember
+  · intro member
+    exact List.mem_map.mpr ⟨target, member, rfl⟩
+
+private theorem contains_map_rename
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename)
+    (ids : List TokenId) (target : TokenId) :
+    (ids.map rename).contains (rename target) = ids.contains target := by
+  simp only [List.contains_eq_mem]
+  exact congrArg decide (propext
+    (mem_map_rename_iff rename injective ids target))
+
+/-- A lawful Boolean equality test is the decision procedure for equality. -/
+private theorem beq_eq_decide
+    {α : Type} [BEq α] [LawfulBEq α] (left right : α) :
+    (left == right) = decide (left = right) := by
+  by_cases equality : left = right
+  · subst right
+    simp
+  · have unequal : (left == right) = false := by
+      cases comparison : (left == right) with
+      | false => rfl
+      | true =>
+          exact False.elim
+            (equality (LawfulBEq.eq_of_beq comparison))
+    simp [equality, unequal]
+
+private theorem token_eq_rename_iff
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename)
+    (left right : Token) :
+    renameRuntimeTokenId rename left =
+      renameRuntimeTokenId rename right ↔ left = right := by
+  constructor
+  · intro equality
+    cases left with
+    | mk leftId leftArtifact leftCardinality =>
+      cases right with
+      | mk rightId rightArtifact rightCardinality =>
+        have fields :
+            rename leftId = rename rightId ∧
+              leftArtifact = rightArtifact ∧
+              leftCardinality = rightCardinality := by
+          simpa [renameRuntimeTokenId] using equality
+        rcases fields with ⟨idEquality, artifactEquality, cardinalityEquality⟩
+        have idEquality := injective idEquality
+        cases idEquality
+        cases artifactEquality
+        cases cardinalityEquality
+        rfl
+  · intro equality
+    cases equality
+    rfl
+
+private theorem token_beq_rename
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename)
+    (left right : Token) :
+    (renameRuntimeTokenId rename left ==
+      renameRuntimeTokenId rename right) = (left == right) := by
+  rw [beq_eq_decide, beq_eq_decide]
+  exact congrArg decide
+    (propext (token_eq_rename_iff rename injective left right))
+
+private theorem erase_map_rename
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename)
+    (tokens : List Token) (actual : Token) :
+    (tokens.map (renameRuntimeTokenId rename)).erase
+        (renameRuntimeTokenId rename actual) =
+      (tokens.erase actual).map (renameRuntimeTokenId rename) := by
+  induction tokens with
+  | nil =>
+      rfl
+  | cons token rest ih =>
+      simp [List.erase, token_beq_rename rename injective, ih]
+
+private theorem consumeMatched_rename
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename)
+    (kind : ArtifactKind) (available : List Token) (actual : Token) :
+    consumeMatched kind
+        (available.map (renameRuntimeTokenId rename))
+        (renameRuntimeTokenId rename actual) =
+      (consumeMatched kind available actual).map
+        (renameRuntimeTokenId rename) := by
+  cases kind <;>
+    simp [consumeMatched, erase_map_rename rename injective]
+
+private theorem candidate_rename
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename)
+    (required : Token) (used : List TokenId) (actual : Token) :
+    (renameRuntimeTokenId rename actual).artifact == required.artifact &&
+      !((used.map rename).contains
+        (renameRuntimeTokenId rename actual).id) =
+    (actual.artifact == required.artifact &&
+      !(used.contains actual.id)) := by
+  simp [renameRuntimeTokenId, contains_map_rename rename injective]
+
+private theorem findCandidate_rename
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename)
+    (required : Token) (used : List TokenId) (available : List Token) :
+    (available.map (renameRuntimeTokenId rename)).find?
+        (fun actual =>
+          actual.artifact == required.artifact &&
+            !((used.map rename).contains actual.id)) =
+      (available.find?
+        (fun actual =>
+          actual.artifact == required.artifact &&
+            !(used.contains actual.id))).map
+              (renameRuntimeTokenId rename) := by
+  induction available with
+  | nil =>
+      rfl
+  | cons actual rest ih =>
+      simp [List.find?, candidate_rename rename injective, ih]
+
+private def renameMatchResult (rename : TokenId → TokenId)
+    (result : List Token × Bool × List TokenId) :
+    List Token × Bool × List TokenId :=
+  (result.1.1.map (renameRuntimeTokenId rename),
+    result.1.2, result.2.map rename)
+
+/--
+The input matcher is equivariant under any injective relabelling of runtime
+occurrence IDs, provided the same relabelling is applied to the available
+pool and the per-match used-ID set. The residual pool and constant-use result
+are relabelled correspondingly.
+
+This is specifically a theorem about `matchInputs`. It does not claim that
+the complete execution relation is invariant under arbitrary numeric
+renamings: fresh output allocation uses the numeric maximum and successor.
+-/
+theorem matchInputs_runtime_id_renaming_equivariant
+    (program : Program) (requirements : List Token)
+    (available : List Token) (used : List TokenId)
+    (rename : TokenId → TokenId)
+    (injective : Function.Injective rename) :
+    matchInputs program requirements
+        (available.map (renameRuntimeTokenId rename))
+        (used.map rename) =
+      (matchInputs program requirements available used).map
+        (renameMatchResult rename) := by
+  induction requirements generalizing available used with
+  | nil =>
+      rfl
+  | cons required remaining ih =>
+      simp [matchInputs, findCandidate_rename, consumeMatched_rename,
+        ih, renameMatchResult]
+
 end Tect.Universality
