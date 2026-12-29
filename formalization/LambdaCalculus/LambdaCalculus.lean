@@ -357,4 +357,90 @@ theorem alpha_equivalent_rename_fresh_binder
         (renameBound oldName newName body))
   simp [alphaNormalize_renameBound oldName newName [] body fresh]
 
+
+/-- The free variable names represented in a bound-name-free term. -/
+def alphaFreeVariables : AlphaTerm → List Nat
+  | .bound _ => []
+  | .free name => [name]
+  | .lam body => alphaFreeVariables body
+  | .app function argument =>
+      alphaFreeVariables function ++ alphaFreeVariables argument
+
+/-- Free variables of a named term that are not bound by its environment. -/
+def freeVariablesOutside (environment : List Nat) :
+    LambdaTerm → List Nat
+  | .var name =>
+      if environment.contains name then [] else [name]
+  | .lam parameter body =>
+      freeVariablesOutside (parameter :: environment) body
+  | .app function argument =>
+      freeVariablesOutside environment function ++
+        freeVariablesOutside environment argument
+
+private theorem boundIndex?_isSome_iff_contains
+    (name : Nat) (environment : List Nat) :
+    (boundIndex? name environment).isSome = environment.contains name := by
+  induction environment with
+  | nil =>
+      simp [boundIndex?]
+  | cons parameter rest ih =>
+      by_cases matches : name == parameter
+      · simp [boundIndex?, matches]
+      · simp [boundIndex?, matches, ih]
+
+private theorem alphaFreeVariables_alphaNormalize
+    (environment : List Nat) (term : LambdaTerm) :
+    alphaFreeVariables (alphaNormalize environment term) =
+      freeVariablesOutside environment term := by
+  induction term generalizing environment with
+  | var name =>
+      cases bound : boundIndex? name environment with
+      | none =>
+          have absent : environment.contains name = false := by
+            simpa [bound] using
+              (boundIndex?_isSome_iff_contains name environment).symm
+          simp [alphaNormalize, alphaFreeVariables,
+            freeVariablesOutside, bound, absent]
+      | some index =>
+          have present : environment.contains name = true := by
+            simpa [bound] using
+              (boundIndex?_isSome_iff_contains name environment).symm
+          simp [alphaNormalize, alphaFreeVariables,
+            freeVariablesOutside, bound, present]
+  | lam parameter body ih =>
+      simp [alphaNormalize, alphaFreeVariables,
+        freeVariablesOutside, ih]
+  | app function argument ihFunction ihArgument =>
+      simp [alphaNormalize, alphaFreeVariables, freeVariablesOutside,
+        ihFunction, ihArgument]
+
+private theorem freeVariablesOutside_eq_filter
+    (environment : List Nat) (term : LambdaTerm) :
+    freeVariablesOutside environment term =
+      (freeVariables term).filter
+        (fun name => !(environment.contains name)) := by
+  induction term generalizing environment with
+  | var name =>
+      simp [freeVariablesOutside, freeVariables]
+  | lam parameter body ih =>
+      simp [freeVariablesOutside, freeVariables, ih,
+        List.filter_filter, List.contains_cons]
+  | app function argument ihFunction ihArgument =>
+      simp [freeVariablesOutside, freeVariables,
+        ihFunction, ihArgument, List.filter_append]
+
+/--
+Alpha-equivalent terms have the same ordered free-variable list. Bound
+variable names may differ, but free names and their syntactic occurrence
+order are preserved by alpha-normalization.
+-/
+theorem AlphaEquivalent.freeVariables_eq
+    {left right : LambdaTerm}
+    (equivalent : AlphaEquivalent left right) :
+    freeVariables left = freeVariables right := by
+  have normalizedFreeVariables :=
+    congrArg alphaFreeVariables equivalent
+  simpa [alphaFreeVariables_alphaNormalize,
+    freeVariablesOutside_eq_filter] using normalizedFreeVariables
+
 end Tect.Universality
