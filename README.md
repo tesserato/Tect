@@ -145,11 +145,13 @@ After each output branch
   main branch 0: O(n_Annotation*n_Paragraph)
 ```
 
-Alternatives take the worst case, steps in a sequence add, and a collection
+Alternative output branches take the worst case, while steps in a sequence and
+the functions that follow one branch (they all run) add. A collection
 produced by an expanded function sets the size of the next expansion. A loop
 that can be reached has no bound and is reported with the functions in it. The
 unit is function applications, not running time, because the analyzer cannot see
 inside a component. The same data is in the `cost` field of the JSON export.
+Like any big-O bound, it assumes every collection has at least one member.
 
 ### Linking code
 
