@@ -18,9 +18,10 @@ compatible beta reduction (including reduction beneath abstractions and in
 either side of an application). The examples cover identity, constant
 functions, higher-order application, capture avoidance, and shadowing. A
 general theorem also establishes the substitution identity law: substituting
-a variable for itself leaves every term unchanged. The development still
-does not establish the full substitution metatheory, confluence, normalization,
-or computational universality.
+a variable for itself leaves every term unchanged. The fresh-name construction is also proved to choose a name absent from the
+body, replacement, substituted name, and original binder. The development
+still does not establish the full substitution metatheory, confluence,
+normalization, or computational universality.
 
 ## Relevant Tect semantics
 
@@ -67,11 +68,11 @@ unintended paths cannot produce spurious results.
 ## Token matching and multiplicity
 
 The input matcher is a positive contract matcher. For each required token it
-searches the available pool for an occurrence with the required artifact ID
-whose occurrence ID has not already been used for another requirement. It
-then checks the artifact declaration and continues. Constants remain in the
-pool but an occurrence cannot satisfy two requirements in the same match;
-variables and errors are consumed.
+searches the available pool from left to right for the first occurrence with
+the required artifact ID whose occurrence ID has not already been used for
+another requirement. It then checks the artifact declaration and continues.
+Constants remain in the pool but an occurrence cannot satisfy two requirements
+in the same match; variables and errors are consumed.
 
 The `TokenMatchingBoundary.lean` results establish:
 
@@ -116,25 +117,35 @@ question.
 This does not mean occurrence IDs and cardinalities are globally irrelevant.
 For multiple requirements, used occurrence IDs enforce distinct matches.
 For a unitary requirement matched against a collection token, cardinality
-triggers expansion.
+triggers expansion. The matcher also selects the first eligible occurrence
+of the required artifact. Reversing two occurrences of that artifact can
+therefore change the expansion flag when their cardinalities differ.
 
-The new `matchInputs_runtime_id_renaming_equivariant` theorem strengthens the
-boundary: any injective renaming of runtime occurrence IDs, applied consistently
-to the available pool and per-match used-ID set, leaves matching unchanged
-modulo the same renaming of the residual pool and constant-use result. Thus
-the matcher cannot observe the absolute numeric labels of occurrence IDs;
-it observes only their equality/distinctness relationships during one match.
+Several further theorems make the observable information precise:
 
-A second theorem, `stepConfiguration_additive_id_shift_equivariant`, extends
-the result to a complete graph transition. When every runtime occurrence ID,
-the state's consumed-constant IDs, and its fresh-ID cursor are shifted by the
-same fixed offset, function execution, branch production, continuation
-selection, and the resulting configuration are preserved modulo that shift.
+- `matchInputs_runtime_id_renaming_equivariant`: any injective renaming of
+  runtime occurrence IDs, applied consistently to the available pool and
+  per-match used-ID set, preserves matching modulo the same renaming of the
+  residual pool and constant-use result. Absolute numeric labels are not
+  observed by the matcher; equality/distinctness relationships are.
+- `collapsing_distinct_occurrence_ids_blocks_repeated_inputs`: injectivity
+  matters. Merging two distinct occurrence IDs can make a repeated-input
+  match fail because one identity cannot fulfil two requirements.
+- `matchInputs_ignores_unrelated_prepended_artifact`: prepending an occurrence
+  whose artifact is absent from the entire contract leaves matching
+  unchanged and preserves that occurrence at the front of the residual pool.
+- `matching_order_can_change_collection_expansion`: the first eligible
+  occurrence is observable through the expansion flag when same-artifact
+  occurrences have different cardinalities.
+- `stepConfiguration_additive_id_shift_equivariant`: a complete graph
+  transition is preserved when every runtime occurrence ID, the state's
+  consumed-constant IDs, and its fresh-ID cursor are shifted by the same
+  fixed offset.
 
-The two results have different scopes. Arbitrary injective renaming is proved
-for matching only. Full transition equivariance is proved for uniform additive
-shifts, because fresh output allocation uses numeric successor arithmetic.
-An arbitrary injective renaming need not preserve that operation.
+These results have different scopes. Arbitrary injective renaming is proved
+for matching only. Full transition equivariance is proved for uniform
+additive shifts, because fresh output allocation uses numeric successor
+arithmetic. An arbitrary injective renaming need not preserve that operation.
 
 The result is not an impossibility theorem for graph encodings. Static graph
 topology can encode finite structure, and repeated token occurrences can
@@ -192,9 +203,10 @@ every indirect encoding.
 
 ## Remaining proof obligations
 
-1. Prove the remaining general substitution properties: freshness,
-   composition, and preservation of free variables. The identity law is now
-   proved for all terms.
+1. Prove the remaining general substitution properties: composition and
+   preservation of free variables; prove the correctness of bound-variable
+   renaming and the full capture-avoidance construction. Fresh-name
+   freshness and the substitution identity law are now proved for all terms.
 2. Add alpha-equivalence and prove beta reduction is independent of binder
    naming.
 3. Define a concrete representation of arbitrary lambda terms, including
@@ -212,11 +224,15 @@ every indirect encoding.
 ## Current result and next boundary
 
 The results rule out using the *absolute numeric value* of a runtime
-occurrence ID as a discriminator inside input matching. They also show that
-the absolute origin of runtime IDs does not affect a complete graph transition
-when the fresh-ID cursor is shifted with them. They do not rule out encodings
-that use list order, artifact categories, multiplicity, relative ID ordering,
-static graph topology, or a more elaborate invariant. In particular, the remaining question
+occurrence ID as a discriminator inside input matching, but show that
+equality/distinctness of occurrence IDs matters. They also show that the
+absolute origin of runtime IDs does not affect a complete graph transition
+when the fresh-ID cursor is shifted with them. List order among occurrences
+of the same artifact can affect which cardinality is selected; an unrelated
+artifact can be inserted without affecting a contract that does not mention
+it. Thus any encoding analysis must account for at least artifact identity,
+per-artifact occurrence order, cardinality, and occurrence-ID equality
+relationships, in addition to static graph topology. In particular, the remaining question
 is whether these structures can encode dynamically nested term structure and
 environment lookup, rather than only fixed graph structure and bounded
 occurrence requirements.
@@ -238,4 +254,4 @@ this work.
 - [LambdaCalculus.lean](LambdaCalculus.lean) defines the object language and beta reduction.
 - [GraphExecutionBoundary.lean](GraphExecutionBoundary.lean) records branch and continuation properties of Tect.
 - [GuardDispatchBoundary.lean](GuardDispatchBoundary.lean) proves the dual-rail guard examples.
-- [TokenMatchingBoundary.lean](TokenMatchingBoundary.lean), [TokenMultiplicityBoundary.lean](TokenMultiplicityBoundary.lean), and [TokenRepresentationBoundary.lean](TokenRepresentationBoundary.lean) capture the matching constraints used by the feasibility analysis.
+- [TokenMatchingBoundary.lean](TokenMatchingBoundary.lean), [TokenMultiplicityBoundary.lean](TokenMultiplicityBoundary.lean), and [TokenRepresentationBoundary.lean](TokenRepresentationBoundary.lean) capture positive matching, occurrence identity, token order, and representation boundaries.

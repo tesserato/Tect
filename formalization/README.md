@@ -39,8 +39,9 @@ The Lean project uses the standard library only.
 ## Lambda-calculus track
 
 - `LambdaCalculus/LambdaCalculus.lean`: named untyped lambda terms,
-  capture-avoiding substitution, compatible beta reduction, and basic
-  identity, constant-function, and higher-order reduction examples.
+  capture-avoiding substitution, compatible beta reduction, general
+  substitution-identity and fresh-binder theorems, and basic identity,
+  constant-function, and higher-order reduction examples.
 - `LambdaCalculus/GraphExecutionBoundary.lean`: proved properties of branch
   construction and explicit continuation semantics.
 - `LambdaCalculus/GuardDispatchBoundary.lean`: checked dual-rail guard
@@ -50,8 +51,8 @@ The Lean project uses the standard library only.
   that empty contracts are unconditionally executable and non-empty contracts
   cannot match an empty pool.
 - `LambdaCalculus/TokenMultiplicityBoundary.lean`: checked examples of
-  occurrence multiplicity, including the non-reuse of a constant occurrence
-  within one input match.
+  occurrence multiplicity and matching order, including the non-reuse of a
+  constant occurrence and the dependence of expansion on first-match order.
 - `LambdaCalculus/TokenRepresentationBoundary.lean`: proved limits on token
   metadata: contract IDs do not affect matching; single-input eligibility
   ignores runtime ID/cardinality; arbitrary injective runtime-ID relabelling
