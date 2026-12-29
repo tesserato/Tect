@@ -503,6 +503,53 @@ pub struct Graph {
     /// Optional complexity report. Older graph JSON without this field remains valid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub complexity: Option<GraphComplexity>,
+    /// Growth of function applications with collection sizes, when the entry point ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<GraphCost>,
+}
+
+/// A collection size that the cost bounds are expressed in.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GraphSizeVariable {
+    pub name: String,
+    pub producer_uid: u32,
+    pub branch_index: usize,
+    pub artifact_uid: u32,
+}
+
+/// A bound on function applications.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GraphCostBound {
+    /// `O(...)` in the size variables, `0`, or `unbounded`.
+    pub applications: String,
+    /// The functions of the loop that prevents a bound; empty when bounded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loop_functions: Vec<String>,
+}
+
+/// The cost of everything that can happen after one output branch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GraphBranchCost {
+    pub function_uid: u32,
+    pub function_name: String,
+    pub branch_index: usize,
+    pub bound: GraphCostBound,
+}
+
+/// How many times functions are applied as input collections grow.
+///
+/// The unit is function applications, not running time: the analyzer cannot see
+/// inside a component.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GraphCost {
+    pub size_variables: Vec<GraphSizeVariable>,
+    /// Worst case over the alternative paths from the entry point.
+    pub program: GraphCostBound,
+    pub branches: Vec<GraphBranchCost>,
+    /// Functions whose number of applications could not be determined (ambiguous
+    /// or repeated collection inputs); they are counted as one application.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unresolved_functions: Vec<String>,
 }
 
 // --- Symbol Metadata ---

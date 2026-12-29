@@ -912,3 +912,80 @@ fn merging_makes_a_rejoining_failure_chain_linear() {
         "{}", run.flow.metrics.analysis_transitions,
     );
 }
+
+fn cost_of(label: &str, source: &str) -> crate::models::GraphCost {
+    let workspace = analyze_files(label, &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true);
+    flow.simulate(&workspace.structure)
+        .cost
+        .expect("an analyzed entry point has a cost report")
+}
+
+#[test]
+fn applications_grow_with_the_product_of_the_sizes_a_function_expands_over() {
+    let cost = cost_of("cost-product", "\
+variable Paragraph
+variable Annotation
+variable Report
+function main
+    > [Paragraph], [Annotation]
+function Combine Paragraph, Annotation
+    > Report
+");
+    assert_eq!(cost.program.applications, "O(n_Annotation*n_Paragraph)");
+    let names: Vec<_> = cost.size_variables.iter().map(|variable| variable.name.as_str()).collect();
+    assert_eq!(names, ["n_Annotation", "n_Paragraph"]);
+    assert!(cost.unresolved_functions.is_empty());
+}
+
+#[test]
+fn each_output_branch_is_costed_separately_and_the_program_takes_the_worst() {
+    let cost = cost_of("cost-branches", "\
+variable Item
+variable Flag
+variable Done
+function main
+    > [Item]
+    | Flag
+function Each Item
+    > Done
+function Single Flag
+    > Done
+");
+    let branch = |index: usize| cost.branches.iter()
+        .find(|branch| branch.function_name == "main" && branch.branch_index == index)
+        .map(|branch| branch.bound.applications.clone())
+        .expect("branch must be costed");
+    assert_eq!(branch(0), "O(n_Item)");
+    assert_eq!(branch(1), "O(1)");
+    assert_eq!(cost.program.applications, "O(n_Item)");
+}
+
+#[test]
+fn a_loop_is_reported_as_unbounded_and_names_its_functions() {
+    let cost = cost_of("cost-loop", "\
+variable Input
+variable Token
+function main Input
+    > Token next Spin
+function Spin Token
+    > Token next Spin
+");
+    assert_eq!(cost.program.applications, "unbounded");
+    assert_eq!(cost.program.loop_functions, ["Spin"]);
+}
+
+#[test]
+fn collection_sources_sharing_an_artifact_name_are_told_apart_by_producer() {
+    let cost = cost_of("cost-names", "\
+variable Item
+variable Done
+function main
+    > [Item], Done
+function Other Done
+    > [Item]
+");
+    let names: Vec<_> = cost.size_variables.iter().map(|variable| variable.name.as_str()).collect();
+    assert_eq!(names, ["n_Other_Item", "n_main_Item"]);
+}
+

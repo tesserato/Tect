@@ -11,10 +11,10 @@ use crate::invocation::{
     ExpansionPlanningStatus, InputBinding, InvocationPlanner, LogicalInvocation,
     LogicalInvocationId,
 };
-use crate::cost::{EvalError, Polynomial, Symbol};
+use crate::cost::{self, Cost, CostGraph, EvalError, Polynomial, Symbol};
 use crate::models::*;
 use crate::state::{MergeKey, MergePolicy, StateKey};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
@@ -318,6 +318,13 @@ struct StepContext<'a> {
     consumers_by_kind: &'a HashMap<u32, Vec<Arc<Function>>>,
 }
 
+/// An execution that continues from one output branch.
+struct Successor {
+    branch_index: usize,
+    function: Arc<Function>,
+    pool: TokenPool,
+}
+
 /// A function's inputs matched and consumed, before its application is recorded.
 struct Consumption {
     consumed_pool: TokenPool,
@@ -458,6 +465,14 @@ pub struct ExpansionEstimate {
     pub resolution: ExpansionResolution,
 }
 
+/// A collection size, named for reports, that cost polynomials are expressed in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SizeVariable {
+    pub symbol: Symbol,
+    pub source: CollectionSource,
+    pub name: String,
+}
+
 /// Structural and abstract-analysis complexity counters for one simulation.
 ///
 /// These metrics are observational: they do not influence graph traversal or
@@ -478,15 +493,36 @@ pub struct FlowMetrics {
     /// Executions skipped because an equivalent state was already explored.
     pub paths_merged: usize,
     pub expansion_estimates: Vec<ExpansionEstimate>,
+    pub size_variables: Vec<SizeVariable>,
     /// Sum of estimated collection combinations, or None if any estimate
     /// cannot be resolved from unambiguous host-supplied cardinalities.
     pub estimated_expansion_combinations: Option<usize>,
 }
 
+/// Names one size variable per collection source: `n_Artifact`, qualified by the
+/// producer and then the branch only where that would be ambiguous.
+fn size_variable_names(sources: &[(CollectionSource, String, String)]) -> Vec<String> {
+    let count = |key: &dyn Fn(&(CollectionSource, String, String)) -> String, wanted: &str| {
+        sources.iter().filter(|entry| key(entry) == wanted).count()
+    };
+    sources.iter().map(|entry| {
+        let (source, producer, artifact) = entry;
+        let base = format!("n_{artifact}");
+        if count(&|other| format!("n_{}", other.2), &base) == 1 {
+            return base;
+        }
+        let qualified = format!("n_{producer}_{artifact}");
+        if count(&|other| format!("n_{}_{}", other.1, other.2), &qualified) == 1 {
+            return qualified;
+        }
+        format!("{qualified}_{}", source.branch_index)
+    }).collect()
+}
+
 fn estimate_collection_expansions(
     functions: &[Arc<Function>],
     cardinalities: &HashMap<CollectionSource, usize>,
-) -> Vec<ExpansionEstimate> {
+) -> (Vec<ExpansionEstimate>, Vec<SizeVariable>) {
     let mut sources_by_artifact: HashMap<u32, Vec<CollectionSource>> = HashMap::new();
     for producer in functions {
         for (branch_index, branch) in producer.produces.iter().enumerate() {
@@ -520,11 +556,31 @@ fn estimate_collection_expansions(
         .enumerate()
         .map(|(index, source)| (*source, index as Symbol))
         .collect();
+    let names_by_uid: HashMap<u32, &str> = functions.iter()
+        .map(|function| (function.uid, function.name.as_str()))
+        .collect();
+    let mut artifact_names: HashMap<u32, String> = HashMap::new();
+    for producer in functions {
+        for output in producer.produces.iter().flatten() {
+            artifact_names.insert(output.kind.uid(), output.kind.name().to_string());
+        }
+    }
+    let described: Vec<(CollectionSource, String, String)> = all_sources.iter()
+        .map(|source| (
+            *source,
+            names_by_uid.get(&source.producer_uid).copied().unwrap_or("").to_string(),
+            artifact_names.get(&source.artifact_uid).cloned().unwrap_or_default(),
+        ))
+        .collect();
+    let size_variables: Vec<SizeVariable> = all_sources.iter()
+        .zip(size_variable_names(&described))
+        .map(|(source, name)| SizeVariable { symbol: symbols[source], source: *source, name })
+        .collect();
     let sizes: HashMap<Symbol, usize> = cardinalities.iter()
         .filter_map(|(source, size)| symbols.get(source).map(|symbol| (*symbol, *size)))
         .collect();
 
-    functions.iter().filter_map(|consumer| {
+    let estimates = functions.iter().filter_map(|consumer| {
         let mut input_artifact_uids = Vec::new();
         let mut source_candidates = Vec::new();
         let mut has_repeated_artifact_dimensions = false;
@@ -592,7 +648,8 @@ fn estimate_collection_expansions(
             combinations,
             resolution,
         })
-    }).collect()
+    }).collect();
+    (estimates, size_variables)
 }
 
 /// Manages the static architecture graph and bounded abstract analysis.
@@ -606,6 +663,9 @@ pub struct Flow {
     /// Maximum number of abstract function transitions explored across all paths.
     pub max_transitions: usize,
     pub merge_policy: MergePolicy,
+    /// Functions that follow each executed output branch, as explored.
+    function_branches: BTreeMap<(u32, usize), BTreeSet<u32>>,
+    cost: Option<GraphCost>,
     /// Complexity counters collected during the most recent simulation.
     pub metrics: FlowMetrics,
     /// Expansion groups derived during abstract path analysis.
@@ -630,6 +690,8 @@ impl Flow {
             status: FlowStatus::Complete,
             max_transitions: 10_000,
             merge_policy: MergePolicy::default(),
+            function_branches: BTreeMap::new(),
+            cost: None,
             metrics: FlowMetrics::default(),
             expansion_groups: Vec::new(),
             logical_invocations: Vec::new(),
@@ -681,6 +743,8 @@ impl Flow {
         self.nodes.clear();
         self.edges.clear();
         self.pools.clear();
+        self.function_branches.clear();
+        self.cost = None;
         self.diagnostics.clear();
         self.status = FlowStatus::Complete;
         self.metrics = FlowMetrics::default();
@@ -783,7 +847,7 @@ impl Flow {
             .map(HashSet::len)
             .max()
             .unwrap_or(0);
-        self.metrics.expansion_estimates =
+        (self.metrics.expansion_estimates, self.metrics.size_variables) =
             estimate_collection_expansions(&functions, &self.collection_cardinalities);
         self.metrics.estimated_expansion_combinations =
             if self.metrics.expansion_estimates.iter().all(|estimate|
@@ -929,10 +993,14 @@ impl Flow {
                 &context, &current.function, &node, binding,
                 &mut reported_blocked,
             );
-            for (function, pool) in successors {
+            for successor in successors {
+                self.function_branches
+                    .entry((current.function.uid, successor.branch_index))
+                    .or_default()
+                    .insert(successor.function.uid);
                 pending.push_back(PendingExecution {
-                    function,
-                    pool,
+                    function: successor.function,
+                    pool: successor.pool,
                     history: path_history.clone(),
                 });
                 self.metrics.max_pending_executions =
@@ -1023,7 +1091,74 @@ impl Flow {
         if has_error_flow {
             self.nodes.push(fatal_node);
         }
+        self.cost = Some(self.cost_report(structure, entry.uid));
         self.finish_graph()
+    }
+
+    /// Bounds the applications of functions, per program and per output branch.
+    fn cost_report(&self, structure: &ProgramStructure, entry_uid: u32) -> GraphCost {
+        let mut unresolved_functions = Vec::new();
+        let applications = structure.catalog.values().map(|function| {
+            let invocations = self.metrics.expansion_estimates.iter()
+                .find(|estimate| estimate.consumer_uid == function.uid)
+                .map(|estimate| estimate.invocations.clone());
+            let polynomial = match invocations {
+                Some(None) => {
+                    unresolved_functions.push(function.name.clone());
+                    Polynomial::one()
+                }
+                Some(Some(polynomial)) => polynomial,
+                None => Polynomial::one(),
+            };
+            (function.uid, polynomial)
+        }).collect();
+        unresolved_functions.sort();
+
+        let graph = CostGraph { applications, branches: self.function_branches.clone() };
+        let report = cost::analyze(&graph, entry_uid);
+
+        let names: HashMap<Symbol, &str> = self.metrics.size_variables.iter()
+            .map(|variable| (variable.symbol, variable.name.as_str()))
+            .collect();
+        let symbol_name = |symbol: Symbol| names.get(&symbol).copied().unwrap_or("n").to_string();
+        let function_name = |uid: u32| structure.catalog.values()
+            .find(|function| function.uid == uid)
+            .map(|function| function.name.clone())
+            .unwrap_or_default();
+        let bound = |cost: &Cost| match cost {
+            Cost::Bounded(polynomial) => GraphCostBound {
+                applications: polynomial.big_o().render(&symbol_name),
+                loop_functions: Vec::new(),
+            },
+            Cost::Unbounded { loop_functions } => GraphCostBound {
+                applications: "unbounded".to_string(),
+                loop_functions: loop_functions.iter().map(|uid| function_name(*uid)).collect(),
+            },
+        };
+
+        let mut size_variables: Vec<GraphSizeVariable> = self.metrics.size_variables.iter()
+            .map(|variable| GraphSizeVariable {
+                name: variable.name.clone(),
+                producer_uid: variable.source.producer_uid,
+                branch_index: variable.source.branch_index,
+                artifact_uid: variable.source.artifact_uid,
+            })
+            .collect();
+        size_variables.sort_by(|left, right| left.name.cmp(&right.name));
+
+        GraphCost {
+            size_variables,
+            program: bound(&report.program),
+            branches: report.branches.iter()
+                .map(|((function_uid, branch_index), cost)| GraphBranchCost {
+                    function_uid: *function_uid,
+                    function_name: function_name(*function_uid),
+                    branch_index: *branch_index,
+                    bound: bound(cost),
+                })
+                .collect(),
+            unresolved_functions,
+        }
     }
 
     /// Matches and consumes `function`'s inputs from `pool`.
@@ -1101,7 +1236,7 @@ impl Flow {
         node: &Arc<Node>,
         binding: Binding,
         reported_blocked: &mut HashSet<u32>,
-    ) -> Vec<(Arc<Function>, TokenPool)> {
+    ) -> Vec<Successor> {
         let Binding { consumed_pool, application_id, expanded_size, expansion_group } = binding;
         let mut next_executions = Vec::new();
 
@@ -1111,6 +1246,7 @@ impl Flow {
         }
 
         for (branch_index, outputs) in function.produces.iter().enumerate() {
+            self.function_branches.entry((function.uid, branch_index)).or_default();
             let mut branch_pool = consumed_pool.clone();
             if branch_pool.produce(
                 outputs.clone(),
@@ -1134,7 +1270,11 @@ impl Flow {
 
             if let Some(target) = function.branch_next.get(&branch_index) {
                 match context.structure.catalog.get(&target.function_name) {
-                    Some(next_function) => next_executions.push((next_function.clone(), branch_pool)),
+                    Some(next_function) => next_executions.push(Successor {
+                        branch_index,
+                        function: next_function.clone(),
+                        pool: branch_pool,
+                    }),
                     None => self.pools.push(branch_pool),
                 }
                 continue;
@@ -1169,7 +1309,11 @@ impl Flow {
 
             if !successors.is_empty() {
                 for successor in successors {
-                    next_executions.push((successor, branch_pool.clone()));
+                    next_executions.push(Successor {
+                        branch_index,
+                        function: successor,
+                        pool: branch_pool.clone(),
+                    });
                 }
             } else {
                 if let Some((blocked_function, missing)) = blocked.first() {
@@ -1337,6 +1481,7 @@ impl Flow {
             edges: self.edges.clone(),
             logical_invocations: self.logical_invocations.clone(),
             expansion_groups: self.expansion_groups.clone(),
+            cost: self.cost.clone(),
             complexity: Some(GraphComplexity {
                 static_function_nodes: self.metrics.static_nodes,
                 static_dependency_edges: self.metrics.static_edges,
