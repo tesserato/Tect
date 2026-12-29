@@ -35,6 +35,7 @@ import LambdaCalculus.CountControlBisimulation
 import LambdaCalculus.CountTransitionModel
 import LambdaCalculus.CountExecutionSimulation
 import LambdaCalculus.PetriTransitionBoundary
+import LambdaCalculus.CountNetPhaseModel
 import LambdaCalculus.MonotoneProgressBoundary
 import LambdaCalculus.FinitePlaceBoundary
 import LambdaCalculus.FiniteControlBoundary
