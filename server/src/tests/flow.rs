@@ -956,6 +956,10 @@ function Single Flag
         .find(|branch| branch.function_name == "main" && branch.branch_index == index)
         .map(|branch| branch.bound.applications.clone())
         .expect("branch must be costed");
+    let order: Vec<_> = cost.branches.iter()
+        .map(|branch| (branch.function_name.as_str(), branch.branch_index))
+        .collect();
+    assert_eq!(order, [("Each", 0), ("Single", 0), ("main", 0), ("main", 1)]);
     assert_eq!(branch(0), "O(n_Item)");
     assert_eq!(branch(1), "O(1)");
     assert_eq!(cost.program.applications, "O(n_Item)");

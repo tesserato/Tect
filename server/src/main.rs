@@ -133,6 +133,16 @@ enum Commands {
         input: PathBuf,
     },
 
+    /// Report how function applications grow with collection sizes.
+    ///
+    /// Gives a big-O bound for the whole program and for what follows each
+    /// output branch. The unit is function applications, not running time.
+    Cost {
+        /// Input .tect file
+        #[arg(value_name = "INPUT")]
+        input: PathBuf,
+    },
+
     /// Start the Language Server (LSP).
     ///
     /// Used by editor integrations (VS Code, Neovim, etc.)
@@ -164,6 +174,7 @@ async fn main() -> Result<()> {
             handle_build(input, output, collection_sizes, merge_policy),
         Commands::Fmt { input, output } => handle_fmt(input, output),
         Commands::Check { input } => handle_check(input, merge_policy),
+        Commands::Cost { input } => handle_cost(input, merge_policy),
         Commands::Serve => handle_serve().await,
     }
 }
@@ -289,6 +300,32 @@ fn handle_fmt(input: PathBuf, output: Option<PathBuf>) -> Result<()> {
             eprintln!(
                 "{} Failed to parse file for formatting. Check syntax errors.",
                 "Error:".red().bold()
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn handle_cost(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
+    let content = fs::read_to_string(&input).context("Failed to read input file")?;
+    let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
+    let root_uri =
+        Url::from_file_path(abs_path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
+
+    let mut workspace = analyzer::Workspace::new();
+    workspace.analyze(root_uri, Some(content));
+
+    let mut flow = engine::Flow::new(true).with_merge_policy(merge_policy);
+    let graph = flow.simulate(&workspace.structure);
+    match graph.cost {
+        Some(cost) => {
+            print!("{}", cost.render_text());
+            Ok(())
+        }
+        None => {
+            eprintln!(
+                "{} No cost report: the entry point could not be analyzed. Run `tect check` first.",
+                "Failure:".red().bold()
             );
             std::process::exit(1);
         }

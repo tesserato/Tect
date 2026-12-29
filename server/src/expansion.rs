@@ -31,6 +31,8 @@ pub struct SizeVariable {
     pub symbol: Symbol,
     pub source: CollectionSource,
     pub name: String,
+    pub producer: String,
+    pub artifact: String,
 }
 
 /// Names one size variable per collection source: `n_Artifact`, qualified by the
@@ -228,7 +230,14 @@ pub fn estimate_collection_expansions(
         .collect();
     let size_variables: Vec<SizeVariable> = declared_sources.iter()
         .zip(size_variable_names(&described))
-        .map(|(source, name)| SizeVariable { symbol: symbols[source], source: *source, name })
+        .zip(&described)
+        .map(|((source, name), (_, producer, artifact))| SizeVariable {
+            symbol: symbols[source],
+            source: *source,
+            name,
+            producer: producer.clone(),
+            artifact: artifact.clone(),
+        })
         .collect();
 
     let sources_by_artifact = sources_by_artifact(functions, &declared);

@@ -512,6 +512,8 @@ pub struct Graph {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct GraphSizeVariable {
     pub name: String,
+    pub producer: String,
+    pub artifact: String,
     pub producer_uid: u32,
     pub branch_index: usize,
     pub artifact_uid: u32,
@@ -550,6 +552,49 @@ pub struct GraphCost {
     /// or repeated collection inputs); they are counted as one application.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unresolved_functions: Vec<String>,
+}
+
+impl GraphCost {
+    /// A plain-text report for terminals and editor hovers.
+    pub fn render_text(&self) -> String {
+        let mut text = String::from(
+            "Function applications as collection sizes grow (not running time).\n",
+        );
+        if !self.size_variables.is_empty() {
+            text.push_str("\nSizes\n");
+            for variable in &self.size_variables {
+                text.push_str(&format!(
+                    "  {}: members of '{}' produced by '{}' (branch {})\n",
+                    variable.name, variable.artifact, variable.producer, variable.branch_index
+                ));
+            }
+        }
+        text.push_str(&format!("\nProgram: {}\n", Self::render_bound(&self.program)));
+        if !self.branches.is_empty() {
+            text.push_str("\nAfter each output branch\n");
+            for branch in &self.branches {
+                text.push_str(&format!(
+                    "  {} branch {}: {}\n",
+                    branch.function_name, branch.branch_index, Self::render_bound(&branch.bound)
+                ));
+            }
+        }
+        if !self.unresolved_functions.is_empty() {
+            text.push_str(&format!(
+                "\nCounted as one application, because their collection inputs are ambiguous or repeated: {}\n",
+                self.unresolved_functions.join(", ")
+            ));
+        }
+        text
+    }
+
+    fn render_bound(bound: &GraphCostBound) -> String {
+        if bound.loop_functions.is_empty() {
+            bound.applications.clone()
+        } else {
+            format!("unbounded (loop through {})", bound.loop_functions.join(", "))
+        }
+    }
 }
 
 // --- Symbol Metadata ---

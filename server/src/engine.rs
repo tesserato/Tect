@@ -960,24 +960,29 @@ impl Flow {
         let mut size_variables: Vec<GraphSizeVariable> = self.metrics.size_variables.iter()
             .map(|variable| GraphSizeVariable {
                 name: variable.name.clone(),
+                producer: variable.producer.clone(),
+                artifact: variable.artifact.clone(),
                 producer_uid: variable.source.producer_uid,
                 branch_index: variable.source.branch_index,
                 artifact_uid: variable.source.artifact_uid,
             })
             .collect();
         size_variables.sort_by(|left, right| left.name.cmp(&right.name));
+        let mut branches: Vec<GraphBranchCost> = report.branches.iter()
+            .map(|((function_uid, branch_index), cost)| GraphBranchCost {
+                function_uid: *function_uid,
+                function_name: function_name(*function_uid),
+                branch_index: *branch_index,
+                bound: bound(cost),
+            })
+            .collect();
+        branches.sort_by(|left, right|
+            (&left.function_name, left.branch_index).cmp(&(&right.function_name, right.branch_index)));
 
         GraphCost {
             size_variables,
             program: bound(&report.program),
-            branches: report.branches.iter()
-                .map(|((function_uid, branch_index), cost)| GraphBranchCost {
-                    function_uid: *function_uid,
-                    function_name: function_name(*function_uid),
-                    branch_index: *branch_index,
-                    bound: bound(cost),
-                })
-                .collect(),
+            branches,
             unresolved_functions,
         }
     }
