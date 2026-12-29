@@ -24,6 +24,7 @@ import LambdaCalculus.AlphaEquivalenceContext
 import LambdaCalculus.SubstitutionAlphaCompatibility
 import LambdaCalculus.SubstitutionAlphaSourceBoundary
 import LambdaCalculus.SubstitutionAlphaSourceCompatibility
+import LambdaCalculus.AlphaSubstitution
 import LambdaCalculus.SubstitutionCompositionAlpha
 import LambdaCalculus.BetaAlphaCompatibility
 import LambdaCalculus.TokenCountBoundary
