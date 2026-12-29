@@ -608,10 +608,11 @@ impl Workspace {
                                 let artifact_name = artifact_pair.as_str();
                                 let span = self.map_span(&artifact_pair, file_id);
                                 if let Some(kind) = self.structure.artifacts.get(artifact_name) {
-                                    self.add_occurrence(kind.uid(), span);
+                                    let artifact_uid = kind.uid();
+                                    self.add_occurrence(artifact_uid, span);
                                     let guard = match condition.as_rule() {
-                                        Rule::kw_absent => ArtifactGuard::Absent(kind.uid()),
-                                        Rule::kw_present => ArtifactGuard::Present(kind.uid()),
+                                        Rule::kw_absent => ArtifactGuard::Absent(artifact_uid),
+                                        Rule::kw_present => ArtifactGuard::Present(artifact_uid),
                                         _ => {
                                             self.report_error(
                                                 file_id,
