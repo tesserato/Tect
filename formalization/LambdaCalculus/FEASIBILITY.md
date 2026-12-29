@@ -19,9 +19,16 @@ either side of an application). The examples cover identity, constant
 functions, higher-order application, capture avoidance, and shadowing. A
 general theorem also establishes the substitution identity law: substituting
 a variable for itself leaves every term unchanged. The fresh-name construction is also proved to choose a name absent from the
-body, replacement, substituted name, and original binder. The development
-still does not establish the full substitution metatheory, confluence,
-normalization, or computational universality.
+body, replacement, substituted name, and original binder.
+
+Alpha-equivalence is defined by a de Bruijn representation that preserves
+free-variable names while replacing bound variables with their lexical
+indices. The relation is proved reflexive, symmetric, and transitive. A
+general theorem proves that renaming a binder to a name absent from its body
+preserves alpha-equivalence, including beneath nested abstractions.
+
+The development still does not establish the full substitution metatheory,
+confluence, normalization, or computational universality.
 
 ## Relevant Tect semantics
 
@@ -204,11 +211,10 @@ every indirect encoding.
 ## Remaining proof obligations
 
 1. Prove the remaining general substitution properties: composition and
-   preservation of free variables; prove the correctness of bound-variable
-   renaming and the full capture-avoidance construction. Fresh-name
-   freshness and the substitution identity law are now proved for all terms.
-2. Add alpha-equivalence and prove beta reduction is independent of binder
-   naming.
+   preservation of free variables; prove the full capture-avoidance
+   construction.
+2. Prove beta reduction is independent of binder naming and establish that
+   capture-avoiding substitution respects alpha-equivalence.
 3. Define a concrete representation of arbitrary lambda terms, including
    closures and environments, using existing Tect program and token structures.
 4. Formalize and prove the guard/multiplicity invariants required by the

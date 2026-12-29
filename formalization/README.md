@@ -39,9 +39,9 @@ The Lean project uses the standard library only.
 ## Lambda-calculus track
 
 - `LambdaCalculus/LambdaCalculus.lean`: named untyped lambda terms,
-  capture-avoiding substitution, compatible beta reduction, general
-  substitution-identity and fresh-binder theorems, and basic identity,
-  constant-function, and higher-order reduction examples.
+  de Bruijn-based alpha-equivalence, capture-avoiding substitution,
+  compatible beta reduction, general substitution-identity and fresh-binder
+  theorems, and basic identity, constant-function, and higher-order examples.
 - `LambdaCalculus/GraphExecutionBoundary.lean`: proved properties of branch
   construction and explicit continuation semantics.
 - `LambdaCalculus/GuardDispatchBoundary.lean`: checked dual-rail guard
