@@ -52,14 +52,38 @@ private theorem forall₂_flatMap
       exact forall₂_append resultRelation
         (preserves _ _ head) inductionHypothesis
 
-private theorem forall₂_of_map_eq
-    (left right : List Configuration)
+private theorem sameCountConfiguration_of_state_equalities
+    (left right : Configuration) (leftState rightState : State)
+    (controlEqual : left.control = right.control)
+    (leftStateEqual : left.state = leftState)
+    (rightStateEqual : right.state = rightState)
+    (sameSupply : SameArtifactSupply leftState.available rightState.available)
+    (leftInvariant : RuntimeIdentityInvariant leftState)
+    (rightInvariant : RuntimeIdentityInvariant rightState) :
+    SameCountControlConfiguration left right := by
+  rcases left with ⟨leftControl, actualLeftState⟩
+  rcases right with ⟨rightControl, actualRightState⟩
+  change leftControl = rightControl at controlEqual
+  change actualLeftState = leftState at leftStateEqual
+  change actualRightState = rightState at rightStateEqual
+  subst rightControl
+  subst actualLeftState
+  subst actualRightState
+  exact ⟨rfl, sameSupply, leftInvariant, rightInvariant⟩
+
+private theorem forall₂_of_map_eq_with_states
+    (left right : List Configuration) (leftState rightState : State)
     (controlsEqual :
       left.map Configuration.control =
-        right.map Configuration.control) :
-    List.Forall₂
-      (fun left right => left.control = right.control)
-      left right := by
+        right.map Configuration.control)
+    (leftStatesEqual : ∀ configuration ∈ left,
+      configuration.state = leftState)
+    (rightStatesEqual : ∀ configuration ∈ right,
+      configuration.state = rightState)
+    (sameSupply : SameArtifactSupply leftState.available rightState.available)
+    (leftInvariant : RuntimeIdentityInvariant leftState)
+    (rightInvariant : RuntimeIdentityInvariant rightState) :
+    List.Forall₂ SameCountControlConfiguration left right := by
   induction left generalizing right with
   | nil =>
       cases right <;> simp at controlsEqual ⊢
@@ -71,8 +95,28 @@ private theorem forall₂_of_map_eq
           simp only [List.map_cons] at controlsEqual
           rcases List.cons.inj controlsEqual with
             ⟨headEqual, tailEqual⟩
-          exact List.Forall₂.cons headEqual
-            (inductionHypothesis rightTail tailEqual)
+          have leftHeadState :=
+            leftStatesEqual leftHead (by simp)
+          have rightHeadState :=
+            rightStatesEqual rightHead (by simp)
+          have headRelated :=
+            sameCountConfiguration_of_state_equalities
+              leftHead rightHead leftState rightState
+              headEqual leftHeadState rightHeadState
+              sameSupply leftInvariant rightInvariant
+          have leftTailStates : ∀ configuration ∈ leftTail,
+              configuration.state = leftState := by
+            intro configuration member
+            exact leftStatesEqual configuration
+              (List.mem_cons_of_mem leftHead member)
+          have rightTailStates : ∀ configuration ∈ rightTail,
+              configuration.state = rightState := by
+            intro configuration member
+            exact rightStatesEqual configuration
+              (List.mem_cons_of_mem rightHead member)
+          exact List.Forall₂.cons headRelated
+            (inductionHypothesis rightTail tailEqual
+              leftTailStates rightTailStates)
 
 private theorem continueFromBranch_preserves_state_count
     (program : Program) (state : State) (branch : OutputBranch)
@@ -113,22 +157,19 @@ theorem continueFromBranch_respects_count_control
     continueFromBranch_controls_respect_artifact_supply
       program left right branch leftInvariant.1 rightInvariant.1
       sameSupply
-  apply forall₂_of_map_eq
-    (left := continueFromBranch program left branch)
-    (right := continueFromBranch program right branch)
-    controlsEqual
-  · intro configuration member
-    have stateEqual :=
-      continueFromBranch_preserves_state_count
-        program left branch configuration member
-    subst configuration
-    exact ⟨rfl, sameSupply, leftInvariant, rightInvariant⟩
-  · intro configuration member
-    have stateEqual :=
-      continueFromBranch_preserves_state_count
-        program right branch configuration member
-    subst configuration
-    exact ⟨rfl, sameSupply, leftInvariant, rightInvariant⟩
+  exact forall₂_of_map_eq_with_states
+    (continueFromBranch program left branch)
+    (continueFromBranch program right branch)
+    left right controlsEqual
+    (by
+      intro configuration member
+      exact continueFromBranch_preserves_state_count
+        program left branch configuration member)
+    (by
+      intro configuration member
+      exact continueFromBranch_preserves_state_count
+        program right branch configuration member)
+    sameSupply leftInvariant rightInvariant
 
 /-- Execution succeeds exactly when the function's positive input contract matches. -/
 theorem executeFunction_isSome_eq_canExecute
