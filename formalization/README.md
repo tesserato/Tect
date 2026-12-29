@@ -78,6 +78,34 @@ simulation by Tect's existing transitions has yet been proved. The feasibility
 study does not claim computational universality or an unrestricted
 impossibility result.
 
+- `LambdaCalculus/ControlCapacityBoundary.lean`: proves that
+  function eligibility and continuation control depend only on artifact
+  demand/supply counts, under the runtime unique-ID invariant.
+- `LambdaCalculus/ExecutionCountAbstraction.lean`: proves exact artifact
+  supply changes for matching and output production, and pairs concrete
+  function successors with equal count successors.
+- `LambdaCalculus/CountControlBisimulation.lean`: proves one-step and
+  finite-fuel count-control bisimulation for concrete states with equal
+  control and artifact supplies.
+- `LambdaCalculus/CountTransitionModel.lean`: defines the count-only
+  execution and continuation functions.
+- `LambdaCalculus/CountExecutionSimulation.lean`: proves finite-fuel
+  correspondence between concrete execution and the count-only model.
+- `LambdaCalculus/PetriTransitionBoundary.lean`: expresses function/branch
+  updates as fixed input/output count vectors and proves monotonicity and the
+  absence of exact zero-tests at the eligibility level.
+- `LambdaCalculus/FinitePlaceBoundary.lean`: proves that a fixed program's
+  count-only executions remain within a finite artifact universe determined
+  by initial inputs and static outputs.
+
+The operational results characterize the current semantics as a finite-place,
+monotone count-transition system, under unique runtime occurrence IDs and a
+fresh allocation cursor. Constants act as read-and-return weights; variable
+and error inputs are consumed. Token order, IDs, and cardinality do not affect
+future control or artifact counts under the established bisimulation. This
+rules out direct zero-test guards, but is not yet a general impossibility
+theorem for every lambda-term representation.
+
 ## Turing-machine track
 
 See [TuringMachine/README.md](TuringMachine/README.md) for the current

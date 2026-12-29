@@ -244,22 +244,77 @@ No unrestricted impossibility theorem is claimed. The current results
 establish neither computational universality of Tect nor the impossibility of
 every indirect encoding.
 
+## Finite-place count execution model
+
+The count abstraction is now connected to the complete bounded graph
+semantics, rather than only to isolated matcher calls.
+
+- `ControlCapacityBoundary.lean` proves that, under unique runtime
+  occurrence IDs, inferred function eligibility is determined exactly by
+  per-artifact demand versus supply. Equal artifact supplies therefore give
+  equal continuation control locations.
+- `ExecutionCountAbstraction.lean` proves the exact residual-pool equation:
+  successful matching removes one occurrence for every matched variable/error
+  input and removes none for constants. Producing a fixed branch adds exactly
+  that branch's artifact counts; fresh IDs and expansion metadata do not
+  change those counts.
+- `CountControlBisimulation.lean` lifts this to a one-step and finite-fuel
+  correspondence between concrete configurations with equal control and
+  artifact supplies. Both pools must satisfy the runtime identity invariant.
+- `CountTransitionModel.lean` defines the count-only function and
+  continuation semantics. A successful concrete function execution has a
+  count-model execution with the same branch order and exactly matching
+  successor supplies.
+- `CountExecutionSimulation.lean` proves that every finite-fuel concrete
+  frontier is paired with the corresponding count-only frontier.
+- `PetriTransitionBoundary.lean` expresses each function/branch count update
+  as a fixed input/output vector transition. Constant requirements are
+  read-and-return weights; variable and error requirements are consumable
+  weights. Eligibility and transition firing are monotone under component-wise
+  increases in artifact supply.
+- `FinitePlaceBoundary.lean` defines the fixed artifact universe of a
+  program as its initial input artifacts together with artifacts in its
+  static output branches. Every finite-fuel count-only execution remains
+  supported by that finite universe.
+
+This is a finite-place, monotone vector-transition characterization of the
+current abstract execution semantics, subject to the runtime identity
+invariant. It also proves a scoped obstruction: count-based eligibility
+cannot implement an exact zero-test, and an already-enabled inferred
+continuation cannot be disabled by adding artifact occurrences. The
+`completed` fallback is a terminal classification when no destination is
+enabled; it is not an executable negative-guard branch.
+
+The abstraction intentionally forgets token order, concrete occurrence IDs,
+cardinality, and expansion metadata. The bisimulation shows that those fields
+cannot affect control or future artifact-count states when the identity
+invariant holds. This substantially narrows the possible encoding mechanisms.
+It is not yet a general impossibility theorem: a representation of arbitrary
+lambda terms in finite-place counts has not been ruled out by a formal
+simulation argument, and no Petri-net decidability argument has been imported
+or proved here.
+
 ## Remaining proof obligations
 
 The substitution, alpha-equivalence, and complete beta alpha-invariance
-obligations are now proved. The remaining work concerns execution by Tect.
+obligations are proved. The operational characterization is also proved up
+to the finite-place count abstraction. The remaining work concerns whether
+that abstraction can faithfully represent lambda evaluation.
 
 1. Define a concrete representation of arbitrary lambda terms, including
-   closures and environments, using existing Tect program and token structures.
-2. Formalize and prove the guard, identity, multiplicity, and environment
-   invariants required by that representation.
-3. Define observable results and prove inactive branches cannot introduce
-   spurious results.
-4. Prove a beta-step simulation theorem using only existing Tect transitions.
-5. Prove the converse: every observable Tect result corresponds to the
-   encoded lambda computation.
-6. If no suitable encoding can be constructed, formalize a restricted
-   encoding class and prove impossibility for that class.
+   nested binders, closures, and captured environments, using the existing
+   finite artifact universe and count-only state.
+2. Prove representation invariants for variable binding, environment lookup,
+   application, and closure creation/consumption.
+3. Define observable results and account for all branches, including why
+   inactive or terminal paths cannot produce spurious results.
+4. Prove forward simulation: every lambda beta step can be implemented by
+   existing Tect transitions.
+5. Prove reverse simulation: every observable Tect result corresponds to a
+   valid lambda computation.
+6. If no representation can be constructed, formalize a restricted encoding
+   class and prove its impossibility. Any such result must state the encoding
+   assumptions precisely.
 
 ## Current result and next boundary
 
