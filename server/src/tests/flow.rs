@@ -826,3 +826,80 @@ fn benchmark_rejoining_failure_chain_scaling() {
         );
     }
 }
+
+/// Everything observable about a run except per-path counters and token ids.
+fn observable_run(source: &str, policy: crate::state::MergePolicy) -> (
+    FlowStatus,
+    Vec<String>,
+    std::collections::HashSet<(u32, u32, u32, EdgeRelation)>,
+    Flow,
+) {
+    // Tests run in parallel and `analyze_files` keys its directory by label.
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let label = format!("merge-policy-{}", RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let workspace = analyze_files(&label, &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_merge_policy(policy);
+    let graph = flow.simulate(&workspace.structure);
+    let mut diagnostics: Vec<String> = flow.diagnostics.iter().map(|d| d.message.clone()).collect();
+    diagnostics.sort();
+    let edges = graph.edges.iter()
+        .map(|edge| (edge.from_node_uid, edge.to_node_uid, edge.token.kind.uid(), edge.relation.clone()))
+        .collect();
+    (flow.status, diagnostics, edges, flow)
+}
+
+#[test]
+fn merging_equivalent_states_does_not_change_what_is_reported() {
+    use crate::state::MergePolicy;
+
+    let mut sources: Vec<String> = (1..=6).map(rejoining_failure_chain).collect();
+    sources.push("\
+variable Input
+variable Shared
+variable Result
+function main Input
+    > Shared next Left
+    | Shared next Right
+function Left Shared
+    > Result next Join
+function Right Shared
+    > Result next Join
+function Join Result
+".to_string());
+    sources.push("\
+variable Input
+variable Token
+function main Input
+    > Token next Spin
+function Spin Token
+    > Token next Spin
+".to_string());
+    sources.push("\
+variable Input
+variable Missing
+variable Done
+function main Input
+    > Input next Needs
+function Needs Missing
+    > Done
+".to_string());
+
+    for source in &sources {
+        let (status_none, diagnostics_none, edges_none, _) =
+            observable_run(source, MergePolicy::None);
+        let (status_exact, diagnostics_exact, edges_exact, _) =
+            observable_run(source, MergePolicy::Exact);
+        assert_eq!(status_none, status_exact, "status differs for:\n{source}");
+        assert_eq!(diagnostics_none, diagnostics_exact, "diagnostics differ for:\n{source}");
+        assert_eq!(edges_none, edges_exact, "edges differ for:\n{source}");
+    }
+}
+
+#[test]
+fn merging_makes_a_rejoining_failure_chain_linear() {
+    let source = rejoining_failure_chain(30);
+    let (status, _, _, flow) = observable_run(&source, crate::state::MergePolicy::Exact);
+    assert_eq!(status, FlowStatus::Complete);
+    assert!(flow.metrics.paths_merged > 0);
+    assert!(flow.metrics.analysis_transitions < 500, "{}", flow.metrics.analysis_transitions);
+}
