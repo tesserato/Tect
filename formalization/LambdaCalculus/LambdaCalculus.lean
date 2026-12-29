@@ -298,4 +298,63 @@ theorem AlphaEquivalent.trans
     AlphaEquivalent first third :=
   firstSecond.trans secondThird
 
+
+/--
+Renaming the occurrences bound by an enclosing abstraction preserves the
+bound-name-free representation whenever the new name is absent from the
+renamed body. The environment accounts for any enclosing binders.
+-/
+private theorem alphaNormalize_renameBound
+    (oldName newName : Nat) (environment : List Nat)
+    (term : LambdaTerm)
+    (fresh : newName ∉ allNames term) :
+    alphaNormalize (oldName :: environment) term =
+      alphaNormalize (newName :: environment)
+        (renameBound oldName newName term) := by
+  induction term generalizing environment with
+  | var candidate =>
+      by_cases oldMatch : candidate = oldName
+      · subst candidate
+        simp [alphaNormalize, renameBound, boundIndex?]
+      · have newMatch : candidate ≠ newName := by
+          intro equality
+          subst candidate
+          exact fresh (by simp [allNames])
+        simp [alphaNormalize, renameBound, boundIndex?,
+          oldMatch, newMatch]
+  | lam parameter body ih =>
+      have bodyFresh : newName ∉ allNames body := by
+        intro member
+        exact fresh (by simp [allNames, member])
+      by_cases shadowed : parameter = oldName
+      · subst parameter
+        simp [alphaNormalize, renameBound, ih, bodyFresh]
+      · simp [alphaNormalize, renameBound, shadowed, ih, bodyFresh]
+  | app function argument ihFunction ihArgument =>
+      have functionFresh : newName ∉ allNames function := by
+        intro member
+        exact fresh (by simp [allNames, member])
+      have argumentFresh : newName ∉ allNames argument := by
+        intro member
+        exact fresh (by simp [allNames, member])
+      simp [alphaNormalize, renameBound,
+        ihFunction, ihArgument, functionFresh, argumentFresh]
+
+/--
+Alpha-renaming a binder to a name absent from its body preserves
+alpha-equivalence. This is the equivalence used by capture-avoiding
+substitution when it refreshes a conflicting binder.
+-/
+theorem alpha_equivalent_rename_fresh_binder
+    (oldName newName : Nat) (body : LambdaTerm)
+    (fresh : newName ∉ allNames body) :
+    AlphaEquivalent
+      (.lam oldName body)
+      (.lam newName (renameBound oldName newName body)) := by
+  change
+    alphaNormalize [] (.lam oldName body) =
+      alphaNormalize [] (.lam newName
+        (renameBound oldName newName body))
+  simp [alphaNormalize_renameBound oldName newName [] body fresh]
+
 end Tect.Universality
