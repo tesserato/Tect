@@ -42,6 +42,9 @@ The Lean project uses the standard library only.
 - `Tect/Universality/TokenMatchingBoundary.lean`: checked properties showing
   that empty contracts are unconditionally executable and non-empty contracts
   cannot match an empty pool.
+- `Tect/Universality/TokenMultiplicityBoundary.lean`: checked examples of
+  occurrence multiplicity, including the non-reuse of a constant occurrence
+  within one input match.
 - `LAMBDA_FEASIBILITY.md`: scope and findings of the attempt to encode
   lambda calculus using the existing Tect model.
 - `Tect.lean`: public import entry point.
@@ -95,18 +98,17 @@ input contract matches the runtime token pool. The dual-rail guard theorems
 show that a branch-specific route artifact combined with exactly one of two
 guard tokens can enable one continuation and reject the other.
 
-The token-matching boundary proofs show a complementary limitation: input
-contracts are positive requirements. An empty contract always matches,
-regardless of the pool; a non-empty contract cannot match an empty pool.
-There is no direct input-contract form for “this artifact must be absent”.
-This does not rule out indirect absence tests implemented through an
-invariant-preserving positive encoding (such as a dual-rail guard), but such
-an encoding must prove that its invariant is maintained by every transition.
+The token-matching boundary proofs show that input contracts are positive
+requirements. An empty contract always matches; a non-empty contract cannot
+match an empty pool. There is no direct input-contract form for “this artifact
+must be absent”. Token multiplicity is also significant: one runtime
+occurrence cannot satisfy two repeated requirements, and even a constant
+occurrence cannot be reused within one match because its ID is marked used.
 
-These are local properties, not a complete lambda evaluator. The
-formalization still needs a term/closure representation, an invariant for
-guard tokens, an observation policy for inactive paths, and a beta-step
-simulation proof. The runtime has no first-class closure value or runtime
-substitution operation, but these facts alone do not prove that every
-indirect encoding is impossible. See [LAMBDA_FEASIBILITY.md](LAMBDA_FEASIBILITY.md)
-for the precise scope and remaining proof obligations.
+These facts constrain possible encodings of environments and variable
+occurrences. Any representation based on token multiplicity must respect
+occurrence identity and consumption; any absence-test encoding must maintain
+a positive guard invariant across all transitions. They are local properties,
+not a complete lambda evaluator or an unrestricted impossibility theorem.
+See [LAMBDA_FEASIBILITY.md](LAMBDA_FEASIBILITY.md) for the remaining proof
+obligations.

@@ -51,7 +51,7 @@ The formal results establish:
   combined with one of two guard tokens can enable one downstream function
   and reject the other.
 
-Thus, Tect does not predicate-select which output branches a function creates.
+Tect does not predicate-select which output branches a function creates.
 However, inferred continuation eligibility is state-dependent: a destination
 must match its complete input contract. A restricted conditional dispatch can
 therefore be expressed by combining route artifacts with guard tokens.
@@ -62,7 +62,7 @@ do they define which completed paths count as successful results. Any
 candidate encoding must define its observation relation and prove that
 unintended paths cannot produce spurious results.
 
-## Token matching and absence
+## Token matching and multiplicity
 
 The input matcher is a positive contract matcher. For each required token it
 searches the available pool for an occurrence with the required artifact ID
@@ -71,29 +71,36 @@ then checks the artifact declaration and continues. Constants remain in the
 pool but an occurrence cannot satisfy two requirements in the same match;
 variables and errors are consumed.
 
-The new `TokenMatchingBoundary.lean` results establish:
+The `TokenMatchingBoundary.lean` results establish:
 
 - An empty input contract always matches, independently of the pool.
 - A function with an empty input contract is always eligible for inferred
   continuation, independently of the pool.
 - A non-empty contract cannot match an empty pool.
 
-These results establish that there is no direct negative input requirement
-meaning “artifact X must be absent”. A required artifact's absence makes the
-match fail; absence is not itself a successful guard condition.
+There is no direct negative input requirement meaning “artifact X must be
+absent”. A required artifact's absence makes the match fail; absence is not
+itself a successful guard condition.
 
-This is a local limitation, not a proof that Tect cannot encode absence tests.
-The dual-rail example is one possible workaround: represent a Boolean state by
-exactly one of two positive guard tokens, then require the appropriate token.
-But this shifts the burden to an invariant: the encoding must prove that
-exactly one rail exists initially and that every transition preserves that
-property. Without that invariant, both continuations might be enabled or
-neither might be enabled.
+The `TokenMultiplicityBoundary.lean` results establish:
 
-The current matching code also chooses the first matching occurrence for each
-requirement and tracks used occurrence IDs. Any representation based on
-multiplicity must account for this exact behavior, including uniqueness of
-runtime occurrence IDs and constant-token reuse restrictions.
+- One variable occurrence cannot satisfy two repeated requirements because
+  the first match consumes it.
+- Two distinct variable occurrences can satisfy two repeated requirements.
+- One constant occurrence cannot satisfy two repeated requirements either:
+  constants remain in the pool, but their occurrence IDs are marked used
+  during a single match.
+
+Thus multiplicity is a resource constraint, not merely a count annotation.
+Any representation of variable bindings or environments using repeated
+requirements must account for occurrence identity, consumption, and the
+special constant reuse rule.
+
+These results do not rule out indirect absence tests. The dual-rail example
+represents a Boolean state by exactly one of two positive guard tokens and
+requires the appropriate token. Such an encoding must prove that exactly one
+rail exists initially and that every transition preserves that invariant.
+Without it, both continuations might be enabled or neither might be enabled.
 
 ## Indirect encodings: open obligations
 
@@ -109,7 +116,7 @@ Such an encoding must define:
    arguments are represented without runtime closure values.
 3. How application and capture-avoiding substitution are implemented solely
    through existing Tect transitions.
-4. How guard-token invariants are initialized and preserved.
+4. How guard-token and multiplicity invariants are initialized and preserved.
 5. How inactive branch paths are treated and why they cannot produce
    spurious observable results.
 6. A beta-step simulation theorem, plus a converse/no-spurious-results
@@ -124,13 +131,14 @@ the correct body and environment.
 ## Feasibility result
 
 A faithful encoding of higher-order lambda terms has not been established.
-The current results identify three concrete properties:
+The current results identify four concrete properties:
 
 1. Output branch construction is independent of runtime state.
 2. Continuation eligibility is state-dependent and can implement restricted
    conditional dispatch with positive guard tokens.
-3. Input contracts do not directly express negative requirements; any
-   absence-test encoding must use an invariant-preserving representation.
+3. Input contracts do not directly express negative requirements.
+4. Token occurrence multiplicity and identity constrain how repeated
+   requirements can be satisfied.
 
 No unrestricted impossibility theorem is claimed. The current results
 establish neither computational universality of Tect nor the impossibility of
