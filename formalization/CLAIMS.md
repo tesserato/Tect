@@ -33,6 +33,10 @@ Semantics: the graph-execution line (a `main` entry point, continuations inferre
 - **Decidability or complexity of the checker.** Not yet stated (planned).
 - **That Tect can model any architecture.** Expressiveness for real systems is assessed by case studies, not by a universality theorem; see `SUGGESTIONS.md` on the `suggestions` branch.
 
+## Linking code to the design
+
+The link tags, fingerprints and `check --links` are engineering features of the Rust tool. They are tested, not formalised: they say which names match, not that the code behaves as the contract says.
+
 ## Cost of adding absence guards
 
 Absence guards (inhibitor arcs) would make the model universal. They are not in the language, because reachability-style questions about a program would then be undecidable in general (the two-counter compilation above is exactly such a reduction), and exact answers, including exact cost, could not be promised. Any future proposal to add them must weigh that cost.

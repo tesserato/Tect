@@ -118,7 +118,7 @@ does not invent sizes or claim to execute component invocations.
 ### Guidance and CI
 
 Diagnostics for something missing or unfinished carry a stable code
-(`blocked`, `conflict`, `implicit-product`, `zip-size-mismatch`, `unreachable`, `runs-after-failure`, `unhandled-error`, `unused-symbol`, `loop`, `incomplete`, `no-main`)
+(`blocked`, `conflict`, `implicit-product`, `zip-size-mismatch`, `unreachable`, `runs-after-failure`, `unhandled-error`, `unused-symbol`, `loop`, `incomplete`, `no-main`, and the link codes `link-unmapped`, `link-orphan`, `link-duplicate`, `link-outdated`)
 and a `help:` line saying what to add. `tect check --deny-warnings` also fails
 on warnings, for CI.
 
@@ -150,6 +150,21 @@ produced by an expanded function sets the size of the next expansion. A loop
 that can be reached has no bound and is reported with the functions in it. The
 unit is function applications, not running time, because the analyzer cannot see
 inside a component. The same data is in the `cost` field of the JSON export.
+
+### Linking code
+
+A comment above the code ties it to the design, in any language:
+
+```rust
+// tect: function Parse #3fa91c20
+fn parse(raw: RawFile) -> Result<Page, BadMarkdown> { ... }
+```
+
+`tect check system.tect --links src` reports functions with no code, tags that
+name nothing in the design, duplicates, and code written against an older contract
+(the optional `#` fingerprint). `tect links system.tect src` lists each function
+and where it lives, and `--accept` records the current contract after you reviewed
+the code. See [docs/links/TAGS.md](docs/links/TAGS.md).
 
 ### 5. Examples
 
