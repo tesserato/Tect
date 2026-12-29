@@ -580,32 +580,110 @@ impl Workspace {
 
         let mut produces = Vec::new();
         let mut branch_next = HashMap::new();
-        // Each output branch can independently select its control successor.
+        let mut branch_guards = HashMap::new();
+        let mut branch_consumes = HashMap::new();
+        // Each output line is an alternative with optional guards, effects, and continuation.
         if let Some(outputs_pair) = inner.next() {
             if outputs_pair.as_rule() == Rule::func_outputs {
                 for (i, line) in outputs_pair.into_inner().enumerate() {
-                    let mut line_inner = line.into_inner();
-                    let list = line_inner.next().unwrap();
-                    produces.push(self.resolve_tokens(
-                        list,
-                        file_id,
-                        func_ctx,
-                        &format!("out_{}", i),
-                    ));
+                    let mut line_outputs = Vec::new();
+                    let mut line_guards = Vec::new();
+                    let mut line_consumes = Vec::new();
 
-                    if let Some(next_clause) = line_inner.next() {
-                        let mut next_inner = next_clause.into_inner();
-                        let _keyword = next_inner.next();
-                        if let Some(target_pair) = next_inner.next() {
-                            let span = self.map_span(&target_pair, file_id);
-                            branch_next.insert(i, BranchTarget {
-                                function_name: target_pair.as_str().to_string(),
-                                span,
-                            });
+                    for clause in line.into_inner() {
+                        match clause.as_rule() {
+                            Rule::token_list => {
+                                line_outputs.extend(self.resolve_tokens(
+                                    clause,
+                                    file_id,
+                                    func_ctx,
+                                    &format!("out_{}", i),
+                                ));
+                            }
+                            Rule::branch_guard => {
+                                let mut guard_inner = clause.into_inner();
+                                let _when = guard_inner.next();
+                                let condition = guard_inner.next().unwrap();
+                                let artifact_pair = guard_inner.next().unwrap();
+                                let artifact_name = artifact_pair.as_str();
+                                let span = self.map_span(&artifact_pair, file_id);
+                                if let Some(kind) = self.structure.artifacts.get(artifact_name) {
+                                    self.add_occurrence(kind.uid(), span);
+                                    let guard = match condition.as_rule() {
+                                        Rule::kw_absent => ArtifactGuard::Absent(kind.uid()),
+                                        Rule::kw_present => ArtifactGuard::Present(kind.uid()),
+                                        _ => {
+                                            self.report_error(
+                                                file_id,
+                                                Some(self.map_span(&condition, file_id)),
+                                                "Unsupported branch guard.".to_string(),
+                                            );
+                                            continue;
+                                        }
+                                    };
+                                    line_guards.push(guard);
+                                } else {
+                                    self.report_error(
+                                        file_id,
+                                        Some(span),
+                                        format!(
+                                            "Undefined artifact in branch guard: '{}'.",
+                                            artifact_name
+                                        ),
+                                    );
+                                }
+                            }
+                            Rule::branch_consume_clause => {
+                                for part in clause.into_inner() {
+                                    if part.as_rule() == Rule::token_list {
+                                        line_consumes.extend(self.resolve_tokens(
+                                            part,
+                                            file_id,
+                                            func_ctx,
+                                            &format!("branch_in_{}", i),
+                                        ));
+                                    }
+                                }
+                            }
+                            Rule::next_clause => {
+                                let mut next_inner = clause.into_inner();
+                                let _keyword = next_inner.next();
+                                if let Some(target_pair) = next_inner.next() {
+                                    let span = self.map_span(&target_pair, file_id);
+                                    branch_next.insert(i, BranchTarget {
+                                        function_name: target_pair.as_str().to_string(),
+                                        span,
+                                    });
+                                }
+                            }
+                            _ => {}
                         }
+                    }
+
+                    produces.push(line_outputs);
+                    if !line_guards.is_empty() {
+                        branch_guards.insert(i, line_guards);
+                    }
+                    if !line_consumes.is_empty() {
+                        branch_consumes.insert(i, line_consumes);
                     }
                 }
             }
+        }
+
+        // Guarded branches are state transitions: their guards must be checked
+        // against the pre-state, before the function's ordinary input effects.
+        // Keep the first implementation unambiguous by requiring guarded
+        // functions to express all input effects at branch level.
+        if !branch_guards.is_empty() && !consumes.is_empty() {
+            self.report_error(
+                file_id,
+                Some(self.map_span(&name_p, file_id)),
+                format!(
+                    "Function '{}' cannot combine ordinary inputs with guarded branches;                      move the transition inputs into branch-level consume clauses.",
+                    name
+                ),
+            );
         }
 
         if let Some(func) = self.structure.catalog.get_mut(name) {
@@ -613,6 +691,8 @@ impl Workspace {
             f.consumes = consumes;
             f.produces = produces;
             f.branch_next = branch_next;
+            f.branch_guards = branch_guards;
+            f.branch_consumes = branch_consumes;
         }
 
         // Resolve explicit branch targets independently of the outputs.
