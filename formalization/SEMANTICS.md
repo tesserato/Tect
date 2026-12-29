@@ -82,8 +82,10 @@ represented component, observe its behavior, or determine which branch a
 real implementation would select.
 
 The small-step analysis model permits cycles. Bounded analysis distinguishes
-a settled frontier from an incomplete frontier. A repeated abstract state or
-an exhausted analysis budget leaves the result incomplete; it is not evidence
+a settled frontier from an incomplete frontier. A repeated abstract state is
+explored once and reported as a loop warning: the analysis stays complete, and the
+loop is not evidence of termination. An exhausted analysis budget leaves the result
+incomplete; it is not evidence
 that the architecture terminates.
 
 A blocked path means that the analyzer cannot establish a required contract

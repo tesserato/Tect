@@ -5,7 +5,7 @@ Tect is a minimal (only 7 keywords), type-safe language for software architectur
 ## Features
 
 - **Architecture as Code**: Define systems using a minimal, declarative syntax with only **7 keywords** (`constant`, `variable`, `error`, `group`, `function`, `import`, `next`).
-- **Graph Execution**: A root `main` function seeds execution. Data dependencies are inferred from contracts; branch-specific `next` targets constrain control continuation. Cycles are allowed and bounded analysis reports when it cannot settle.
+- **Graph Execution**: A root `main` function seeds execution. Data dependencies are inferred from contracts; branch-specific `next` targets constrain control continuation. Cycles are allowed: a loop is reported as a warning, and the analysis reports when a budget stops it before it can settle. Equivalent execution states are explored once; `--explore-all-paths` explores every path instead.
 - **Live Visualization**: Interactive force-directed graphs to explore complex systems.
 - **Universal Export**: Generate artifacts for any use case:
   - **HTML**: Interactive web graph with physics controls.
