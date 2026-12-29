@@ -497,4 +497,46 @@ theorem matchInputs_success_ignores_cardinality_assignment
     (available.map (reassignRuntimeCardinality cardinalityForId))
     used sameEligible
 
+
+private def reassignStateCardinality
+    (cardinalityForId : TokenId → Cardinality) (state : State) : State :=
+  { state with
+    available := state.available.map
+      (reassignRuntimeCardinality cardinalityForId) }
+
+/--
+Function eligibility depends on artifact identity and distinct occurrence
+availability, not on runtime cardinality. Unlike the earlier global-flip
+theorem, this permits every occurrence ID to be assigned either cardinality
+independently.
+-/
+theorem canExecute_ignores_cardinality_assignment
+    (program : Program) (state : State) (function : FunctionDefinition)
+    (cardinalityForId : TokenId → Cardinality) :
+    canExecute program state function =
+      canExecute program
+        (reassignStateCardinality cardinalityForId state) function := by
+  simp [canExecute, reassignStateCardinality,
+    matchInputs_success_ignores_cardinality_assignment]
+
+/--
+The inferred and explicit control targets selected by a branch are invariant
+under arbitrary runtime-cardinality reassignment. Cardinality may still alter
+the expansion flag and output cardinalities, but does not choose continuations.
+-/
+theorem continueFromBranch_controls_ignore_cardinality_assignment
+    (program : Program) (state : State) (branch : OutputBranch)
+    (cardinalityForId : TokenId → Cardinality) :
+    (continueFromBranch program
+        (reassignStateCardinality cardinalityForId state) branch).map
+        (fun configuration => configuration.control) =
+      (continueFromBranch program state branch).map
+        (fun configuration => configuration.control) := by
+  cases next : branch.next with
+  | some target =>
+      rfl
+  | none =>
+      simp [continueFromBranch, next,
+        canExecute_ignores_cardinality_assignment]
+
 end Tect.Universality
