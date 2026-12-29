@@ -57,74 +57,84 @@ The formal results establish:
   do not depend on the runtime token pool.
 - `explicit_continuation_is_direct`: `next` directly supplies a continuation
   target.
-- `guarded_continuation_enabled_by_token` and
-  `guarded_continuation_disabled_without_token`: after a branch has produced
-  an artifact, a downstream function requiring that artifact is a possible
-  continuation when the token is present and is not a continuation when it is
-  absent.
+- `true_guard_selects_left_continuation`,
+  `false_guard_rejects_left_continuation`,
+  `false_guard_selects_right_continuation`, and
+  `true_guard_rejects_right_continuation`: a branch-specific route artifact
+  combined with a dual-rail guard token can enable one downstream function
+  while making the other ineligible.
 
-The last pair is an important qualification. Tect does have state-dependent
-control gating through ordinary input matching. It is therefore inaccurate to
-say that all control-flow selection is state-independent. What is
-state-independent is the list of output branches created by a function.
-Continuation eligibility is state-dependent because `canExecute` checks the
-destination's complete input contract.
+The last results qualify the earlier branch-selection limitation. Tect does
+not choose which output branches a function creates: every declared output
+branch is retained and explored. However, after each branch has produced its
+own route artifact, inferred continuation eligibility is state-dependent.
+Because a destination must match its complete input contract, the presence of
+one guard token can enable a continuation while the absence of its complement
+prevents another continuation. A dual-rail representation (exactly one of
+true/false guard tokens) can therefore implement a restricted conditional
+dispatch using existing transitions.
 
-This gating is not yet a complete conditional construct for lambda evaluation.
-It establishes a way to enable or disable a downstream function based on token
-availability, but not a deterministic, exclusive conditional over arbitrary
-runtime values. A complete encoding must account for what happens to every
-alternative execution path and prove that exactly the intended computation is
-observable.
+This is more expressive than a purely state-independent branch model, and it
+means that conditional dispatch cannot be ruled out merely because every
+output branch is explored. The four theorems establish the local gating
+mechanism, not a full evaluator. They do not prove that the inactive branch
+cannot leave an observable completed path, nor do they define which completed
+paths count as successful results. Those questions must be resolved by any
+candidate encoding's observation relation.
 
 ## Indirect encodings: what has and has not been ruled out
 
-The results rule out a tempting encoding strategy: representing a lambda
-conditional by declaring several output branches and expecting Tect to select
-one branch based on the current token state. The branch-construction layer
-retains every declared output branch.
+The direct interpretation of output alternatives as predicate-selected
+branches is invalid: branch construction does not inspect the runtime state.
+But a more elaborate encoding can combine branch-specific output artifacts
+with state-dependent downstream input matching. The dual-rail example proves
+that this can dispatch to one of two continuations, under the invariant that
+exactly one guard token is present.
 
-A more elaborate encoding could use branch alternatives together with
-state-dependent downstream input matching. The guarded-continuation theorems
-confirm that this mechanism exists. However, because execution explores every
-output branch, such an encoding must prove that unintended branches cannot
-produce spurious results and that the intended continuation is uniquely
-observable. No such proof or general encoding is currently supplied.
+That example does not establish a complete conditional operator for arbitrary
+lambda terms. A faithful encoding must define and prove at least:
+
+1. How the guard tokens are created and how the exactly-one invariant is
+   preserved by every transition.
+2. How inactive branch paths are treated, and why they cannot introduce
+   spurious observable results.
+3. How arbitrary lambda terms, including nested abstractions and
+   function-valued arguments, are represented.
+4. How application and capture-avoiding substitution are simulated by
+   existing Tect transitions.
+5. How every simulated beta step corresponds to Tect execution, and how
+   Tect execution cannot produce an observable result unrelated to the source
+   term.
 
 Other possible representations might use token multiplicities, graph topology,
-or a multi-step protocol. Each would need:
-
-1. A representation relation between arbitrary lambda terms and Tect programs
-   plus runtime states.
-2. An evaluator expressed entirely through existing Tect transitions.
-3. A beta-step simulation theorem.
-4. A proof that all Tect paths preserve the representation and do not add
-   spurious observable results.
-5. A proof that the representation handles nested abstractions and
-   function-valued arguments, not only first-order examples.
+or a multi-step protocol. Each needs an explicit representation relation, an
+evaluator expressed entirely through existing transitions, and a simulation
+proof. No complete encoding of that kind is currently supplied.
 
 The absence of first-class closure values is a limitation of direct
 representation, not by itself a universal impossibility theorem. An indirect
-encoding could represent a closure as a graph plus environment tokens, but the
-existing semantics would still need to demonstrate how application selects
-and executes the correct body and environment.
+encoding could represent a closure as a graph plus environment tokens, but
+the existing semantics would still need to demonstrate how application
+selects and executes the correct body and environment.
 
 ## Feasibility result
 
 A faithful encoding of higher-order lambda terms has not been established.
-The current formal results identify concrete obstacles:
+The current formal results identify concrete obstacles and one useful
+mechanism:
 
 1. Tect tokens do not carry function values or closure environments.
-2. Output branches are all explored rather than predicate-selected at branch
+2. Output branches are all explored rather than selected at branch
    construction.
-3. Downstream function eligibility can depend on token availability, but a
-   complete encoding must control all alternative paths and prove that no
-   spurious result is observable.
+3. State-dependent continuation eligibility can implement restricted
+   conditional dispatch using route and guard tokens.
+4. A complete evaluator still needs a representation invariant, a policy for
+   inactive paths, and a beta-step simulation theorem.
 
 No unrestricted impossibility theorem is claimed. A general impossibility
 claim would require a formal definition of the allowed encoding class. The
-current results prove limitations of direct function-node and branch-selection
-interpretations, while leaving more elaborate encodings open.
+current results establish a conditional-dispatch mechanism, but neither a
+complete lambda encoding nor an impossibility result.
 
 Consequently, the current evidence does not establish that Tect is
 computationally universal. It also does not establish that no possible
@@ -140,10 +150,11 @@ indirect encoding exists.
    using only existing Tect program and token structures.
 4. Define how a Tect execution state represents an arbitrary term, including
    nested abstractions and function-valued arguments.
-5. Prove a beta-step simulation theorem using only existing Tect transitions.
-6. Prove that the encoding does not introduce spurious observable behavior.
-7. If no encoding can be defined, formalize a restricted encoding class and
-   prove impossibility for that class.
+5. Formalize a guard-token invariant and prove it is preserved by the
+   proposed evaluator.
+6. Define observable results and prove inactive branches cannot introduce
+   spurious results.
+7. Prove a beta-step simulation theorem using only existing Tect transitions.
 8. Only after a faithful encoding exists, prove lambda-calculus universality
    and compose it with Tect execution correspondence.
 

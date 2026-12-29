@@ -5,58 +5,115 @@ namespace Tect.Universality
 open Tect
 open Tect.Semantics
 
-private def dispatchArtifact : ArtifactDeclaration :=
-  { id := 1, name := "dispatch", kind := .variable }
-
-private def dispatchRequirement : Token :=
+private def routeLeft : Token :=
   { id := 0, artifact := 1, cardinality := .unitary }
 
-private def dispatchFunction : FunctionDefinition :=
-  { id := 7
-    name := "guarded-continuation"
-    consumes := [dispatchRequirement]
+private def routeRight : Token :=
+  { id := 0, artifact := 2, cardinality := .unitary }
+
+private def guardTrue : Token :=
+  { id := 0, artifact := 3, cardinality := .unitary }
+
+private def guardFalse : Token :=
+  { id := 0, artifact := 4, cardinality := .unitary }
+
+private def guardedArtifacts : List ArtifactDeclaration :=
+  [ { id := 1, name := "left-route", kind := .variable }
+  , { id := 2, name := "right-route", kind := .variable }
+  , { id := 3, name := "true-guard", kind := .variable }
+  , { id := 4, name := "false-guard", kind := .variable } ]
+
+private def leftContinuation : FunctionDefinition :=
+  { id := 10
+    name := "left-continuation"
+    consumes := [routeLeft, guardTrue]
     produces := [] }
 
-private def dispatchProgram : Program :=
-  { artifacts := [dispatchArtifact]
+private def rightContinuation : FunctionDefinition :=
+  { id := 11
+    name := "right-continuation"
+    consumes := [routeRight, guardFalse]
+    produces := [] }
+
+private def guardedProgram : Program :=
+  { artifacts := guardedArtifacts
     groups := []
-    functions := [dispatchFunction]
-    entrypoint := 7 }
+    functions := [leftContinuation, rightContinuation]
+    entrypoint := 10 }
 
-private def dispatchBranch : OutputBranch :=
-  { outputs := [dispatchRequirement], next := none }
+private def leftBranch : OutputBranch :=
+  { outputs := [routeLeft], next := none }
 
-private def dispatchEnabledState : State :=
-  { available := [{ id := 4, artifact := 1, cardinality := .unitary }] }
+private def rightBranch : OutputBranch :=
+  { outputs := [routeRight], next := none }
 
-private def dispatchDisabledState : State :=
-  { available := [] }
+private def leftWithTrue : State :=
+  { available :=
+      [ { id := 20, artifact := 1, cardinality := .unitary }
+      , { id := 21, artifact := 3, cardinality := .unitary } ] }
+
+private def leftWithFalse : State :=
+  { available :=
+      [ { id := 20, artifact := 1, cardinality := .unitary }
+      , { id := 21, artifact := 4, cardinality := .unitary } ] }
+
+private def rightWithTrue : State :=
+  { available :=
+      [ { id := 20, artifact := 2, cardinality := .unitary }
+      , { id := 21, artifact := 3, cardinality := .unitary } ] }
+
+private def rightWithFalse : State :=
+  { available :=
+      [ { id := 20, artifact := 2, cardinality := .unitary }
+      , { id := 21, artifact := 4, cardinality := .unitary } ] }
 
 /--
-A downstream function can be enabled by the presence of a required artifact.
-This is a state-dependent continuation test using the existing input matcher.
+With a true guard token, the left branch enables only the left continuation.
+The branch-specific route artifact and the guard are both required.
 -/
-theorem guarded_continuation_enabled_by_token :
-    (continueFromBranch dispatchProgram dispatchEnabledState dispatchBranch).map
+theorem true_guard_selects_left_continuation :
+    (continueFromBranch guardedProgram leftWithTrue leftBranch).map
       (fun configuration => configuration.control) =
-      [.ready 7] := by
-  simp [continueFromBranch, dispatchProgram, dispatchFunction,
-    dispatchBranch, dispatchEnabledState, dispatchArtifact,
-    dispatchRequirement, hasDataDependency, canExecute, matchInputs,
-    artifactKind?, Program.findArtifact]
+      [.ready 10] := by
+  simp [continueFromBranch, guardedProgram, guardedArtifacts,
+    leftContinuation, rightContinuation, leftWithTrue, leftBranch,
+    routeLeft, routeRight, guardTrue, guardFalse, hasDataDependency,
+    canExecute, matchInputs, artifactKind?, Program.findArtifact]
 
 /--
-The same static branch completes when the required token is absent.
-Thus Tect can gate a continuation through ordinary input matching, even though
-it does not select among output branches at the branch-construction layer.
+With a false guard token, the left branch has no eligible continuation.
 -/
-theorem guarded_continuation_disabled_without_token :
-    (continueFromBranch dispatchProgram dispatchDisabledState dispatchBranch).map
+theorem false_guard_rejects_left_continuation :
+    (continueFromBranch guardedProgram leftWithFalse leftBranch).map
       (fun configuration => configuration.control) =
       [.completed] := by
-  simp [continueFromBranch, dispatchProgram, dispatchFunction,
-    dispatchBranch, dispatchDisabledState, dispatchArtifact,
-    dispatchRequirement, hasDataDependency, canExecute, matchInputs,
-    artifactKind?, Program.findArtifact]
+  simp [continueFromBranch, guardedProgram, guardedArtifacts,
+    leftContinuation, rightContinuation, leftWithFalse, leftBranch,
+    routeLeft, routeRight, guardTrue, guardFalse, hasDataDependency,
+    canExecute, matchInputs, artifactKind?, Program.findArtifact]
+
+/--
+With a false guard token, the right branch enables only the right continuation.
+-/
+theorem false_guard_selects_right_continuation :
+    (continueFromBranch guardedProgram rightWithFalse rightBranch).map
+      (fun configuration => configuration.control) =
+      [.ready 11] := by
+  simp [continueFromBranch, guardedProgram, guardedArtifacts,
+    leftContinuation, rightContinuation, rightWithFalse, rightBranch,
+    routeLeft, routeRight, guardTrue, guardFalse, hasDataDependency,
+    canExecute, matchInputs, artifactKind?, Program.findArtifact]
+
+/--
+With a true guard token, the right branch has no eligible continuation.
+-/
+theorem true_guard_rejects_right_continuation :
+    (continueFromBranch guardedProgram rightWithTrue rightBranch).map
+      (fun configuration => configuration.control) =
+      [.completed] := by
+  simp [continueFromBranch, guardedProgram, guardedArtifacts,
+    leftContinuation, rightContinuation, rightWithTrue, rightBranch,
+    routeLeft, routeRight, guardTrue, guardFalse, hasDataDependency,
+    canExecute, matchInputs, artifactKind?, Program.findArtifact]
 
 end Tect.Universality

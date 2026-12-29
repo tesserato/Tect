@@ -35,10 +35,10 @@ The Lean project uses the standard library only.
   capture-avoiding substitution, compatible beta reduction, and basic
   identity, constant-function, and higher-order reduction examples.
 - `Tect/Universality/TectExpressiveness.lean`: proved properties of branch
-  construction, plus a token-gated continuation example demonstrating
-  state-dependent successor eligibility.
-- `Tect/Universality/LambdaEncodingBoundary.lean`: concrete Lean proofs
-  that a downstream continuation is enabled or disabled by token availability.
+  construction and explicit continuation semantics.
+- `Tect/Universality/LambdaEncodingBoundary.lean`: checked dual-rail guard
+  examples showing how branch-specific route artifacts and token availability
+  enable one downstream continuation and reject the other.
 - `LAMBDA_FEASIBILITY.md`: scope and findings of the attempt to encode
   lambda calculus using the existing Tect model.
 - `Tect.lean`: public import entry point.
@@ -86,16 +86,16 @@ reviewed external theorem dependency) is included.
 
 ## Lambda-calculus feasibility boundary
 
-The lambda-calculus module formalizes the source calculus and representative
-beta reductions. The current semantics constructs every declared output
-branch, but inferred continuation eligibility depends on whether the
-destination's complete input contract matches the runtime token pool. The
-guarded-continuation proof demonstrates this state-dependent gating. It does
-not establish a deterministic conditional evaluator: every output branch is
-still explored, so a candidate encoding must rule out spurious observable
-results across all paths.
+The branch-construction layer explores every declared output branch. However,
+inferred continuation eligibility depends on whether a destination's complete
+input contract matches the runtime token pool. The dual-rail guard theorems
+show that a branch-specific route artifact combined with exactly one of two
+guard tokens can enable one continuation and reject the other.
 
-The runtime also has no first-class closure value or runtime substitution
-operation. These are obstacles to a direct compositional encoding, not an
-unrestricted impossibility proof. See [LAMBDA_FEASIBILITY.md](LAMBDA_FEASIBILITY.md)
+This is a restricted conditional-dispatch mechanism, not yet a complete
+lambda evaluator. The formalization still needs a term/closure representation,
+an invariant for guard tokens, an observation policy for inactive paths, and a
+beta-step simulation proof. The runtime has no first-class closure value or
+runtime substitution operation, but these facts alone do not prove that every
+indirect encoding is impossible. See [LAMBDA_FEASIBILITY.md](LAMBDA_FEASIBILITY.md)
 for the precise scope and remaining proof obligations.
