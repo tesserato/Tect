@@ -298,18 +298,37 @@ inferred function eligibility is monotone under token-pool extension. Ordinary
 positive matching cannot implement a zero-test that becomes disabled when a
 token of the tested artifact is added.
 
-The interleaving result has now been lifted to control selection:
+The interleaving result has now been lifted to a one-step
+execution equivalence:
 
 - `canExecute_artifact_interleaving_invariant`: inferred function eligibility
   is unchanged when tokens are interleaved differently across artifact types,
   provided each artifact's ordered subsequence is preserved.
 - `continueFromBranch_controls_artifact_interleaving_invariant`: the
   control targets selected for one output branch are likewise unchanged.
-  This includes inferred continuations; explicit targets remain direct.
+- `SameExecutionProjection` relates states with the same fresh-ID cursor and
+  identical ordered token subsequences for each artifact. It deliberately
+  forgets global cross-artifact interleaving and `usedConstants`.
+- `executeFunction_preserves_execution_projection` proves that corresponding
+  output-branch states retain this relation.
+- `continueFromBranch_preserves_configuration_projection` lifts it through
+  continuation selection.
+- `stepConfiguration_preserves_configuration_projection` composes those
+  results into a one-step bisimulation: every successor configuration on one
+  side has a corresponding successor on the other, with equal control state
+  and related execution state.
 
-This rules out using *only cross-artifact interleaving* as a control-flow
-encoding. It does not yet establish equivalence of complete successor states
-or show that every possible term representation loses information this way.
+The accumulated `usedConstants` field is excluded because each new input
+match starts with an empty per-match used-ID set; the accumulated field is
+written but not read by the execution matcher. This is a property of the
+current abstract semantics, not an assumption about a possible future engine.
+
+This rules out using *only cross-artifact interleaving* or the accumulated
+constant-use field as computational storage for control flow. It does not
+remove information in the ordered subsequence for an individual artifact:
+token identity, cardinality, and within-artifact order remain represented.
+Nor does it prove that every possible lambda-term representation loses
+information in this quotient.
 
 These results do not prove a complete lambda evaluator or an unrestricted
 impossibility result for indirect encodings.
