@@ -188,4 +188,36 @@ theorem churchZeroTest_source_distinguishes_zero_and_one :
       BetaMulti (.app churchIsZero churchOne) churchFalse :=
   church_zero_test_distinguishes_zero_and_one
 
+/--
+The unary restriction is a special case of a more general statement:
+no pair of component-wise ordered count markings can encode the two
+different outcomes of Church's zero test as reachability of one fixed
+true-result phase from one fixed starting phase.
+-/
+theorem churchZeroTest_impossible_for_ordered_markings
+    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (zeroMarking oneMarking : ArtifactSupplyVector)
+    (ordered : ArtifactSupplyLE zeroMarking oneMarking) :
+    ¬ (CountNetPhaseReachable program sourcePhase trueResultPhase zeroMarking ∧
+        ¬ CountNetPhaseReachable program sourcePhase trueResultPhase oneMarking) := by
+  intro faithful
+  exact faithful.2
+    (CountNetPhaseReachable.monotone
+      program sourcePhase trueResultPhase
+      zeroMarking oneMarking ordered faithful.1)
+
+/--
+Any numeral encoding whose zero marking is component-wise below its one
+marking fails the same fixed-phase Church zero-test observation, regardless
+of how many artifact places are used.
+-/
+theorem churchZeroTest_not_representable_by_ordered_zero_one
+    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (encode : Nat → ArtifactSupplyVector)
+    (zeroBelowOne : ArtifactSupplyLE (encode 0) (encode 1)) :
+    ¬ (CountNetPhaseReachable program sourcePhase trueResultPhase (encode 0) ∧
+        ¬ CountNetPhaseReachable program sourcePhase trueResultPhase (encode 1)) :=
+  churchZeroTest_impossible_for_ordered_markings
+    program sourcePhase trueResultPhase (encode 0) (encode 1) zeroBelowOne
+
 end Tect.Universality
