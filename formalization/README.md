@@ -118,6 +118,21 @@ layouts are ruled out. General lambda-term representation remains unresolved.
 See [TuringMachine/README.md](TuringMachine/README.md) for the current
 two-counter-machine scope and the outstanding reduction obligations.
 
+## Computational-universality track
+
+See [ComputationalUniversality/README.md](ComputationalUniversality/README.md)
+for the constructive guarded-transition extension. It defines finite
+artifact-multiplicity markings, presence/absence guards, atomic
+consume/produce effects, and a finite two-counter-machine compiler. The Lean
+proof establishes exact one-step and finite-fuel correspondence between a
+finite two-counter machine and its compiled guarded architecture.
+
+This is a proof of the formal extension, not yet of the current Tect parser or
+Rust runtime. Concrete syntax, runtime implementation, and a Rust-to-Lean
+refinement remain outstanding. The standard theorem that finite two-counter
+Minsky machines are Turing complete is cited in the track README; it is not
+re-proved in Lean.
+
 ## Graph execution rules
 
 A program has one entry-point function, represented by the function whose
