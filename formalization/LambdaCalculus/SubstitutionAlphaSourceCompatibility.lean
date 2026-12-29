@@ -318,4 +318,40 @@ theorem substitute_respects_alpha_equivalent_source
     (alphaSubstitute name (alphaNormalize [] replacement))
     sourcesEquivalent
 
+
+/--
+Substitution is jointly compatible with alpha-equivalence of both its source
+and replacement when the replacements are binder-safe for the corresponding
+sources. Alpha-equivalent replacements have the same free-variable list, so
+the safety conditions can be transferred across the replacement equivalence.
+-/
+theorem substitute_respects_alpha_equivalent_source_and_replacement
+    (name : Nat)
+    (leftReplacement rightReplacement left right : LambdaTerm)
+    (sourcesEquivalent : AlphaEquivalent left right)
+    (replacementsEquivalent :
+      AlphaEquivalent leftReplacement rightReplacement)
+    (leftSafe :
+      BinderSafeReplacement left leftReplacement)
+    (rightSafe :
+      BinderSafeReplacement right rightReplacement) :
+    AlphaEquivalent
+      (substitute name leftReplacement left)
+      (substitute name rightReplacement right) := by
+  have rightSafeForLeftReplacement :
+      BinderSafeReplacement right leftReplacement := by
+    intro binder member
+    apply rightSafe binder
+    rw [← replacementsEquivalent.freeVariables_eq]
+    exact member
+  have sourceCompatibility :=
+    substitute_respects_alpha_equivalent_source
+      name leftReplacement left right sourcesEquivalent
+      leftSafe rightSafeForLeftReplacement
+  have replacementCompatibility :=
+    substitute_respects_alpha_equivalent_replacement
+      name right leftReplacement rightReplacement
+      replacementsEquivalent rightSafeForLeftReplacement rightSafe
+  exact AlphaEquivalent.trans sourceCompatibility replacementCompatibility
+
 end Tect.Universality

@@ -597,10 +597,16 @@ a fresh binder renaming produces alpha-equivalent terms.
 
 The proof establishes that renaming the enclosing binder commutes with
 substitution under these conditions and that substitution does not introduce
-a name that would invalidate the fresh-binder choice. This is a generator-level
-source compatibility result. A theorem for arbitrary alpha-equivalent source
-terms, without requiring the same single-binder-renaming presentation, is
-still outstanding.
+a name that would invalidate the fresh-binder choice. This is a restricted generator-level result. The separate
+`SubstitutionAlphaSourceCompatibility.lean` development proves
+`substitute_respects_alpha_equivalent_source` for arbitrary alpha-equivalent
+source terms when the replacement is binder-safe for both. It also proves
+`substitute_respects_alpha_equivalent_source_and_replacement`: source and
+replacement may both vary by alpha-equivalence, provided each replacement is
+binder-safe for its corresponding source. This removes the need to present
+source equivalence as one particular binder-renaming step, but it does not
+remove the freshness restriction or establish unrestricted substitution
+compatibility.
 
 ## Count-based matcher abstraction: multi-input characterization
 
