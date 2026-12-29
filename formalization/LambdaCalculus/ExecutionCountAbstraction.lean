@@ -1,4 +1,5 @@
 import LambdaCalculus.ControlCapacityBoundary
+import LambdaCalculus.TokenFreshnessBoundary
 
 namespace Tect.Universality
 
@@ -117,8 +118,7 @@ private theorem list_length_erase_of_mem
           rcases List.mem_cons.mp member with headCase | tailCase
           · exact False.elim (equal headCase.symm)
           · exact tailCase
-        have tailLength :=
-          inductionHypothesis actualInTail
+        have tailLength := inductionHypothesis actualInTail
         have headNotEqual : (head == actual) = false := by
           simp [equal]
         simp [List.erase, headNotEqual, tailLength]
@@ -300,5 +300,151 @@ theorem matchInputs_residual_artifact_supply
                                 simp [artifactConsumableDemand,
                                   artifactDemand_cons,
                                   actualNotMatched, requiredNotMatched]
+
+private theorem artifactSupply_append
+    (artifact : ArtifactId) (left right : List Token) :
+    artifactSupply artifact (left ++ right) =
+      artifactSupply artifact left + artifactSupply artifact right := by
+  simp [artifactSupply, artifactOccurrenceCount,
+    List.filter_append, List.length_append]
+
+private theorem artifactSupply_freshenOutputs
+    (artifact : ArtifactId) (nextId : TokenId) (outputs : List Token) :
+    artifactSupply artifact (freshenOutputs nextId outputs) =
+      artifactSupply artifact outputs := by
+  induction outputs generalizing nextId with
+  | nil =>
+      rfl
+  | cons output rest inductionHypothesis =>
+      simp [freshenOutputs, artifactSupply, artifactOccurrenceCount,
+        inductionHypothesis]
+
+private theorem artifactSupply_adjustedOutputs
+    (artifact : ArtifactId) (expanded : Bool) (outputs : List Token) :
+    artifactSupply artifact (adjustedOutputs expanded outputs) =
+      artifactSupply artifact outputs := by
+  induction outputs with
+  | nil =>
+      rfl
+  | cons output rest inductionHypothesis =>
+      simp [adjustedOutputs, artifactSupply, artifactOccurrenceCount,
+        inductionHypothesis]
+
+/--
+Producing a fixed output branch adds exactly its per-artifact output counts.
+Occurrence-ID freshening and the expansion-cardinality flag do not affect
+this count profile.
+-/
+theorem artifactSupply_produce
+    (artifact : ArtifactId) (state : State)
+    (expanded : Bool) (outputs : List Token) :
+    artifactSupply artifact (produce state expanded outputs).available =
+      artifactSupply artifact state.available +
+        artifactSupply artifact outputs := by
+  simp only [produce]
+  rw [artifactSupply_append]
+  rw [artifactSupply_adjustedOutputs]
+  rw [artifactSupply_freshenOutputs]
+
+private theorem forall₂_map_same
+    {α β : Type} (values : List α)
+    (leftMap rightMap : α → β) (relation : β → β → Prop)
+    (related : ∀ value, relation (leftMap value) (rightMap value)) :
+    List.Forall₂ relation (values.map leftMap) (values.map rightMap) := by
+  induction values with
+  | nil =>
+      simp
+  | cons head tail inductionHypothesis =>
+      simp only [List.map_cons]
+      exact List.Forall₂.cons
+        (related head) (inductionHypothesis related)
+
+/--
+Successful executions of the same function, from states with equal
+per-artifact input supplies, produce corresponding successors. Corresponding
+successors retain the same output branch and have equal artifact supplies.
+
+The states need not have the same token order, occurrence IDs, cardinalities,
+or expansion flag.
+-/
+theorem executeFunction_respects_artifact_supply
+    (program : Program) (left right : State)
+    (function : FunctionDefinition)
+    (sameSupply : SameArtifactSupply left.available right.available)
+    (leftSuccessors rightSuccessors : List (State × OutputBranch))
+    (leftExecution :
+      executeFunction program left function = some leftSuccessors)
+    (rightExecution :
+      executeFunction program right function = some rightSuccessors) :
+    List.Forall₂
+      (fun leftSuccessor rightSuccessor =>
+        leftSuccessor.2 = rightSuccessor.2 ∧
+        SameArtifactSupply leftSuccessor.1.available
+          rightSuccessor.1.available)
+      leftSuccessors rightSuccessors := by
+  unfold executeFunction at leftExecution rightExecution
+  cases leftMatch :
+      matchInputs program function.consumes left.available [] with
+  | none =>
+      simp [leftMatch] at leftExecution
+  | some leftResult =>
+      rcases leftResult with ⟨leftRemaining, leftExpanded, leftConstants⟩
+      cases rightMatch :
+          matchInputs program function.consumes right.available [] with
+      | none =>
+          simp [rightMatch] at rightExecution
+      | some rightResult =>
+          rcases rightResult with
+            ⟨rightRemaining, rightExpanded, rightConstants⟩
+          let leftNextState : State :=
+            { available := leftRemaining
+              usedConstants := leftConstants ++ left.usedConstants
+              nextTokenId := left.nextTokenId }
+          let rightNextState : State :=
+            { available := rightRemaining
+              usedConstants := rightConstants ++ right.usedConstants
+              nextTokenId := right.nextTokenId }
+          let outputBranches :=
+            if function.produces.isEmpty then
+              [{ outputs := [], next := none }]
+            else
+              function.produces
+          have leftBranches :
+              branchSuccessors leftNextState leftExpanded outputBranches =
+                leftSuccessors := by
+            simpa [executeFunction, leftMatch, leftNextState,
+              outputBranches] using leftExecution
+          have rightBranches :
+              branchSuccessors rightNextState rightExpanded outputBranches =
+                rightSuccessors := by
+            simpa [executeFunction, rightMatch, rightNextState,
+              outputBranches] using rightExecution
+          rw [← leftBranches, ← rightBranches]
+          apply forall₂_map_same outputBranches
+            (fun branch =>
+              (produce leftNextState leftExpanded branch.outputs, branch))
+            (fun branch =>
+              (produce rightNextState rightExpanded branch.outputs, branch))
+            (fun leftSuccessor rightSuccessor =>
+              leftSuccessor.2 = rightSuccessor.2 ∧
+                SameArtifactSupply leftSuccessor.1.available
+                  rightSuccessor.1.available)
+          intro branch
+          constructor
+          · rfl
+          · intro artifact
+            rw [artifactSupply_produce, artifactSupply_produce]
+            have leftResidual :=
+              matchInputs_residual_artifact_supply program
+                function.consumes left.available []
+                (leftRemaining, leftExpanded, leftConstants)
+                leftMatch artifact
+            have rightResidual :=
+              matchInputs_residual_artifact_supply program
+                function.consumes right.available []
+                (rightRemaining, rightExpanded, rightConstants)
+                rightMatch artifact
+            simpa [leftNextState, rightNextState,
+              leftResidual, rightResidual, sameSupply artifact]
 
 end Tect.Universality
