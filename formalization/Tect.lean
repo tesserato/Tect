@@ -11,3 +11,4 @@ import LambdaCalculus.GuardDispatchBoundary
 import LambdaCalculus.TokenMatchingBoundary
 import LambdaCalculus.TokenMultiplicityBoundary
 import LambdaCalculus.TokenRepresentationBoundary
+import LambdaCalculus.TokenMonotonicityBoundary
