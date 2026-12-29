@@ -14,13 +14,15 @@ def ArtifactSupplySupported
   ∀ artifact, artifact ∉ universe → supply artifact = 0
 
 /--
-The fixed artifact universe of a program consists of its initial input
-artifacts and every artifact that any static output branch can produce.
-Inputs that are neither initially present nor producible remain permanently
-at zero and do not need to be represented as places.
+The fixed artifact universe of a program consists of artifact identifiers
+appearing in its initial input, any function input contract, or any static
+output branch. This includes referenced but currently unavailable artifacts,
+so every transition vector is supported by the same finite place universe.
 -/
 def programArtifactUniverse (program : Program) : List ArtifactId :=
   (initialConfiguration program).state.available.map Token.artifact ++
+    program.functions.flatMap (fun function =>
+      function.consumes.map Token.artifact) ++
     program.functions.flatMap (fun function =>
       function.produces.flatMap (fun branch =>
         branch.outputs.map Token.artifact))
@@ -44,7 +46,7 @@ private theorem artifactOccurrenceCount_zero_of_notin
       simp [artifactOccurrenceCount, headDifferent,
         inductionHypothesis tailNotPresent]
 
-private theorem artifactSupply_zero_of_notin
+theorem artifactSupply_zero_of_notin
     (artifact : ArtifactId) (tokens : List Token)
     (notPresent : artifact ∉ tokens.map Token.artifact) :
     artifactSupply artifact tokens = 0 := by
@@ -119,11 +121,22 @@ theorem functionOutputBranch_outputs_supported
       simpa [functionOutputBranches, empty] using branchMember
     apply List.mem_append.mpr
     right
+    apply List.mem_append.mpr
+    right
     apply List.mem_flatMap.mpr
     refine ⟨function, functionMember, ?_⟩
     apply List.mem_flatMap.mpr
     refine ⟨branch, branchInFunction, ?_⟩
     exact List.mem_map.mpr ⟨token, tokenMember, rfl⟩
+
+
+/-- Demand is zero for an artifact absent from the input contract. -/
+theorem artifactDemand_zero_of_notin
+    (artifact : ArtifactId) (requirements : List Token)
+    (notPresent : artifact ∉ requirements.map Token.artifact) :
+    artifactDemand artifact requirements = 0 :=
+  artifactSupply_zero_of_notin artifact requirements notPresent
+
 
 private theorem findFunction_member
     (program : Program) (functionId : FunctionId)

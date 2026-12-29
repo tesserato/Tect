@@ -448,4 +448,99 @@ theorem countContinue_completed_iff_no_enabled_dispatch_arc
         program branch candidate supply).mpr predicates
     exact noArc candidate filtered.1 arcEnabled
 
+/--
+The input and output vectors of a function/branch arc are supported by the
+program's finite artifact universe.
+-/
+theorem functionBranchCountNetArc_vectors_supported
+    (program : Program) (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (branch : OutputBranch)
+    (branchMember : branch ∈ functionOutputBranches function) :
+    ArtifactSupplySupported
+        (functionBranchCountNetArc program function branch).transition.input
+        (programArtifactUniverse program) ∧
+      ArtifactSupplySupported
+        (functionBranchCountNetArc program function branch).transition.output
+        (programArtifactUniverse program) := by
+  have consumesSupported : ∀ artifact,
+      artifact ∉ programArtifactUniverse program →
+        artifact ∉ function.consumes.map Token.artifact := by
+    intro artifact notInUniverse member
+    apply notInUniverse
+    apply List.mem_append.mpr
+    apply Or.inl
+    apply List.mem_append.mpr
+    exact Or.inr
+      (List.mem_flatMap.mpr
+        ⟨function, functionMember,
+          List.mem_map.mpr ⟨_, member, rfl⟩⟩)
+  have readOutputSupported : ∀ artifact,
+      artifact ∉ programArtifactUniverse program →
+        artifact ∉ branch.outputs.map Token.artifact := by
+    intro artifact notInUniverse member
+    apply notInUniverse
+    exact functionOutputBranch_outputs_supported
+      program function functionMember branch branchMember
+      _ (List.mem_map.mp member |>.choose_spec.1)
+  constructor
+  · intro artifact notInUniverse
+    change artifactDemand artifact function.consumes = 0
+    exact artifactDemand_zero_of_notin artifact function.consumes
+      (consumesSupported artifact notInUniverse)
+  · intro artifact notInUniverse
+    have readZero : artifactReadDemand program function.consumes artifact = 0 := by
+      unfold artifactReadDemand
+      split
+      · exact artifactDemand_zero_of_notin artifact function.consumes
+          (consumesSupported artifact notInUniverse)
+      · rfl
+    have outputZero : artifactSupply artifact branch.outputs = 0 :=
+      artifactSupply_zero_of_notin artifact branch.outputs
+        (readOutputSupported artifact notInUniverse)
+    change artifactReadDemand program function.consumes artifact +
+      artifactSupply artifact branch.outputs = 0
+    simp [readZero, outputZero]
+
+/-- Every inferred read arc is supported by the finite place universe. -/
+theorem inferredDispatchCountNetArc_vectors_supported
+    (program : Program) (branch : OutputBranch)
+    (candidate : FunctionDefinition)
+    (candidateMember : candidate ∈ program.functions) :
+    ArtifactSupplySupported
+        (inferredDispatchCountNetArc program branch candidate).transition.input
+        (programArtifactUniverse program) ∧
+      ArtifactSupplySupported
+        (inferredDispatchCountNetArc program branch candidate).transition.output
+        (programArtifactUniverse program) := by
+  have consumesSupported : ∀ artifact,
+      artifact ∉ programArtifactUniverse program →
+        artifact ∉ candidate.consumes.map Token.artifact := by
+    intro artifact notInUniverse member
+    apply notInUniverse
+    apply List.mem_append.mpr
+    apply Or.inl
+    apply List.mem_append.mpr
+    exact Or.inr
+      (List.mem_flatMap.mpr
+        ⟨candidate, candidateMember,
+          List.mem_map.mpr ⟨_, member, rfl⟩⟩)
+  constructor <;>
+    intro artifact notInUniverse <;>
+    change artifactDemand artifact candidate.consumes = 0 <;>
+    exact artifactDemand_zero_of_notin artifact candidate.consumes
+      (consumesSupported artifact notInUniverse)
+
+/-- The explicit jump arc has zero input and output weight at every place. -/
+theorem explicitDispatchCountNetArc_vectors_supported
+    (program : Program) (branch : OutputBranch) (target : FunctionId) :
+    ArtifactSupplySupported
+        (explicitDispatchCountNetArc branch target).transition.input
+        (programArtifactUniverse program) ∧
+      ArtifactSupplySupported
+        (explicitDispatchCountNetArc branch target).transition.output
+        (programArtifactUniverse program) := by
+  constructor <;> intro artifact notInUniverse <;>
+    simp [explicitDispatchCountNetArc]
+
 end Tect.Universality
