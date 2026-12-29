@@ -74,10 +74,85 @@ tect build system.tect -o architecture.html
 tect build system.tect -o architecture.tex
 ```
 
-### 4. Examples
+### 4. Collection expansion and complexity
+
+Tect keeps collection sizes out of the language syntax. The architecture
+analyzer cannot inspect component data, so concrete cardinalities can be
+provided as build metadata when known. Output branch indices are zero-based.
+
+For example, if `GenerateParagraphs` produces `[Paragraph]` and
+`GenerateAnnotations` produces `[Annotation]`, the following estimates
+12 combinations for a consumer that requires one `Paragraph` and one
+`Annotation`:
+
+```bash
+tect build system.tect -o architecture.json \
+  --collection-size GenerateParagraphs:0:Paragraph=3 \
+  --collection-size GenerateAnnotations:0:Annotation=4
+```
+
+The JSON graph includes a `complexity` report with static graph size,
+branching, abstract analysis work, and per-consumer Cartesian expansion
+estimates. Missing or ambiguous cardinalities remain unknown; the analyzer
+does not invent sizes or claim to execute component invocations.
+
+### 5. Examples
 
 Some examples are available in the [Examples](https://github.com/tesserato/Tect/tree/main/examples) folder.
 
+## Development
 
+Repository development tasks are available through the Rust task runner:
 
+```bash
+cargo xtask --help
+cargo xtask build
+cargo xtask lint
+cargo xtask lint --fix
+cargo xtask run --input examples/dsbg.tect --output architecture.html
+```
 
+VS Code extension tasks are grouped under `vscode`:
+
+```bash
+cargo xtask vscode package
+cargo xtask vscode install
+cargo xtask vscode update-deps
+```
+
+Packaging builds and stages the server for the host platform. Cross-platform builds
+can use `cargo xtask vscode build-server --target <rust-target>` followed by
+`cargo xtask vscode stage-binary --target <rust-target>`.
+
+Crate release operations are explicit:
+
+```bash
+cargo xtask release inspect
+cargo xtask release prepare
+cargo xtask release publish --confirm-version 0.0.8
+```
+
+The publish command pushes the release branch, publishes the crate, creates the
+version tag, and pushes that tag. It requires a clean working tree and an exact
+version confirmation.
+
+Dependency maintenance has two distinct operations:
+
+- `cargo xtask deps update` runs `cargo update`. It refreshes `Cargo.lock`
+  within the version requirements already declared in the manifests; it does not
+  rewrite those requirements.
+- `cargo xtask deps upgrade` uses Cargo Edit to upgrade the version requirements
+  in `Cargo.toml`, then refreshes `Cargo.lock`. By default it stays within
+  semver-compatible versions. Pass `--incompatible` to allow breaking-version
+  upgrades, or `--dry-run` to preview changes without modifying either file.
+
+Install Cargo Edit once before using `deps upgrade`:
+
+```bash
+cargo install cargo-edit
+```
+
+Rust toolchain updates are separate: `cargo xtask toolchain update`.
+
+`generate_codebase.ps1` remains the dedicated CodeWeaver helper and is not
+managed by xtask.

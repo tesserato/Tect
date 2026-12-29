@@ -5,86 +5,65 @@ namespace Tect.Properties
 open Tect
 open Tect.Semantics
 
-/-- Production never removes a token that was already available. -/
+/-- Production never removes an occurrence that was already available. -/
 theorem produce_preserves_existing_tokens
-    (state : State) (function : FunctionDefinition) (outputs : List Token)
+    (state : State) (expanded : Bool) (outputs : List Token)
     (token : Token) (available : token ∈ state.available) :
-    token ∈ (produce state function outputs).available := by
+    token ∈ (produce state expanded outputs).available := by
   simp [produce, available]
-
-/-- Production preserves the expansion metadata. -/
-theorem produce_preserves_expansion_metadata
-    (state : State) (function : FunctionDefinition) (outputs : List Token) :
-    (produce state function outputs).expandedFunctions =
-      state.expandedFunctions := by
-  rfl
 
 /-- Production allocates one fresh ID for every output occurrence. -/
 theorem produce_advances_token_supply
-    (state : State) (function : FunctionDefinition) (outputs : List Token) :
-    (produce state function outputs).nextTokenId =
+    (state : State) (expanded : Bool) (outputs : List Token) :
+    (produce state expanded outputs).nextTokenId =
       state.nextTokenId + outputs.length := by
   simp [produce]
 
 /-- A single output receives the state's next fresh occurrence ID. -/
 theorem produce_single_output_gets_fresh_id
-    (state : State) (function : FunctionDefinition) (output : Token) :
-    (produce state function [output]).available =
+    (state : State) (expanded : Bool) (output : Token) :
+    (produce state expanded [output]).available =
       state.available ++
-        adjustedOutputs state function [{ output with id := state.nextTokenId }] := by
+        adjustedOutputs expanded [{ output with id := state.nextTokenId }] := by
   simp [produce, freshenOutputs]
 
 /-- Production preserves the record of constants used by earlier steps. -/
 theorem produce_preserves_used_constants
-    (state : State) (function : FunctionDefinition) (outputs : List Token) :
-    (produce state function outputs).usedConstants = state.usedConstants := by
+    (state : State) (expanded : Bool) (outputs : List Token) :
+    (produce state expanded outputs).usedConstants = state.usedConstants := by
   rfl
 
-/-- If a function is not expanded, production preserves output cardinalities. -/
-theorem unexpanded_outputs_keep_cardinality
-    (state : State) (function : FunctionDefinition) (outputs : List Token)
-    (notExpanded : function.id ∉ state.expandedFunctions) :
-    adjustedOutputs state function outputs = outputs := by
-  simp [adjustedOutputs, notExpanded]
+/-- An unexpanded application preserves its output cardinalities. -/
+theorem unexpanded_outputs_keep_cardinality (outputs : List Token) :
+    adjustedOutputs false outputs = outputs := by
+  simp [adjustedOutputs]
 
-/-- Every output of an expanded function is represented as a collection. -/
-theorem expanded_outputs_are_collections
-    (state : State) (function : FunctionDefinition) (outputs : List Token)
-    (expanded : function.id ∈ state.expandedFunctions) :
-    adjustedOutputs state function outputs =
+/-- Outputs of this expanded application are represented as collections. -/
+theorem expanded_outputs_are_collections (outputs : List Token) :
+    adjustedOutputs true outputs =
       outputs.map (fun token => { token with cardinality := Cardinality.collection }) := by
-  simp [adjustedOutputs, expanded]
+  simp [adjustedOutputs]
 
 /--
-Every branch successor retains all tokens that were present before
+Every branch successor retains all occurrences that were present before
 production. Each branch has its own output set and continuation target.
 -/
 theorem branch_successor_preserves_existing_tokens
-    (state : State) (function : FunctionDefinition)
+    (state : State) (expanded : Bool)
     (branches : List OutputBranch) (successor : State × OutputBranch)
-    (isSuccessor : successor ∈ branchSuccessors state function branches)
+    (isSuccessor : successor ∈ branchSuccessors state expanded branches)
     (token : Token) (available : token ∈ state.available) :
     token ∈ successor.1.available := by
   rcases List.mem_map.mp isSuccessor with ⟨branch, _, successorEq⟩
   subst successor
   exact produce_preserves_existing_tokens
-    state function branch.outputs token available
-
-/-- Branching preserves expansion metadata in every successor pool. -/
-theorem branch_successor_preserves_expansion_metadata
-    (state : State) (function : FunctionDefinition)
-    (branches : List OutputBranch) (successor : State × OutputBranch)
-    (isSuccessor : successor ∈ branchSuccessors state function branches) :
-    successor.1.expandedFunctions = state.expandedFunctions := by
-  rcases List.mem_map.mp isSuccessor with ⟨branch, _, successorEq⟩
-  subst successor
-  rfl
+    state expanded branch.outputs token available
 
 /-- Branching preserves the used-constant record in every successor pool. -/
 theorem branch_successor_preserves_used_constants
-    (state : State) (function : FunctionDefinition)
+    (state : State) (expanded : Bool)
     (branches : List OutputBranch) (successor : State × OutputBranch)
-    (isSuccessor : successor ∈ branchSuccessors state function branches) :
+    (isSuccessor : successor ∈ branchSuccessors state expanded branches) :
     successor.1.usedConstants = state.usedConstants := by
   rcases List.mem_map.mp isSuccessor with ⟨branch, _, successorEq⟩
   subst successor
@@ -92,9 +71,9 @@ theorem branch_successor_preserves_used_constants
 
 /-- A branch successor retains exactly the output branch's control target. -/
 theorem branch_successor_preserves_target
-    (state : State) (function : FunctionDefinition)
+    (state : State) (expanded : Bool)
     (branches : List OutputBranch) (successor : State × OutputBranch)
-    (isSuccessor : successor ∈ branchSuccessors state function branches) :
+    (isSuccessor : successor ∈ branchSuccessors state expanded branches) :
     ∃ branch, branch ∈ branches ∧ successor.2 = branch := by
   rcases List.mem_map.mp isSuccessor with ⟨branch, branchIn, successorEq⟩
   subst successor

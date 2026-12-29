@@ -2,7 +2,7 @@ namespace Tect
 
 /-- Stable identity of an artifact declaration. -/
 abbrev ArtifactId := Nat
-/-- Stable identity of a token occurrence in a contract or runtime pool. -/
+/-- Stable identity of an abstract artifact occurrence in a contract or analysis pool. -/
 abbrev TokenId := Nat
 /-- Stable identity of a function definition. -/
 abbrev FunctionId := Nat
@@ -38,11 +38,11 @@ structure GroupDefinition where
   deriving DecidableEq, Repr
 
 /--
-A token occurrence in a function contract or execution pool.
+An abstract artifact occurrence in a function contract or analysis pool.
 
 Tect matches occurrences by `artifact`; `id` distinguishes occurrences,
 and `cardinality` carries the unitary/collection information used by flow
-expansion.
+expansion. The identity does not represent an artifact value.
 -/
 structure Token where
   id : TokenId
@@ -80,23 +80,22 @@ structure Program where
   entrypoint : FunctionId
   deriving Repr
 
-/-- The cumulative runtime pool. -/
+/-- The abstract occurrence pool for one analyzed path. -/
 structure State where
   available : List Token
-  expandedFunctions : List FunctionId := []
   usedConstants : List TokenId := []
   /-- Next fresh occurrence identifier, strictly above initial input IDs. -/
   nextTokenId : TokenId := 0
   deriving Repr
 
-/-- Whether execution is ready to invoke a function or has reached an outcome. -/
+/-- Whether analysis is ready to examine a function or has reached an outcome. -/
 inductive ControlState where
   | ready (functionId : FunctionId)
   | completed
   | blocked (functionId : FunctionId)
   deriving DecidableEq, Repr
 
-/-- One path in the graph-driven execution. -/
+/-- One path in the graph-driven abstract analysis. -/
 structure Configuration where
   control : ControlState
   state : State

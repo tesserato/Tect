@@ -27,3 +27,4 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: formalization
+          use-github-cache: false

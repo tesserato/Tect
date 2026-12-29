@@ -10,7 +10,7 @@ def artifactKind? (program : Program) (artifactId : ArtifactId) :
   (program.findArtifact artifactId).map (fun artifact => artifact.kind)
 
 /--
-The pool effect of matching one token occurrence.
+The abstract pool effect of matching one artifact occurrence.
 
 Constants are read-only: they remain in the pool. Variables and errors are
 consumable: one matching occurrence is erased.
@@ -35,7 +35,7 @@ theorem consumeMatched_error (available : List Token) (actual : Token) :
   simp [consumeMatched]
 
 /--
-Match a function's inputs against the cumulative available pool.
+Match a function's inputs against the available abstract occurrence pool.
 
 The `used` accumulator prevents one available occurrence from satisfying two
 inputs, including repeated constant inputs. Constants remain in the pool after
@@ -78,59 +78,51 @@ def matchInputs (program : Program) :
                     )
 
 /--
-When a function has previously been expanded, outputs from later invocations
-are marked as collections. This preserves Tect's cardinality/expansion
-semantics; it is not a general-purpose list type.
+Outputs of this particular expanded application are represented as collections.
+An unrelated application of the same function does not inherit this property.
+This is Tect's cardinality marker, not a general-purpose list type.
 -/
-def adjustedOutputs (state : State) (function : FunctionDefinition)
-    (outputs : List Token) : List Token :=
+def adjustedOutputs (expanded : Bool) (outputs : List Token) : List Token :=
   outputs.map (fun token =>
-    if state.expandedFunctions.contains function.id then
+    if expanded then
       { token with cardinality := .collection }
     else
       token)
 
 /--
-Assign fresh occurrence IDs to one invocation's outputs. Contract token IDs
-identify declaration slots; runtime token IDs identify individual produced
-occurrences and must not be reused when a function is invoked again.
+Assign fresh abstract occurrence IDs to one logical application's outputs.
+Contract token IDs identify declaration slots; analysis occurrence IDs
+distinguish separately produced occurrences and are not artifact values.
 -/
 def freshenOutputs (nextId : TokenId) : List Token → List Token
   | [] => []
   | token :: rest =>
       { token with id := nextId } :: freshenOutputs (nextId + 1) rest
 
-/-- Largest token occurrence ID plus one, used to seed fresh output IDs. -/
+/-- Largest abstract occurrence ID plus one, used to seed fresh output IDs. -/
 def nextTokenIdAfter (tokens : List Token) : TokenId :=
   tokens.foldl (fun nextId token => max nextId (token.id + 1)) 0
 
-/-- Add one branch's outputs to the cumulative pool with fresh occurrence IDs. -/
-def produce (state : State) (function : FunctionDefinition)
-    (outputs : List Token) : State :=
+/-- Add one branch's outputs to an abstract path pool with fresh occurrence IDs. -/
+def produce (state : State) (expanded : Bool) (outputs : List Token) : State :=
   let freshOutputs := freshenOutputs state.nextTokenId outputs
   { state with
-    available := state.available ++ adjustedOutputs state function freshOutputs
+    available := state.available ++ adjustedOutputs expanded freshOutputs
     nextTokenId := state.nextTokenId + outputs.length }
 
 /-- Produce independent successor pools, retaining each branch's control target. -/
-def branchSuccessors (state : State) (function : FunctionDefinition)
+def branchSuccessors (state : State) (expanded : Bool)
     (branches : List OutputBranch) : List (State × OutputBranch) :=
-  branches.map (fun branch => (produce state function branch.outputs, branch))
+  branches.map (fun branch => (produce state expanded branch.outputs, branch))
 
-/-- Execute a function against one pool and produce one successor per output branch. -/
+/-- Analyze a function contract and produce one successor per output branch. -/
 def executeFunction (program : Program) (state : State)
     (function : FunctionDefinition) :
     Option (List (State × OutputBranch)) := do
   let (remaining, triggersExpansion, constantsUsed) ←
     matchInputs program function.consumes state.available []
-  let expandedFunctions :=
-    if triggersExpansion && !(state.expandedFunctions.contains function.id) then
-      function.id :: state.expandedFunctions
-    else
-      state.expandedFunctions
   let nextState : State :=
     { available := remaining
-      expandedFunctions := expandedFunctions
       usedConstants := constantsUsed ++ state.usedConstants
       nextTokenId := state.nextTokenId }
   let outputBranches :=
@@ -138,7 +130,7 @@ def executeFunction (program : Program) (state : State)
       [{ outputs := [], next := none }]
     else
       function.produces
-  pure (branchSuccessors nextState function outputBranches)
+  pure (branchSuccessors nextState triggersExpansion outputBranches)
 
 /--
 A data dependency exists when at least one artifact produced on this branch
@@ -180,7 +172,7 @@ def continueFromBranch (program : Program) (state : State)
         destinations.map (fun candidate =>
           { control := .ready candidate.id, state := state })
 
-/-- One graph-driven transition for one execution path. -/
+/-- One graph-driven transition for one abstract analysis path. -/
 def stepConfiguration (program : Program)
     (configuration : Configuration) : List Configuration :=
   match configuration.control with
@@ -198,7 +190,7 @@ def stepConfiguration (program : Program)
               successors.flatMap (fun (nextState, branch) =>
                 continueFromBranch program nextState branch)
 
-/-- The initial pool is seeded only from the `main` function's input contract. -/
+/-- The initial abstract pool is seeded only from the `main` input contract. -/
 def initialConfiguration (program : Program) : Configuration :=
   match program.findFunction program.entrypoint with
   | none =>
@@ -223,16 +215,16 @@ def runFuel (program : Program) : Nat → List Configuration → List Configurat
   | 0, frontier => frontier
   | fuel + 1, frontier => runFuel program fuel (stepMany program frontier)
 
-/-- Whether a configuration is settled (completed or blocked). -/
+/-- Whether an abstract analysis path is settled (completed or blocked). -/
 def isSettled (configuration : Configuration) : Bool :=
   match configuration.control with
   | .ready _ => false
   | .completed | .blocked _ => true
 
 /--
-Run a bounded analysis. `incomplete` means at least one path still has a
-ready function when the budget is exhausted; it is not a claim of termination
-or nontermination.
+Run bounded architectural analysis. `incomplete` means at least
+one path still has a ready function when the analysis budget is exhausted. It
+is not a claim about component execution or program termination.
 -/
 def runBounded (program : Program) (fuel : Nat) : AnalysisResult :=
   let frontier := runFuel program fuel [initialConfiguration program]

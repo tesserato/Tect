@@ -2,7 +2,9 @@
 
 use super::common::{analyze_files, messages};
 use crate::engine::{Flow, FlowStatus};
-use crate::models::EdgeRelation;
+use crate::models::{hash_name, EdgeRelation};
+use crate::engine::CollectionSource;
+use std::collections::HashMap;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
 fn simulate(label: &str, source: &str) -> (crate::analyzer::Workspace, Flow) {
@@ -221,6 +223,7 @@ function main Input
     let (workspace, flow) = simulate("inferred-fan-out", source);
     assert!(errors(&workspace).is_empty(), "{:?}", errors(&workspace));
     assert_eq!(flow.status, FlowStatus::Complete);
+    assert_eq!(flow.metrics.successor_candidates_probed, 2);
     assert!(flow.pools.iter().any(|pool| pool.variables.iter().any(|token| token.kind.name() == "LeftResult")));
     assert!(flow.pools.iter().any(|pool| pool.variables.iter().any(|token| token.kind.name() == "RightResult")));
 }
@@ -256,4 +259,455 @@ function main Input
         errors(&workspace)
     );
     assert!(flow.nodes.iter().any(|node| node.function.name == "main"));
+}
+
+#[test]
+fn complexity_metrics_separate_static_graph_and_runtime_work() {
+    let source = "\
+variable Input
+variable Start
+variable Result
+function main Input
+    > Start next Produce
+function Produce Start
+    > Result
+";
+    let (_, flow) = simulate("complexity-metrics", source);
+
+    assert_eq!(flow.metrics.static_nodes, 2);
+    assert!(flow.metrics.static_edges >= 1);
+    assert!(flow.metrics.max_static_out_degree >= 1);
+    assert_eq!(flow.metrics.input_contract_slots_indexed, 2);
+    assert_eq!(flow.metrics.output_contract_slots_indexed, 2);
+    assert_eq!(flow.metrics.successor_candidates_probed, 0);
+    assert_eq!(flow.metrics.analysis_transitions, 2);
+    assert_eq!(flow.metrics.abstract_token_occurrences_produced, 2);
+    assert_eq!(flow.metrics.max_pending_executions, 1);
+}
+
+#[test]
+fn known_collection_sizes_report_cartesian_expansion_estimate() {
+    let source = "\
+variable Paragraph
+variable Annotation
+variable Result
+function main
+    > [Paragraph], [Annotation]
+function Combine Paragraph, Annotation
+    > Result
+";
+    let cardinalities = HashMap::from([
+        (
+            CollectionSource {
+                producer_uid: hash_name("main"),
+                branch_index: 0,
+                artifact_uid: hash_name("Paragraph"),
+            },
+            3,
+        ),
+        (
+            CollectionSource {
+                producer_uid: hash_name("main"),
+                branch_index: 0,
+                artifact_uid: hash_name("Annotation"),
+            },
+            4,
+        ),
+    ]);
+    let workspace = analyze_files("cartesian-expansion-estimate", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    let graph = flow.simulate(&workspace.structure);
+
+    assert_eq!(flow.metrics.expansion_estimates.len(), 1);
+    assert_eq!(flow.metrics.expansion_estimates[0].cardinalities, vec![Some(3), Some(4)]);
+    assert_eq!(flow.metrics.expansion_estimates[0].combinations, Some(12));
+    assert_eq!(flow.metrics.expansion_estimates[0].resolution, crate::models::ExpansionResolution::Exact);
+    assert_eq!(flow.metrics.estimated_expansion_combinations, Some(12));
+    let complexity = graph.complexity.expect("graph complexity is serialized");
+    assert_eq!(complexity.expansion_estimates.len(), 1);
+    assert_eq!(complexity.expansion_estimates[0].combinations, Some(12));
+    assert_eq!(complexity.expansion_estimates[0].source_candidate_counts, vec![1, 1]);
+
+    let combine: Vec<_> = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Combine"))
+        .collect();
+    assert_eq!(combine.len(), 12);
+    assert!(combine.iter().all(|invocation|
+        invocation.expansion_group.is_some() && invocation.inputs.len() == 2
+    ));
+    assert!(combine.iter().all(|invocation| {
+        let collection_ids: Vec<_> = invocation.inputs.iter().filter_map(|input| {
+            match input {
+                crate::invocation::InputBinding::CollectionMember { collection, .. } =>
+                    Some(*collection),
+                _ => None,
+            }
+        }).collect();
+        collection_ids.len() == 2 && collection_ids[0] != collection_ids[1]
+    }));
+
+    assert_eq!(graph.expansion_groups.len(), 1);
+    assert_eq!(graph.expansion_groups[0].planned_invocations, Some(12));
+    assert_eq!(
+        graph.expansion_groups[0].status,
+        crate::invocation::ExpansionPlanningStatus::Exact,
+    );
+    assert_eq!(complexity.logical_invocations_derived, 13);
+    assert_eq!(complexity.expanded_invocations_derived, 12);
+}
+
+#[test]
+fn unknown_collection_sizes_remain_symbolic() {
+    let source = "\
+variable Paragraph
+variable Annotation
+variable Result
+function main
+    > [Paragraph], [Annotation]
+function Combine Paragraph, Annotation
+    > Result
+";
+    let workspace = analyze_files("symbolic-expansion-estimate", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true);
+    let graph = flow.simulate(&workspace.structure);
+
+    assert_eq!(flow.metrics.expansion_estimates.len(), 1);
+    assert_eq!(flow.metrics.expansion_estimates[0].cardinalities, vec![None, None]);
+    assert_eq!(flow.metrics.expansion_estimates[0].combinations, None);
+    assert_eq!(flow.metrics.expansion_estimates[0].resolution, crate::models::ExpansionResolution::UnknownCardinality);
+    assert_eq!(flow.metrics.estimated_expansion_combinations, None);
+
+    
+    assert!(graph.logical_invocations.iter()
+        .all(|invocation| invocation.function_uid != hash_name("Combine")));
+    assert_eq!(graph.expansion_groups.len(), 1);
+    assert_eq!(
+        graph.expansion_groups[0].status,
+        crate::invocation::ExpansionPlanningStatus::UnknownCardinality,
+    );
+}
+
+#[test]
+fn ambiguous_collection_producers_do_not_get_combined_implicitly() {
+    let source = "\
+variable Paragraph
+variable Result
+function main
+    > [Paragraph] next ProduceMore
+function ProduceMore
+    > [Paragraph]
+function Combine Paragraph
+    > Result
+";
+    let cardinalities = HashMap::from([(
+        CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Paragraph"),
+        },
+        3,
+    )]);
+    let workspace = analyze_files("separate-collection-instances", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    flow.simulate(&workspace.structure);
+
+    let estimate = flow.metrics.expansion_estimates.iter()
+        .find(|estimate| estimate.consumer_uid == hash_name("Combine"))
+        .expect("Combine should have an expansion estimate");
+    assert_eq!(estimate.source_candidates[0].len(), 2);
+    assert_eq!(estimate.cardinalities, vec![None]);
+    assert_eq!(estimate.combinations, None);
+    assert_eq!(estimate.resolution, crate::models::ExpansionResolution::AmbiguousSources);
+}
+
+#[test]
+fn zero_cardinality_produces_zero_combinations() {
+    let source = "\
+variable Paragraph
+variable Result
+function main
+    > [Paragraph]
+function Combine Paragraph
+    > Result
+";
+    let cardinalities = HashMap::from([(
+        CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Paragraph"),
+        },
+        0,
+    )]);
+    let workspace = analyze_files("empty-collection", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    let graph = flow.simulate(&workspace.structure);
+
+    assert_eq!(flow.metrics.expansion_estimates[0].combinations, Some(0));
+    assert_eq!(flow.metrics.expansion_estimates[0].resolution, crate::models::ExpansionResolution::Exact);
+    assert_eq!(flow.metrics.estimated_expansion_combinations, Some(0));
+    
+    assert_eq!(graph.expansion_groups.len(), 1);
+    assert_eq!(graph.expansion_groups[0].planned_invocations, Some(0));
+    assert_eq!(
+        graph.expansion_groups[0].status,
+        crate::invocation::ExpansionPlanningStatus::Exact,
+    );
+    assert!(graph.logical_invocations.iter()
+        .all(|invocation| invocation.function_uid != hash_name("Combine")));
+}
+
+#[test]
+fn collection_valued_input_binds_the_whole_collection_without_expansion() {
+    let source = "\\
+variable Article
+variable Archive
+function main
+    > [Article]
+function Store [Article]
+    > Archive
+";
+    let cardinalities = HashMap::from([(
+        CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Article"),
+        },
+        3,
+    )]);
+    let workspace = analyze_files("whole-collection-input", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    let graph = flow.simulate(&workspace.structure);
+
+    let store: Vec<_> = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Store"))
+        .collect();
+    assert_eq!(store.len(), 1);
+    assert_eq!(store[0].expansion_group, None);
+    assert!(store[0].inputs.iter().any(|input|
+        matches!(input, crate::invocation::InputBinding::Collection { input_index: 0, .. })
+    ));
+    assert!(graph.expansion_groups.is_empty());
+}
+
+#[test]
+fn invocation_enumeration_budget_marks_analysis_incomplete() {
+    let source = "\\
+variable Article
+variable Annotation
+variable Result
+function main
+    > [Article], [Annotation]
+function Combine Article, Annotation
+    > Result
+";
+    let cardinalities = HashMap::from([
+        (CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Article"),
+        }, 3),
+        (CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Annotation"),
+        }, 4),
+    ]);
+    let workspace = analyze_files("bounded-invocation-expansion", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true)
+        .with_collection_cardinalities(cardinalities)
+        .with_max_expanded_invocations(3);
+    let graph = flow.simulate(&workspace.structure);
+
+    assert_eq!(flow.status, FlowStatus::Incomplete);
+    assert_eq!(graph.expansion_groups.len(), 1);
+    assert_eq!(graph.expansion_groups[0].planned_invocations, Some(12));
+    assert_eq!(
+        graph.expansion_groups[0].status,
+        crate::invocation::ExpansionPlanningStatus::BudgetExceeded,
+    );
+    assert!(graph.logical_invocations.iter()
+        .all(|invocation| invocation.function_uid != hash_name("Combine")));
+}
+
+#[test]
+fn nested_expansion_uses_the_collection_created_by_the_prior_expansion() {
+    let source = "\\
+variable Article
+variable HTML
+variable Summary
+function main
+    > [Article]
+function Render Article
+    > HTML
+function Summarize HTML
+    > Summary
+";
+    let cardinalities = HashMap::from([(
+        CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Article"),
+        },
+        3,
+    )]);
+    let workspace = analyze_files("nested-logical-expansion", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    let graph = flow.simulate(&workspace.structure);
+
+    let render: Vec<_> = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Render"))
+        .collect();
+    let summarize: Vec<_> = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Summarize"))
+        .collect();
+    assert_eq!(render.len(), 3);
+    assert_eq!(summarize.len(), 3);
+    assert_eq!(graph.expansion_groups.len(), 2);
+    assert!(graph.expansion_groups.iter().all(|group|
+        group.status == crate::invocation::ExpansionPlanningStatus::Exact
+            && group.planned_invocations == Some(3)
+    ));
+}
+
+#[test]
+fn graph_json_exposes_complexity_report() {
+    let source = "\
+variable Input
+variable Output
+function main Input
+    > Output
+";
+    let workspace = analyze_files("graph-complexity-json", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true);
+    let graph = flow.simulate(&workspace.structure);
+    let complexity = graph.complexity.as_ref().expect("analyzed graphs expose complexity");
+
+    assert_eq!(complexity.static_function_nodes, 1);
+    assert_eq!(complexity.analysis_transitions, 1);
+    assert_eq!(complexity.abstract_token_occurrences_produced, 1);
+    let json = serde_json::to_value(&graph).expect("graph serializes");
+    assert!(json.get("complexity").is_some());
+}
+
+#[test]
+fn repeated_collection_artifact_inputs_are_not_misreported_as_n_squared() {
+    let source = "\
+variable Item
+variable Result
+function main
+    > [Item]
+function Pair Item, Item
+    > Result
+";
+    let cardinalities = HashMap::from([(
+        CollectionSource {
+            producer_uid: hash_name("main"),
+            branch_index: 0,
+            artifact_uid: hash_name("Item"),
+        },
+        3,
+    )]);
+    let workspace = analyze_files("repeated-collection-input", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    flow.simulate(&workspace.structure);
+
+    let estimate = flow.metrics.expansion_estimates.iter()
+        .find(|estimate| estimate.consumer_uid == hash_name("Pair"))
+        .expect("Pair should have an expansion estimate");
+    assert_eq!(estimate.cardinalities, vec![Some(3), Some(3)]);
+    assert!(estimate.has_repeated_artifact_dimensions);
+    assert_eq!(estimate.combinations, None);
+    assert_eq!(estimate.resolution, crate::models::ExpansionResolution::RepeatedInput);
+}
+
+
+#[test]
+fn cardinality_product_overflow_is_reported_explicitly() {
+    let source = "\
+variable Left
+variable Right
+variable Result
+function main
+    > [Left], [Right]
+function Combine Left, Right
+    > Result
+";
+    let cardinalities = HashMap::from([
+        (
+            CollectionSource {
+                producer_uid: hash_name("main"),
+                branch_index: 0,
+                artifact_uid: hash_name("Left"),
+            },
+            usize::MAX,
+        ),
+        (
+            CollectionSource {
+                producer_uid: hash_name("main"),
+                branch_index: 0,
+                artifact_uid: hash_name("Right"),
+            },
+            2,
+        ),
+    ]);
+    let workspace = analyze_files("cardinality-overflow", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(cardinalities);
+    flow.simulate(&workspace.structure);
+
+    let estimate = flow.metrics.expansion_estimates.iter()
+        .find(|estimate| estimate.consumer_uid == hash_name("Combine"))
+        .expect("Combine should have an expansion estimate");
+    assert_eq!(estimate.combinations, None);
+    assert_eq!(estimate.resolution, crate::models::ExpansionResolution::Overflow);
+    assert_eq!(flow.metrics.estimated_expansion_combinations, None);
+}
+
+#[test]
+#[ignore = "manual graph scaling benchmark; run with --ignored --nocapture"]
+fn benchmark_static_graph_scaling() {
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    for function_count in [100usize, 200, 400] {
+        let mut source = String::from("variable Input\n");
+        for index in 0..=function_count {
+            writeln!(&mut source, "variable T{index}").unwrap();
+        }
+        source.push_str("function main Input\n    > T0 next F0\n");
+        for index in 0..function_count {
+            if index + 1 < function_count {
+                writeln!(
+                    &mut source,
+                    "function F{index} T{index}\n    > T{} next F{}",
+                    index + 1,
+                    index + 1,
+                ).unwrap();
+            } else {
+                writeln!(
+                    &mut source,
+                    "function F{index} T{index}\n    > T{}",
+                    index + 1,
+                ).unwrap();
+            }
+        }
+
+        let started = Instant::now();
+        let workspace = analyze_files(
+            "static-graph-scaling-benchmark",
+            &[("root.tect", &source)],
+            "root.tect",
+        );
+        let mut flow = Flow::new(true);
+        let graph = flow.simulate(&workspace.structure);
+        let elapsed = started.elapsed();
+
+        assert_eq!(flow.metrics.static_nodes, function_count + 1);
+        println!(
+            "functions={}, edges={}, transitions={}, elapsed={:?}",
+            function_count + 1,
+            graph.complexity.as_ref().unwrap().static_dependency_edges,
+            flow.metrics.analysis_transitions,
+            elapsed,
+        );
+    }
 }
