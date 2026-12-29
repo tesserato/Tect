@@ -220,4 +220,40 @@ theorem churchZeroTest_not_representable_by_ordered_zero_one
   churchZeroTest_impossible_for_ordered_markings
     program sourcePhase trueResultPhase (encode 0) (encode 1) zeroBelowOne
 
+/--
+Affine count representation of a unary numeral over any finite or infinite
+set of artifact places: each increment adds a fixed nonnegative vector.
+-/
+def affineChurchSupply
+    (base increment : ArtifactSupplyVector) (value : Nat) :
+    ArtifactSupplyVector :=
+  fun artifact => base artifact + value * increment artifact
+
+/-- Zero's affine marking is below one under component-wise count ordering. -/
+theorem affineChurchSupply_zero_le_one
+    (base increment : ArtifactSupplyVector) :
+    ArtifactSupplyLE
+      (affineChurchSupply base increment 0)
+      (affineChurchSupply base increment 1) := by
+  intro artifact
+  simp [affineChurchSupply]
+
+/--
+No affine multi-place additive encoding of Church numerals can make a fixed
+true-result phase reachable only for zero. This applies regardless of how
+many artifact places carry the unary counter.
+-/
+theorem churchZeroTest_not_representable_by_affine_count_encoding
+    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (base increment : ArtifactSupplyVector) :
+    ¬ (CountNetPhaseReachable program sourcePhase trueResultPhase
+          (affineChurchSupply base increment 0) ∧
+        ¬ CountNetPhaseReachable program sourcePhase trueResultPhase
+          (affineChurchSupply base increment 1)) :=
+  churchZeroTest_impossible_for_ordered_markings
+    program sourcePhase trueResultPhase
+    (affineChurchSupply base increment 0)
+    (affineChurchSupply base increment 1)
+    (affineChurchSupply_zero_le_one base increment)
+
 end Tect.Universality
