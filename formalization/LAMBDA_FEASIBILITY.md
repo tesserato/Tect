@@ -42,7 +42,7 @@ The formal results establish:
 - `branchSuccessors_preserves_branch_order`: every supplied output branch is
   retained in the same order.
 - `branchSuccessors_count`: exactly one successor is created per supplied
-  branch.
+  output branch.
 - `branchSuccessors_shape_independent_of_state`: branch identities and order
   do not depend on the runtime token pool.
 - `explicit_continuation_is_direct`: `next` directly supplies a continuation
@@ -96,11 +96,28 @@ Any representation of variable bindings or environments using repeated
 requirements must account for occurrence identity, consumption, and the
 special constant reuse rule.
 
-These results do not rule out indirect absence tests. The dual-rail example
-represents a Boolean state by exactly one of two positive guard tokens and
-requires the appropriate token. Such an encoding must prove that exactly one
-rail exists initially and that every transition preserves that invariant.
-Without it, both continuations might be enabled or neither might be enabled.
+## Token representation and observational limits
+
+The `TokenRepresentationBoundary.lean` theorems establish a narrow but
+useful limit. For a single input requirement, matching succeeds exactly when
+the pool contains at least one token with the required artifact and that
+artifact has a declaration. The matcher does not inspect the contract token's
+occurrence ID or the candidate runtime token's occurrence ID or cardinality
+when deciding this single-input eligibility question.
+
+This does not mean occurrence IDs and cardinalities are globally irrelevant.
+For multiple requirements, used occurrence IDs enforce distinct matches.
+For a unitary requirement matched against a collection token, cardinality
+triggers expansion. Those mechanisms are resource/control metadata, however,
+not a general data channel: the matcher has no operation that compares an
+occurrence ID with a numeric value encoded in a lambda term, nor does it
+compare two arbitrary occurrence IDs for equality as a term-level operation.
+
+The result is not an impossibility theorem for graph encodings. Static graph
+topology can encode finite structure, and repeated token occurrences can
+encode bounded multiplicity. The unresolved question is whether these
+mechanisms can represent arbitrary, dynamically changing nested syntax and
+environments while preserving lambda application.
 
 ## Indirect encodings: open obligations
 
@@ -131,7 +148,7 @@ the correct body and environment.
 ## Feasibility result
 
 A faithful encoding of higher-order lambda terms has not been established.
-The current results identify four concrete properties:
+The current results identify five concrete properties:
 
 1. Output branch construction is independent of runtime state.
 2. Continuation eligibility is state-dependent and can implement restricted
@@ -139,6 +156,8 @@ The current results identify four concrete properties:
 3. Input contracts do not directly express negative requirements.
 4. Token occurrence multiplicity and identity constrain how repeated
    requirements can be satisfied.
+5. A single input requirement cannot inspect token IDs or cardinality as
+   data-dependent values; it observes artifact presence and declaration.
 
 No unrestricted impossibility theorem is claimed. The current results
 establish neither computational universality of Tect nor the impossibility of
