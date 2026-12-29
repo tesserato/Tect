@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "plugin-api",
+    "plugins/tect-gen-rust",
     "server",
     "xtask",
 ]
