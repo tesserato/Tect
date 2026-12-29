@@ -3,6 +3,7 @@
 //! Defines the core architectural entities, the Intermediate Representation (IR),
 //! and the diagnostic structures used across the compiler pipeline.
 
+use crate::combine::ExpansionExpr;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -82,8 +83,8 @@ pub struct DiagnosticWithContext {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickFix {
     pub title: String,
-    /// Where to insert: a zero-width span.
-    pub at: Span,
+    /// The text to replace; zero-width to insert.
+    pub range: Span,
     pub text: String,
 }
 
@@ -374,37 +375,15 @@ pub struct Function {
     /// Explicit successors keyed by output-branch index.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub branch_next: HashMap<usize, BranchTarget>,
-    /// How several collection inputs combine, when the signature says so.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expansion: Option<ExpansionMode>,
+    /// The inputs the signature combines with `*` or `~`, one expression per
+    /// comma-separated item that has an operator.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expansion: Vec<ExpansionExpr>,
     /// The logical group this function belongs to (if any).
     pub group: Option<Arc<Group>>,
 }
 
-/// How a function combines several collections it takes member by member.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExpansionMode {
-    /// Every combination of members; members are reused across applications.
-    Product,
-    /// Members paired by position; the collections must have the same size.
-    Zip,
-}
-
-impl ExpansionMode {
-    pub fn keyword(self) -> &'static str {
-        match self {
-            Self::Product => "product",
-            Self::Zip => "zip",
-        }
-    }
-}
-
 impl Function {
-    /// The mode in effect: the written one, or `Product` when the signature is silent.
-    pub fn effective_expansion(&self) -> ExpansionMode {
-        self.expansion.unwrap_or(ExpansionMode::Product)
-    }
 
     pub fn new(
         name: String,
@@ -420,7 +399,7 @@ impl Function {
             consumes,
             produces,
             branch_next: HashMap::new(),
-            expansion: None,
+            expansion: Vec::new(),
             group,
         }
     }
@@ -437,7 +416,7 @@ impl Function {
             consumes: Vec::new(),
             produces: Vec::new(),
             branch_next: HashMap::new(),
-            expansion: None,
+            expansion: Vec::new(),
             group,
         }
     }
@@ -470,8 +449,8 @@ pub struct ProgramStructure {
 /// Insertion points in a function's source, for generated edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FunctionLayout {
-    /// Zero-width span right after the function's name.
-    pub name_end: Span,
+    /// The whole input list, without trailing whitespace.
+    pub inputs: Option<Span>,
     /// Zero-width span after the first output branch, if there is one.
     pub first_output_end: Option<Span>,
     /// Zero-width span after the whole definition, outputs included.

@@ -6,11 +6,12 @@
 //! root `main` function and never treats an exhausted budget as success.
 
 use crate::invocation::{
-    combination_count, ArtifactOccurrenceId, CombinationError, CollectionInput, CollectionInstance,
+    ArtifactOccurrenceId, CollectionInput, CollectionInstance,
     CollectionInstanceId, CollectionProducer, ExpansionGroup, ExpansionGroupId,
     ExpansionPlanningStatus, InputBinding, InvocationPlanner, LogicalInvocation,
     LogicalInvocationId,
 };
+use crate::combine::{normalize, top_level_items, CombinationError};
 use crate::cost::{self, Cost, CostGraph, Polynomial, Symbol};
 use crate::usecases;
 use crate::expansion::{estimate_collection_expansions, ExpansionEstimate, SizeVariable};
@@ -430,7 +431,7 @@ fn declare_as_entry_output(structure: &ProgramStructure, artifact: &str) -> Opti
     };
     Some(QuickFix {
         title: format!("Add '{artifact}' to the data '{}' starts with", entry.name),
-        at,
+        range: at,
         text,
     })
 }
@@ -446,7 +447,7 @@ fn handler_stub(
         .find(|candidate| !structure.catalog.contains_key(candidate))?;
     Some(QuickFix {
         title: format!("Add a function '{name}' that handles '{error}'"),
-        at: layout.definition_end,
+        range: layout.definition_end,
         text: format!("\n\nfunction {name} {error}"),
     })
 }
@@ -1131,41 +1132,51 @@ impl Flow {
     }
 
     /// Warns about functions that expand over several collections and do not say how
-    /// the members combine; they are read as `product`.
+    /// they combine; the separate inputs are read as a product.
     fn warn_about_implicit_products(&mut self, structure: &ProgramStructure) {
-        let mut unspecified: Vec<&ExpansionEstimate> = self.metrics.expansion_estimates.iter()
-            .filter(|estimate| estimate.input_artifact_uids.len() >= 2)
-            .collect();
-        unspecified.sort_by_key(|estimate| estimate.consumer_uid);
-        for estimate in unspecified {
+        let mut estimates: Vec<&ExpansionEstimate> = self.metrics.expansion_estimates.iter().collect();
+        estimates.sort_by_key(|estimate| estimate.consumer_uid);
+        for estimate in estimates {
             let Some(function) = structure.catalog.values()
                 .find(|function| function.uid == estimate.consumer_uid)
-                .filter(|function| function.expansion.is_none())
             else {
                 continue;
             };
+            let expanding_items = top_level_items(&function.expansion, function.consumes.len())
+                .iter()
+                .filter(|item| item.inputs().iter().any(|input| estimate.input_indices.contains(input)))
+                .count();
+            if expanding_items < 2 {
+                continue;
+            }
             let mut diagnostic = function_diagnostic(
                 structure,
                 function.uid,
                 format!(
-                    "Implicit product: '{}' expands over {} collections and is applied to every \
-                     combination of their members.",
-                    function.name, estimate.input_artifact_uids.len()
+                    "Implicit product: '{}' expands over {} collections that nothing combines, \
+                     so it is applied to every combination of their members.",
+                    function.name, expanding_items
                 ),
                 DiagnosticSeverity::WARNING,
             )
             .with_code(DiagnosticCode::ImplicitProduct)
-            .with_help(format!(
-                "Write `function {} product ...` to keep every combination (members are reused), \
-                 or `zip` to pair them by position (equal sizes).",
-                function.name
-            ));
-            if let Some(layout) = structure.function_layouts.get(&function.uid) {
-                diagnostic = diagnostic.with_fix(QuickFix {
-                    title: format!("Make '{}' a product of its collections", function.name),
-                    at: layout.name_end,
-                    text: format!(" {}", ExpansionMode::Product.keyword()),
-                });
+            .with_help(
+                "Join the inputs with `*` for every combination (members are reused) or `~` to \
+                 pair them by position (equal sizes); parentheses group, as in `(A ~ B) * C`.",
+            );
+            let layout = structure.function_layouts.get(&function.uid);
+            let every_input_expands = estimate.input_indices.len() == function.consumes.len();
+            if let (Some(Some(inputs)), true, true) =
+                (layout.map(|layout| layout.inputs), function.expansion.is_empty(), every_input_expands)
+            {
+                let names: Vec<&str> = function.consumes.iter().map(|token| token.kind.name()).collect();
+                for (operator, title) in [("*", "Combine every pair (`*`)"), ("~", "Pair by position (`~`)")] {
+                    diagnostic = diagnostic.with_fix(QuickFix {
+                        title: format!("{title} in '{}'", function.name),
+                        range: inputs,
+                        text: names.join(&format!(" {operator} ")),
+                    });
+                }
             }
             self.diagnostics.push(diagnostic);
         }
@@ -1514,8 +1525,20 @@ impl Flow {
                 return (None, None, Some(ExpansionPlanningStatus::UnknownCardinality));
             }
 
-            let mode = function.effective_expansion();
-            let count = match combination_count(mode, &sizes) {
+            let expanding: BTreeSet<usize> =
+                dimensions.iter().map(|(input_index, ..)| *input_index).collect();
+            let size_of: HashMap<usize, usize> = dimensions.iter()
+                .map(|(input_index, .., size)| (*input_index, *size))
+                .collect();
+            let shape = normalize(
+                &top_level_items(&function.expansion, function.consumes.len()),
+                &expanding,
+            );
+            let counted = match &shape {
+                Some(shape) => shape.count(&|index| size_of[&index]),
+                None => Ok(1),
+            };
+            let count = match counted {
                 Ok(count) => count,
                 Err(CombinationError::Overflow) =>
                     return (None, None, Some(ExpansionPlanningStatus::Overflow)),
@@ -1559,7 +1582,7 @@ impl Flow {
             let planner = match InvocationPlanner::new(
                 start_id,
                 function.uid,
-                mode,
+                shape,
                 Some(group_id),
                 ordinary_inputs,
                 collection_inputs,
@@ -1580,7 +1603,7 @@ impl Flow {
             let planner = match InvocationPlanner::new(
                 start_id,
                 function.uid,
-                function.effective_expansion(),
+                None,
                 None,
                 ordinary_inputs,
                 Vec::new(),

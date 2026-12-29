@@ -1,9 +1,10 @@
 //! Static estimates of how many times each function is applied.
 
+use crate::combine::{normalize, top_level_items, CombinationError, ExpansionExpr};
 use crate::cost::{EvalError, Polynomial, Symbol};
 use crate::engine::CollectionSource;
 use crate::models::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// A symbolic estimate for one consumer's collection expansion.
@@ -15,6 +16,8 @@ use std::sync::Arc;
 pub struct ExpansionEstimate {
     pub consumer_uid: u32,
     pub input_artifact_uids: Vec<u32>,
+    /// Positions in the signature of the inputs that expand, parallel to `input_artifact_uids`.
+    pub input_indices: Vec<usize>,
     pub source_candidates: Vec<Vec<CollectionSource>>,
     pub cardinalities: Vec<Option<usize>>,
     pub has_repeated_artifact_dimensions: bool,
@@ -58,6 +61,7 @@ fn size_variable_names(sources: &[(CollectionSource, String, String)]) -> Vec<St
 /// The unitary inputs of a function that are fed by collections.
 struct Dimensions {
     artifact_uids: Vec<u32>,
+    input_indices: Vec<usize>,
     candidates: Vec<Vec<CollectionSource>>,
     has_repeated_artifacts: bool,
 }
@@ -66,10 +70,11 @@ impl Dimensions {
     fn of(function: &Function, sources_by_artifact: &HashMap<u32, Vec<CollectionSource>>) -> Self {
         let mut dimensions = Self {
             artifact_uids: Vec::new(),
+            input_indices: Vec::new(),
             candidates: Vec::new(),
             has_repeated_artifacts: false,
         };
-        for requirement in &function.consumes {
+        for (input_index, requirement) in function.consumes.iter().enumerate() {
             if requirement.cardinality != Cardinality::Unitary {
                 continue;
             }
@@ -83,9 +88,21 @@ impl Dimensions {
                 dimensions.has_repeated_artifacts = true;
             }
             dimensions.artifact_uids.push(requirement.kind.uid());
+            dimensions.input_indices.push(input_index);
             dimensions.candidates.push(candidates.clone());
         }
         dimensions
+    }
+
+    /// How the expanding inputs combine, as the signature writes it.
+    fn shape(&self, function: &Function) -> Option<ExpansionExpr> {
+        let expanding: BTreeSet<usize> = self.input_indices.iter().copied().collect();
+        normalize(&top_level_items(&function.expansion, function.consumes.len()), &expanding)
+    }
+
+    /// Which dimension an input position belongs to.
+    fn dimension_of(&self, input_index: usize) -> Option<usize> {
+        self.input_indices.iter().position(|index| *index == input_index)
     }
 
     fn is_empty(&self) -> bool {
@@ -162,14 +179,14 @@ impl Applications<'_> {
             if dimensions.has_repeated_artifacts || dimensions.has_ambiguous_sources() {
                 return None;
             }
-            let mut sizes = dimensions.candidates.iter()
-                .map(|candidates| self.size_of(candidates[0]));
-            match function.effective_expansion() {
-                // Members are paired by position, so every dimension has the same size.
-                ExpansionMode::Zip => sizes.next().unwrap_or_else(|| Some(Polynomial::one())),
-                ExpansionMode::Product => sizes.try_fold(Polynomial::one(), |product, size| {
-                    Some(product.mul(&size?))
+            let sizes: Vec<Polynomial> = dimensions.candidates.iter()
+                .map(|candidates| self.size_of(candidates[0]))
+                .collect::<Option<_>>()?;
+            match dimensions.shape(function) {
+                Some(shape) => shape.symbolic(&|index| {
+                    dimensions.dimension_of(index).map(|dimension| sizes[dimension].clone())
                 }),
+                None => Some(Polynomial::one()),
             }
         });
         self.visiting.remove(&function_uid);
@@ -273,10 +290,12 @@ pub fn estimate_collection_expansions(
         let has_ambiguous_sources = dimensions.has_ambiguous_sources();
         let invocations = applications.of(consumer.uid);
 
-        let zip_mismatch = consumer.effective_expansion() == ExpansionMode::Zip && {
-            let mut known = resolved_cardinalities.iter().flatten();
-            known.next().is_some_and(|first| known.any(|size| size != first))
-        };
+        let known_sizes: Option<Vec<usize>> = resolved_cardinalities.iter().copied().collect();
+        let zip_mismatch = known_sizes.zip(dimensions.shape(consumer)).is_some_and(|(known, shape)| {
+            shape.count(&|index| {
+                dimensions.dimension_of(index).map_or(0, |dimension| known[dimension])
+            }) == Err(CombinationError::SizeMismatch)
+        });
         let (resolution, combinations) = match &invocations {
             _ if zip_mismatch => (ExpansionResolution::SizeMismatch, None),
             _ if has_ambiguous_sources => (ExpansionResolution::AmbiguousSources, None),
@@ -295,6 +314,7 @@ pub fn estimate_collection_expansions(
         Some(ExpansionEstimate {
             consumer_uid: consumer.uid,
             input_artifact_uids: dimensions.artifact_uids,
+            input_indices: dimensions.input_indices,
             source_candidates: dimensions.candidates,
             cardinalities: resolved_cardinalities,
             has_repeated_artifact_dimensions: dimensions.has_repeated_artifacts,

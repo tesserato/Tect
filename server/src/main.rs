@@ -11,6 +11,7 @@ use tower_lsp::{LspService, Server};
 use crate::export::vis_js;
 
 mod analyzer;
+mod combine;
 mod cost;
 mod engine;
 mod expansion;

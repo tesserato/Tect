@@ -418,11 +418,11 @@ impl LanguageServer for Backend {
                 continue;
             }
             for fix in &diagnostic.fixes {
-                if ws.source_manager.get_uri(fix.at.file_id) != Some(&uri) {
+                if ws.source_manager.get_uri(fix.range.file_id) != Some(&uri) {
                     continue;
                 }
                 let edit = TextEdit {
-                    range: ws.source_manager.resolve_range(fix.at),
+                    range: ws.source_manager.resolve_range(fix.range),
                     new_text: fix.text.clone(),
                 };
                 actions.push(CodeActionOrCommand::CodeAction(CodeAction {

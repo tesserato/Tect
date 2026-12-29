@@ -3,9 +3,9 @@
 //! The planner works only with abstract artifact-occurrence identities. It
 //! does not hold artifact values, invoke components, or manage execution state.
 
-use crate::models::ExpansionMode;
+use crate::combine::{CombinationError, ExpansionExpr};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// Identity of one abstract artifact occurrence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -147,140 +147,16 @@ pub enum InvocationPlanError {
     ZipSizeMismatch,
 }
 
-/// Why the applications of an expanded function could not be counted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CombinationError {
-    Overflow,
-    SizeMismatch,
-}
-
-/// How many applications `mode` makes over collections of the given sizes.
-///
-/// `Product` multiplies the sizes; `Zip` pairs members by position, so every size
-/// must be equal. Zero dimensions describe one ordinary application.
-pub(crate) fn combination_count(
-    mode: ExpansionMode,
-    sizes: &[usize],
-) -> Result<usize, CombinationError> {
-    match mode {
-        ExpansionMode::Product => checked_cartesian_count(sizes).ok_or(CombinationError::Overflow),
-        ExpansionMode::Zip => match sizes.split_first() {
-            None => Ok(1),
-            Some((first, rest)) if rest.iter().all(|size| size == first) => Ok(*first),
-            Some(_) => Err(CombinationError::SizeMismatch),
-        },
-    }
-}
-
-/// Calculates the size of a Cartesian product without overflowing.
-///
-/// Zero dimensions describe one ordinary binding. Any empty dimension makes
-/// the product empty.
-pub(crate) fn checked_cartesian_count(cardinalities: &[usize]) -> Option<usize> {
-    cardinalities
-        .iter()
-        .try_fold(1usize, |product, size| product.checked_mul(*size))
-}
-
-/// Lazy Cartesian product over abstract artifact occurrence identities.
-#[derive(Debug)]
-struct CartesianProduct {
-    dimensions: Vec<Vec<ArtifactOccurrenceId>>,
-    indices: Vec<usize>,
-    started: bool,
-    exhausted: bool,
-}
-
-impl CartesianProduct {
-    fn new(dimensions: Vec<Vec<ArtifactOccurrenceId>>) -> Self {
-        let exhausted = dimensions.iter().any(Vec::is_empty);
-        Self {
-            indices: vec![0; dimensions.len()],
-            dimensions,
-            started: false,
-            exhausted,
-        }
-    }
-
-    fn advance(&mut self) -> bool {
-        for position in (0..self.indices.len()).rev() {
-            self.indices[position] += 1;
-            if self.indices[position] < self.dimensions[position].len() {
-                for reset in position + 1..self.indices.len() {
-                    self.indices[reset] = 0;
-                }
-                return true;
-            }
-        }
-        false
-    }
-}
-
-impl Iterator for CartesianProduct {
-    type Item = Vec<ArtifactOccurrenceId>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.exhausted {
-            return None;
-        }
-
-        if self.started {
-            if !self.advance() {
-                self.exhausted = true;
-                return None;
-            }
-        } else {
-            self.started = true;
-        }
-
-        Some(
-            self.dimensions
-                .iter()
-                .zip(&self.indices)
-                .map(|(dimension, index)| dimension[*index])
-                .collect(),
-        )
-    }
-}
-
-/// Lazy pairing of members by position, for `zip`.
-#[derive(Debug)]
-struct ZippedMembers {
-    dimensions: Vec<Vec<ArtifactOccurrenceId>>,
-    next: usize,
-}
-
-/// The combinations of member occurrences a function is applied to.
-#[derive(Debug)]
-enum Combinations {
-    Product(CartesianProduct),
-    Zip(ZippedMembers),
-}
-
-impl Combinations {
-    fn new(mode: ExpansionMode, dimensions: Vec<Vec<ArtifactOccurrenceId>>) -> Self {
-        match mode {
-            ExpansionMode::Product => Self::Product(CartesianProduct::new(dimensions)),
-            ExpansionMode::Zip => Self::Zip(ZippedMembers { dimensions, next: 0 }),
-        }
-    }
-}
-
-impl Iterator for Combinations {
-    type Item = Vec<ArtifactOccurrenceId>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            Self::Product(product) => product.next(),
-            Self::Zip(zipped) => {
-                let index = zipped.next;
-                let combination: Option<Vec<_>> = zipped.dimensions.iter()
-                    .map(|dimension| dimension.get(index).copied())
-                    .collect();
-                zipped.next += 1;
-                combination
-            }
-        }
+/// With no written expression, one collection expands on its own and several
+/// combine as a product.
+fn default_shape(collection_inputs: &[CollectionInput]) -> Option<ExpansionExpr> {
+    let mut leaves: Vec<ExpansionExpr> = collection_inputs.iter()
+        .map(|input| ExpansionExpr::Input(input.input_index))
+        .collect();
+    match leaves.len() {
+        0 => None,
+        1 => leaves.pop(),
+        _ => Some(ExpansionExpr::Product(leaves)),
     }
 }
 
@@ -297,7 +173,12 @@ pub struct InvocationPlanner {
     collection_inputs: Vec<CollectionInput>,
     collection_context: Vec<CollectionInstanceId>,
     expansion_group: Option<ExpansionGroupId>,
-    combinations: Combinations,
+    /// How the collection inputs combine; `None` when nothing expands.
+    shape: Option<ExpansionExpr>,
+    /// Member counts by input position.
+    sizes: BTreeMap<usize, usize>,
+    /// Applications derived so far, which is the next combination to take.
+    cursor: usize,
     next_id: Option<LogicalInvocationId>,
     remaining: usize,
 }
@@ -306,7 +187,7 @@ impl InvocationPlanner {
     pub fn new(
         start_id: LogicalInvocationId,
         function_uid: u32,
-        mode: ExpansionMode,
+        shape: Option<ExpansionExpr>,
         expansion_group: Option<ExpansionGroupId>,
         mut ordinary_inputs: Vec<InputBinding>,
         mut collection_inputs: Vec<CollectionInput>,
@@ -377,15 +258,18 @@ impl InvocationPlanner {
             }
         }
 
-        let dimensions: Vec<_> = collection_inputs
+        let sizes: BTreeMap<usize, usize> = collection_inputs
             .iter()
-            .map(|input| input.collection.members.clone())
+            .map(|input| (input.input_index, input.collection.members.len()))
             .collect();
-        let cardinalities: Vec<_> = dimensions.iter().map(Vec::len).collect();
-        let remaining = combination_count(mode, &cardinalities).map_err(|error| match error {
-            CombinationError::Overflow => InvocationPlanError::CombinationCountOverflow,
-            CombinationError::SizeMismatch => InvocationPlanError::ZipSizeMismatch,
-        })?;
+        let shape = shape.or_else(|| default_shape(&collection_inputs));
+        let remaining = match &shape {
+            Some(shape) => shape.count(&|index| sizes[&index]).map_err(|error| match error {
+                CombinationError::Overflow => InvocationPlanError::CombinationCountOverflow,
+                CombinationError::SizeMismatch => InvocationPlanError::ZipSizeMismatch,
+            })?,
+            None => 1,
+        };
 
         if remaining > 0 {
             let last_offset = u64::try_from(remaining - 1)
@@ -407,7 +291,9 @@ impl InvocationPlanner {
             collection_inputs,
             collection_context,
             expansion_group,
-            combinations: Combinations::new(mode, dimensions),
+            shape,
+            sizes,
+            cursor: 0,
             next_id: (remaining > 0).then_some(start_id),
             remaining,
         })
@@ -425,19 +311,23 @@ impl Iterator for InvocationPlanner {
 
     fn next(&mut self) -> Option<Self::Item> {
         let id = self.next_id?;
-        let combination = self.combinations.next()?;
+
+        let mut positions = Vec::new();
+        if let Some(shape) = &self.shape {
+            shape.at(self.cursor, &|index| self.sizes[&index], &mut positions);
+        }
+        self.cursor += 1;
 
         let mut inputs = self.ordinary_inputs.clone();
-        inputs.extend(
-            self.collection_inputs
-                .iter()
-                .zip(combination)
-                .map(|(collection_input, occurrence)| InputBinding::CollectionMember {
-                    input_index: collection_input.input_index,
-                    collection: collection_input.collection.id,
-                    occurrence,
-                }),
-        );
+        inputs.extend(positions.into_iter().filter_map(|(input_index, member)| {
+            let collection_input = self.collection_inputs.iter()
+                .find(|input| input.input_index == input_index)?;
+            Some(InputBinding::CollectionMember {
+                input_index,
+                collection: collection_input.collection.id,
+                occurrence: *collection_input.collection.members.get(member)?,
+            })
+        }));
         inputs.sort_by_key(|input| input.input_index());
 
         self.remaining -= 1;
@@ -480,7 +370,7 @@ mod tests {
         InvocationPlanner::new(
             LogicalInvocationId(10),
             77,
-            ExpansionMode::Product,
+            None,
             (!collections.is_empty()).then_some(ExpansionGroupId(5)),
             vec![],
             collections,
@@ -551,7 +441,7 @@ mod tests {
         let plan = InvocationPlanner::new(
             LogicalInvocationId(0),
             77,
-            ExpansionMode::Product,
+            None,
             Some(ExpansionGroupId(1)),
             ordinary.clone(),
             vec![CollectionInput {
@@ -574,7 +464,7 @@ mod tests {
         let result = InvocationPlanner::new(
             LogicalInvocationId(0),
             77,
-            ExpansionMode::Product,
+            None,
             Some(ExpansionGroupId(1)),
             vec![],
             vec![
@@ -594,7 +484,7 @@ mod tests {
         let result = InvocationPlanner::new(
             LogicalInvocationId(0),
             77,
-            ExpansionMode::Product,
+            None,
             Some(ExpansionGroupId(1)),
             vec![InputBinding::Collection {
                 input_index: 0,
@@ -633,7 +523,7 @@ mod tests {
         let plan = InvocationPlanner::new(
             LogicalInvocationId(4),
             77,
-            ExpansionMode::Product,
+            None,
             None,
             vec![InputBinding::Occurrence {
                 input_index: 0,
@@ -653,7 +543,7 @@ mod tests {
         let result = InvocationPlanner::new(
             LogicalInvocationId(0),
             77,
-            ExpansionMode::Product,
+            None,
             Some(ExpansionGroupId(1)),
             vec![InputBinding::Occurrence {
                 input_index: 2,
@@ -675,7 +565,7 @@ mod tests {
         let result = InvocationPlanner::new(
             LogicalInvocationId(u64::MAX),
             77,
-            ExpansionMode::Product,
+            None,
             Some(ExpansionGroupId(1)),
             vec![],
             vec![CollectionInput {
@@ -686,20 +576,13 @@ mod tests {
         assert_eq!(result.unwrap_err(), InvocationPlanError::InvocationIdRangeOverflow);
     }
 
-    #[test]
-    fn checked_cartesian_count_handles_zero_dimensions_and_overflow() {
-        assert_eq!(checked_cartesian_count(&[]), Some(1));
-        assert_eq!(checked_cartesian_count(&[3, 4]), Some(12));
-        assert_eq!(checked_cartesian_count(&[0, 4]), Some(0));
-        assert_eq!(checked_cartesian_count(&[usize::MAX, 2]), None);
-    }
 
     #[test]
     fn zip_pairs_members_by_position() {
         let plan: Vec<_> = InvocationPlanner::new(
             LogicalInvocationId(0),
             77,
-            ExpansionMode::Zip,
+            Some(ExpansionExpr::Zip(vec![ExpansionExpr::Input(0), ExpansionExpr::Input(1)])),
             Some(ExpansionGroupId(1)),
             vec![],
             vec![
@@ -722,7 +605,7 @@ mod tests {
         let result = InvocationPlanner::new(
             LogicalInvocationId(0),
             77,
-            ExpansionMode::Zip,
+            Some(ExpansionExpr::Zip(vec![ExpansionExpr::Input(0), ExpansionExpr::Input(1)])),
             Some(ExpansionGroupId(1)),
             vec![],
             vec![
@@ -733,12 +616,4 @@ mod tests {
         assert!(matches!(result, Err(InvocationPlanError::ZipSizeMismatch)));
     }
 
-    #[test]
-    fn combination_count_depends_on_the_mode() {
-        assert_eq!(combination_count(ExpansionMode::Product, &[3, 4]), Ok(12));
-        assert_eq!(combination_count(ExpansionMode::Zip, &[4, 4]), Ok(4));
-        assert_eq!(combination_count(ExpansionMode::Zip, &[3, 4]), Err(CombinationError::SizeMismatch));
-        assert_eq!(combination_count(ExpansionMode::Zip, &[]), Ok(1));
-        assert_eq!(combination_count(ExpansionMode::Zip, &[0, 0]), Ok(0));
-    }
 }

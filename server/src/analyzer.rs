@@ -4,12 +4,13 @@
 //! Uses a SourceManager to handle multi-file projects and builds a global
 //! ProgramStructure.
 
+use crate::combine::ExpansionExpr;
 use crate::models::*;
 use crate::source_manager::SourceManager;
 use pest::iterators::{Pair, Pairs};
 use pest::Parser;
 use pest_derive::Parser;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use tower_lsp::lsp_types::{DiagnosticSeverity, DiagnosticTag, Url};
 
@@ -586,22 +587,18 @@ impl Workspace {
         // Stable context seed: Function name
         let func_ctx = name;
 
-        let mut expansion = None;
-        if let Some(p) = inner.peek() {
-            if p.as_rule() == Rule::expansion_mode {
-                expansion = Some(if p.as_str().trim_start().starts_with("zip") {
-                    ExpansionMode::Zip
-                } else {
-                    ExpansionMode::Product
-                });
-                inner.next();
-            }
-        }
-
+        let mut expansion = Vec::new();
         let mut consumes = Vec::new();
+        let mut inputs_span = None;
         if let Some(p) = inner.peek() {
-            if p.as_rule() == Rule::token_list {
-                consumes = self.resolve_tokens(inner.next().unwrap(), file_id, func_ctx, "in");
+            if p.as_rule() == Rule::input_list {
+                let list = inner.next().unwrap();
+                let start = list.as_span().start();
+                // The grammar's implicit whitespace trails the list.
+                inputs_span = Some(Span::new(file_id, start, start + list.as_str().trim_end().len()));
+                expansion = self.input_expansions(&list, file_id);
+                let tokens = list.into_inner().flatten().filter(|pair| pair.as_rule() == Rule::token);
+                consumes = self.resolve_tokens(tokens, file_id, func_ctx, "in");
             }
         }
         let mut first_output_end = None;
@@ -620,7 +617,7 @@ impl Workspace {
                         first_output_end = Some(Span::new(file_id, end, end));
                     }
                     produces.push(self.resolve_tokens(
-                        list,
+                        list.into_inner(),
                         file_id,
                         func_ctx,
                         &format!("out_{}", i),
@@ -643,9 +640,8 @@ impl Workspace {
 
         let definition_end = pair.as_span().end();
         if let Some(uid) = self.structure.catalog.get(name).map(|function| function.uid) {
-            let name_end = name_p.as_span().end();
             self.structure.function_layouts.insert(uid, FunctionLayout {
-                name_end: Span::new(file_id, name_end, name_end),
+                inputs: inputs_span,
                 first_output_end,
                 definition_end: Span::new(file_id, definition_end, definition_end),
             });
@@ -676,21 +672,78 @@ impl Workspace {
         }
     }
 
+    /// The combinations written in an input list with the product and zip
+    /// operators. Leaves are numbered by the position of their token in the whole
+    /// list, parentheses included.
+    fn input_expansions(&mut self, list: &Pair<Rule>, file_id: FileId) -> Vec<ExpansionExpr> {
+        let mut next = 0;
+        let mut expressions = Vec::new();
+        for item in list.clone().into_inner() {
+            let inner = item.into_inner().next().unwrap();
+            if inner.as_rule() == Rule::combination {
+                expressions.push(self.combination_expr(inner, &mut next, file_id));
+            } else {
+                next += 1;
+            }
+        }
+        expressions
+    }
+
+    fn combination_expr(
+        &mut self,
+        combination: Pair<Rule>,
+        next: &mut usize,
+        file_id: FileId,
+    ) -> ExpansionExpr {
+        let span = self.map_span(&combination, file_id);
+        let mut operands = Vec::new();
+        let mut operators = BTreeSet::new();
+        for child in combination.into_inner() {
+            match child.as_rule() {
+                Rule::operator => {
+                    operators.insert(child.as_str().trim().to_string());
+                }
+                _ => {
+                    let operand = child.into_inner().next().unwrap();
+                    if operand.as_rule() == Rule::group {
+                        let inner = operand.into_inner().next().unwrap();
+                        operands.push(self.combination_expr(inner, next, file_id));
+                    } else {
+                        operands.push(ExpansionExpr::Input(*next));
+                        *next += 1;
+                    }
+                }
+            }
+        }
+        if operators.len() > 1 {
+            self.report_error(
+                file_id,
+                Some(span),
+                "Mixed operators: use parentheses to say whether `*` or `~` combines first.".to_string(),
+            );
+        }
+        if operators.len() == 1 && operators.contains("~") {
+            ExpansionExpr::Zip(operands)
+        } else {
+            ExpansionExpr::Product(operands)
+        }
+    }
+
     /// Resolves a list of tokens string representations into concrete `Token` instances.
     ///
     /// This function:
     /// 1. LOOKS UP the artifact definition in the symbol table.
     /// 2. Creates a unique, deterministic UID for this specific usage of the token (context-dependent).
     /// 3. Validates that the artifact is defined.
-    fn resolve_tokens(
+    fn resolve_tokens<'a>(
         &mut self,
-        pair: Pair<Rule>,
+        tokens: impl IntoIterator<Item = Pair<'a, Rule>>,
         file_id: FileId,
         ctx_func: &str,
         ctx_dir: &str,
     ) -> Vec<Token> {
-        let mut tokens = Vec::new();
-        for (i, t_pair) in pair.into_inner().enumerate() {
+        let mut tokens_out = Vec::new();
+        for (i, t_pair) in tokens.into_iter().enumerate() {
             let inner = t_pair.into_inner().next().unwrap();
             let (name, card, span) = match inner.as_rule() {
                 Rule::collection => {
@@ -717,7 +770,7 @@ impl Workspace {
                 let token_sig = format!("{}:{}:{}:{}", ctx_func, ctx_dir, i, name);
                 let uid = hash_name(&token_sig);
 
-                tokens.push(Token::new(k, card, uid));
+                tokens_out.push(Token::new(k, card, uid));
             } else {
                 self.report_error(
                     file_id,
@@ -729,7 +782,7 @@ impl Workspace {
                 );
             }
         }
-        tokens
+        tokens_out
     }
 
     fn collect_docs(&self, inner: &mut Pairs<Rule>) -> Option<String> {

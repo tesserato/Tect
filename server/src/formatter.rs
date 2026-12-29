@@ -99,24 +99,48 @@ fn format_blocks(content: &str) -> Option<String> {
     Some(result)
 }
 
-/// Formats a list of tokens (e.g., in a function signature) into a standard string representation.
-///
-/// Example: converts `[A, B, C]` or `A, B` into a comma-separated string `A, B, C`.
+/// Formats one token: `Name` or `[Name]`.
+fn format_token(token: pest::iterators::Pair<Rule>) -> String {
+    // token -> collection or unitary
+    let inner = token.into_inner().next().unwrap();
+    match inner.as_rule() {
+        Rule::collection => {
+            let name = inner.into_inner().next().unwrap().as_str().trim();
+            format!("[{}]", name)
+        }
+        _ => inner.as_str().trim().to_string(),
+    }
+}
+
+/// Formats a list of tokens (e.g., the outputs of a function) as `A, B, C`.
 fn format_token_list(pair: pest::iterators::Pair<Rule>) -> String {
-    pair.into_inner()
-        .map(|t| {
-            // t is Rule::token -> inner is Rule::collection or Rule::unitary
-            let inner = t.into_inner().next().unwrap();
-            match inner.as_rule() {
-                Rule::collection => {
-                    let name = inner.into_inner().next().unwrap().as_str().trim();
-                    format!("[{}]", name)
-                }
-                _ => inner.as_str().trim().to_string(),
+    pair.into_inner().map(format_token).collect::<Vec<_>>().join(", ")
+}
+
+/// Formats a function's inputs: items joined by `, `, operators spaced, groups kept.
+fn format_input_list(pair: pest::iterators::Pair<Rule>) -> String {
+    pair.into_inner().map(format_input_item).collect::<Vec<_>>().join(", ")
+}
+
+fn format_input_item(item: pest::iterators::Pair<Rule>) -> String {
+    let inner = item.into_inner().next().unwrap();
+    match inner.as_rule() {
+        Rule::combination => format_combination(inner),
+        _ => format_token(inner),
+    }
+}
+
+fn format_combination(combination: pest::iterators::Pair<Rule>) -> String {
+    combination.into_inner().map(|child| match child.as_rule() {
+        Rule::operator => child.as_str().trim().to_string(),
+        _ => {
+            let operand = child.into_inner().next().unwrap();
+            match operand.as_rule() {
+                Rule::group => format!("({})", format_combination(operand.into_inner().next().unwrap())),
+                _ => format_token(operand),
             }
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+        }
+    }).collect::<Vec<_>>().join(" ")
 }
 
 /// Formats a function definition node.
@@ -147,9 +171,9 @@ fn format_function(pair: pest::iterators::Pair<Rule>) -> String {
     // 2. Extract Header (Group, Function Keyword, Name, Inputs)
     let mut header = Vec::new();
     while let Some(p) = inner.peek() {
-        if p.as_rule() == Rule::token_list {
-            header.push(format_token_list(inner.next().unwrap()));
-        } else if matches!(p.as_rule(), Rule::ident | Rule::kw_function | Rule::expansion_mode) {
+        if p.as_rule() == Rule::input_list {
+            header.push(format_input_list(inner.next().unwrap()));
+        } else if matches!(p.as_rule(), Rule::ident | Rule::kw_function) {
             header.push(inner.next().unwrap().as_str().trim().to_string());
         } else {
             break;

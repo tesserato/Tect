@@ -151,8 +151,10 @@ fn parse_function(pair: pest::iterators::Pair<Rule>, registry: &SymbolRegistry) 
     // 3. Process Consumes (Inputs)
     let mut consumes = Vec::new();
     if let Some(p) = inner.peek() {
-        if p.as_rule() == Rule::token_list {
-            consumes = parse_token_list(inner.next().unwrap(), registry);
+        if p.as_rule() == Rule::input_list {
+            let tokens = inner.next().unwrap().into_inner().flatten()
+                .filter(|pair| pair.as_rule() == Rule::token);
+            consumes = parse_tokens(tokens, registry);
         }
     }
 
@@ -166,7 +168,7 @@ fn parse_function(pair: pest::iterators::Pair<Rule>, registry: &SymbolRegistry) 
                 .into_inner()
                 .next()
                 .expect("Expected token_list in output_line");
-            produces.push(parse_token_list(list_pair, registry));
+            produces.push(parse_tokens(list_pair.into_inner(), registry));
         }
     }
 
@@ -180,10 +182,13 @@ fn parse_function(pair: pest::iterators::Pair<Rule>, registry: &SymbolRegistry) 
     Function::new(name, doc_content, consumes, produces, group)
 }
 
-/// Converts a Pest token_list into model Tokens, resolving Types from the registry.
-fn parse_token_list(pair: pest::iterators::Pair<Rule>, registry: &SymbolRegistry) -> Vec<Token> {
+/// Converts Pest tokens into model Tokens, resolving Types from the registry.
+fn parse_tokens<'a>(
+    pairs: impl IntoIterator<Item = pest::iterators::Pair<'a, Rule>>,
+    registry: &SymbolRegistry,
+) -> Vec<Token> {
     let mut tokens = Vec::new();
-    for token_pair in pair.into_inner() {
+    for token_pair in pairs {
         // token_pair is { collection | unitary }
         let inner = token_pair.into_inner().next().unwrap();
         let (name, cardinality) = match inner.as_rule() {

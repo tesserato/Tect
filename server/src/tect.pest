@@ -24,8 +24,6 @@ kw_group    = @{ "group" ~ !(ASCII_ALPHANUMERIC | "_") }
 kw_function = @{ "function" ~ !(ASCII_ALPHANUMERIC | "_") }
 kw_import   = @{ "import" ~ !(ASCII_ALPHANUMERIC | "_") }
 kw_next     = @{ "next" ~ !(ASCII_ALPHANUMERIC | "_") }
-kw_product  = @{ "product" ~ !(ASCII_ALPHANUMERIC | "_") }
-kw_zip      = @{ "zip" ~ !(ASCII_ALPHANUMERIC | "_") }
 
 // --- Tokens ---
 token      = { collection | unitary }
@@ -59,12 +57,17 @@ output_line = { (">" | "|") ~ token_list ~ next_clause? }
 next_clause = { kw_next ~ ident }
 
 /// Function Contract Definition
-/// How several collection inputs combine. It is a mode only when a token follows
-/// without a comma, so `function F zip, X` still takes an artifact named `zip`.
-expansion_mode = { (kw_product | kw_zip) ~ &token ~ !"," }
+/// A function's inputs. `*` combines every pair of members, `~` pairs them by
+/// position, parentheses group, and a comma separates independent inputs.
+input_list  = { input_item ~ ("," ~ input_item)* }
+input_item  = { combination | token }
+combination = { operand ~ (operator ~ operand)+ }
+operand     = { group | token }
+group       = { "(" ~ combination ~ ")" }
+operator    = { "*" | "~" }
 
 func_def = {
-    doc_line* ~ (!kw_function ~ ident)? ~ kw_function ~ ident ~ expansion_mode? ~ token_list? ~ (ln | WHITESPACE)* ~ func_outputs?
+    doc_line* ~ (!kw_function ~ ident)? ~ kw_function ~ ident ~ input_list? ~ (ln | WHITESPACE)* ~ func_outputs?
 }
 
 /// The block of output branches associated with a function

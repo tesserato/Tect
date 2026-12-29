@@ -81,26 +81,54 @@ fn keywords_followed_by_name_characters_are_not_keywords() {
     assert!(TectParser::parse(Rule::program, accepted).is_ok());
 }
 
-/// `product` and `zip` are modes only when a token follows without a comma.
+/// `*` and `~` combine inputs, parentheses group, and a comma separates items.
 #[test]
-fn expansion_modes_do_not_swallow_artifacts_with_the_same_names() {
+fn input_operators_parse_and_commas_stay_separators() {
     for input in [
-        "variable Req\nfunction Combine product Paragraph, Annotation\n    > Req",
-        "variable Req\nfunction Combine zip Paragraph, Annotation\n    > Req",
-        "variable zip\nfunction F zip\n    > Req",
-        "variable zip\nfunction F zip, Other\n    > Req",
+        "function Combine Paragraph * Annotation\n    > Req",
+        "function Combine Paragraph ~ Annotation\n    > Req",
+        "function Combine A * B * C, Config\n    > Req",
+        "function Combine (A ~ B) * C\n    > Req",
+        "function Combine ((A ~ B) * C) ~ (D * E)\n    > Req",
+        "function Combine zip, product\n    > Req",
     ] {
         assert!(TectParser::parse(Rule::program, input).is_ok(), "{input:?}");
     }
-    let mode = TectParser::parse(Rule::program, "function F zip A, B").unwrap().next().unwrap();
-    assert!(mode.into_inner().flatten().any(|pair| pair.as_rule() == Rule::expansion_mode));
-    let artifact = TectParser::parse(Rule::program, "function F zip, B").unwrap().next().unwrap();
-    assert!(!artifact.into_inner().flatten().any(|pair| pair.as_rule() == Rule::expansion_mode));
+    for input in ["function F A *\n    > Req", "function F (A * B\n    > Req", "function F * A\n    > Req"] {
+        assert!(TectParser::parse(Rule::program, input).is_err(), "{input:?}");
+    }
+    let combined = TectParser::parse(Rule::program, "function F A ~ B, C").unwrap().next().unwrap();
+    assert_eq!(combined.into_inner().flatten().filter(|p| p.as_rule() == Rule::combination).count(), 1);
+    let separate = TectParser::parse(Rule::program, "function F A, B, C").unwrap().next().unwrap();
+    assert_eq!(separate.into_inner().flatten().filter(|p| p.as_rule() == Rule::combination).count(), 0);
 }
 
 #[test]
-fn the_formatter_keeps_the_expansion_mode() {
-    let source = "variable A\nvariable B\nfunction Combine   zip   A,B\n    > A\n";
+fn the_analyzer_numbers_inputs_across_groups_and_reports_mixed_operators() {
+    use crate::combine::ExpansionExpr::{Input, Product, Zip};
+    let workspace = crate::tests::common::analyze_files("input-expr", &[("root.tect", "\
+variable A
+variable B
+variable C
+variable D
+function F (A ~ B) * C, D
+")], "root.tect");
+    let function = workspace.structure.catalog.get("F").unwrap();
+    assert_eq!(function.consumes.len(), 4);
+    assert_eq!(function.expansion, [Product(vec![Zip(vec![Input(0), Input(1)]), Input(2)])]);
+
+    let workspace = crate::tests::common::analyze_files("input-mixed", &[("root.tect", "\
+variable A
+variable B
+variable C
+function F A * B ~ C
+")], "root.tect");
+    assert!(workspace.structure.diagnostics.iter().any(|d| d.message.contains("Mixed operators")));
+}
+
+#[test]
+fn the_formatter_normalizes_operators_and_keeps_groups() {
+    let source = "variable A\nvariable B\nvariable C\nfunction Combine   (A~B)*C ,A\n    > A\n";
     let formatted = crate::formatter::format_tect_source(source).expect("formats");
-    assert!(formatted.contains("function Combine zip A, B"), "{formatted}");
+    assert!(formatted.contains("function Combine (A ~ B) * C, A"), "{formatted}");
 }
