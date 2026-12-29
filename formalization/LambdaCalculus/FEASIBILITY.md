@@ -463,3 +463,18 @@ This is a scoped result about using function eligibility itself as an exact
 absence test. It does not rule out every indirect encoding, nor does it
 establish that lambda calculus can or cannot be simulated by some other
 combination of graph structure, token multiplicity, and execution paths.
+
+## Constructive closure-layout attempt
+
+`ClosureEncodingBoundary.lean` tests a concrete candidate representation:
+a closure environment is serialized as adjacent pairs consisting of a
+variable-slot token and a closure-site token. Two layouts can encode different
+adjacent pairings while preserving the ordered token subsequence for every
+artifact. The existing projection theorem then guarantees corresponding
+successors at every finite execution depth.
+
+The result rules out cross-artifact interleaving as a way to associate
+environment slots with closure values. It does not rule out representations
+that encode bindings within one artifact sequence, nor does it provide a
+complete closure representation or beta-step simulator. Those remain open
+constructive obligations.

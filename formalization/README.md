@@ -121,3 +121,10 @@ adding tokens cannot disable an already eligible function.
 The positive-guard theorem is a specific obstruction, not a proof that every
 possible indirect encoding is impossible. A universality result still
 requires a concrete representation and a beta-step simulation theorem.
+
+- `LambdaCalculus/ClosureEncodingBoundary.lean`: tests a concrete flat
+  closure-layout attempt in which variable slots and closure-site markers are
+  paired by token adjacency. It proves that distinct such pairings can have
+  identical per-artifact projections and therefore identical finite-depth
+  execution observations. This rules out adjacency as a usable binding
+  relation, not every possible closure representation.
