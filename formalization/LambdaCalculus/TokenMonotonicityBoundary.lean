@@ -78,6 +78,59 @@ private theorem consumeMatched_append
       simp [consumeMatched, erase_append_preserves_suffix
         prefix suffix actual member]
 
+/**
+A successful match commutes with appending a suffix to the available pool.
+
+The same prefix occurrences are selected, the same expansion decision and
+constant-use IDs are returned, and the suffix remains untouched at the end of
+the residual pool.
+-/
+theorem matchInputs_append_preserves_result
+    (program : Program) (requirements : List Token)
+    (available : List Token) (used : List TokenId)
+    (additional : List Token) :
+    matchInputs program requirements (available ++ additional) used =
+      (matchInputs program requirements available used).map
+        (fun outcome =>
+          (outcome.1 ++ additional, outcome.2.1, outcome.2.2)) := by
+  induction requirements generalizing available used with
+  | nil =>
+      simp [matchInputs]
+  | cons required remaining inductionHypothesis =>
+      let predicate := fun actual : Token =>
+        actual.artifact == required.artifact &&
+          !(used.contains actual.id)
+      cases candidate : available.find? predicate with
+      | none =>
+          simp [matchInputs, candidate]
+      | some actual =>
+          cases kindResult : artifactKind? program actual.artifact with
+          | none =>
+              simp [matchInputs, candidate, kindResult]
+          | some kind =>
+              have actualMember : actual ∈ available :=
+                find?_success_is_member predicate available actual candidate
+              have appendedCandidate :
+                  (available ++ additional).find? predicate =
+                    some actual :=
+                find?_append_preserves_match predicate
+                  available additional actual candidate
+              have appendedConsumption :
+                  consumeMatched kind (available ++ additional) actual =
+                    consumeMatched kind available actual ++ additional :=
+                consumeMatched_append kind available additional actual
+                  actualMember
+              simp only [matchInputs, candidate, kindResult]
+              rw [appendedCandidate, appendedConsumption]
+              rw [inductionHypothesis
+                (available := consumeMatched kind available actual)
+                (used := actual.id :: used)]
+              cases recursive :
+                  matchInputs program remaining
+                    (consumeMatched kind available actual)
+                    (actual.id :: used) <;>
+                simp [recursive, Option.map]
+
 /--
 A successful input match remains successful when any additional tokens are
 appended after the existing pool. The matcher continues to select the same

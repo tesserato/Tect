@@ -497,3 +497,12 @@ must occur somewhere in the source term's syntax, including as a binder
 name. The theorem is a conservative name-generation invariant; it does not
 yet prove the stronger theorem that beta reduction preserves or decreases
 the exact set of free variables.
+
+## Exact suffix-append behavior of matching
+
+The matcher boundary now includes `matchInputs_append_preserves_result`.
+When a match succeeds on an available prefix, adding any suffix leaves the
+chosen prefix occurrences, expansion flag, and constant-use IDs unchanged.
+The suffix is preserved at the end of the residual pool. This strengthens
+the earlier success-monotonicity theorem: it characterizes the complete
+successful match result, not only its success bit.

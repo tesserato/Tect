@@ -138,3 +138,9 @@ requires a concrete representation and a beta-step simulation theorem.
   reduction cannot introduce a free variable name absent from the source
   term's syntax. This is intentionally weaker than preservation of the
   source's free-variable set.
+
+- `matchInputs_append_preserves_result` in
+  `LambdaCalculus/TokenMonotonicityBoundary.lean` proves that appending a
+  suffix preserves the complete successful match result, including the
+  residual prefix state, expansion flag and constant-use IDs; the suffix is
+  retained untouched.
