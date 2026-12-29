@@ -113,3 +113,11 @@ adding tokens cannot disable an already eligible function.
 - `LambdaCalculus/TokenCardinalityBoundary.lean`: proves that runtime
   cardinality changes do not affect match success or inferred continuation
   selection, although they can affect collection-expansion metadata.
+
+- `LambdaCalculus/PositiveGuardBoundary.lean`: proves that positive
+  input-contract eligibility cannot implement an exact artifact-absence
+  guard. The result is deliberately scoped to direct eligibility guards.
+
+The positive-guard theorem is a specific obstruction, not a proof that every
+possible indirect encoding is impossible. A universality result still
+requires a concrete representation and a beta-step simulation theorem.

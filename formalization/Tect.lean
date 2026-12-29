@@ -15,3 +15,4 @@ import LambdaCalculus.TokenMonotonicityBoundary
 import LambdaCalculus.TokenCardinalityBoundary
 import LambdaCalculus.TokenFreshnessBoundary
 import LambdaCalculus.TokenCapacityBoundary
+import LambdaCalculus.PositiveGuardBoundary

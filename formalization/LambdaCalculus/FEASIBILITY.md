@@ -448,3 +448,18 @@ IDs, a match-local used-ID set prevents constant reuse while consumable
 occurrences are erased, so each requirement effectively spends one distinct
 occurrence of its artifact. A count-based characterization of matching
 must still be proved; it is not assumed here.
+
+## Exact artifact-absence guard obstruction
+
+`PositiveGuardBoundary.lean` formalizes a direct guard encoding: a function
+is eligible exactly when a designated artifact is absent from the available
+pool. The theorem `no_exact_artifact_absence_guard` rules this out for the
+existing positive input matcher. If the function is eligible while the
+artifact is absent, appending an occurrence of that artifact cannot disable
+the function, by token-extension monotonicity. An exact absence guard would
+have to become false.
+
+This is a scoped result about using function eligibility itself as an exact
+absence test. It does not rule out every indirect encoding, nor does it
+establish that lambda calculus can or cannot be simulated by some other
+combination of graph structure, token multiplicity, and execution paths.
