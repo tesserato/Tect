@@ -23,7 +23,7 @@ private theorem boundIndex_isSome_iff_contains_local
       · simp [boundIndex?, matches]
       · simp [boundIndex?, matches, inductionHypothesis]
 
-private theorem freeVariablesOutside_eq_filter_local
+theorem freeVariablesOutside_eq_filter_local
     (environment : List Nat) (term : LambdaTerm) :
     freeVariablesOutside environment term =
       (freeVariables term).filter
@@ -38,7 +38,7 @@ private theorem freeVariablesOutside_eq_filter_local
       simp [freeVariablesOutside, freeVariables,
         functionHypothesis, argumentHypothesis, List.filter_append]
 
-private theorem alphaFreeVariables_alphaNormalize_local
+theorem alphaFreeVariables_alphaNormalize_local
     (environment : List Nat) (term : LambdaTerm) :
     alphaFreeVariables (alphaNormalize environment term) =
       freeVariablesOutside environment term := by
