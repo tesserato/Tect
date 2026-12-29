@@ -235,4 +235,142 @@ theorem matchInputs_runtime_id_renaming_equivariant
       simp [matchInputs, findCandidate_rename, consumeMatched_rename,
         ih, renameMatchResult]
 
+
+/-- Shift all runtime occurrence IDs by one fixed nonnegative offset. -/
+private def shiftRuntimeTokenId (offset : TokenId) (token : Token) : Token :=
+  { token with id := offset + token.id }
+
+/-- Shift the token identities and the fresh-ID cursor together. -/
+private def shiftRuntimeState (offset : TokenId) (state : State) : State :=
+  { state with
+    available := state.available.map (shiftRuntimeTokenId offset)
+    usedConstants := state.usedConstants.map (fun id => offset + id)
+    nextTokenId := offset + state.nextTokenId }
+
+/-- Apply the same runtime-state shift to a graph configuration. -/
+private def shiftConfiguration (offset : TokenId)
+    (configuration : Configuration) : Configuration :=
+  { configuration with state := shiftRuntimeState offset configuration.state }
+
+private theorem shiftTokenId_injective (offset : TokenId) :
+    Function.Injective (fun id : TokenId => offset + id) := by
+  intro left right equality
+  exact Nat.add_left_cancel equality
+
+/--
+Fresh output allocation commutes with a uniform additive shift of its ID
+cursor. The order and non-ID fields of the output list are preserved.
+-/
+private theorem freshenOutputs_shift
+    (offset nextId : TokenId) (outputs : List Token) :
+    freshenOutputs (offset + nextId) outputs =
+      (freshenOutputs nextId outputs).map
+        (shiftRuntimeTokenId offset) := by
+  induction outputs generalizing nextId with
+  | nil =>
+      rfl
+  | cons token rest ih =>
+      simp [freshenOutputs, shiftRuntimeTokenId, ih, Nat.add_assoc]
+
+private theorem adjustedOutputs_shift
+    (offset : TokenId) (expanded : Bool) (outputs : List Token) :
+    adjustedOutputs expanded
+        (outputs.map (shiftRuntimeTokenId offset)) =
+      (adjustedOutputs expanded outputs).map
+        (shiftRuntimeTokenId offset) := by
+  simp [adjustedOutputs, shiftRuntimeTokenId]
+
+/-- Producing a branch's outputs commutes with the runtime-state shift. -/
+private theorem produce_shift
+    (offset : TokenId) (state : State) (expanded : Bool)
+    (outputs : List Token) :
+    shiftRuntimeState offset (produce state expanded outputs) =
+      produce (shiftRuntimeState offset state) expanded outputs := by
+  cases state with
+  | mk available usedConstants nextTokenId =>
+      simp [produce, shiftRuntimeState, freshenOutputs_shift,
+        adjustedOutputs_shift, List.map_append, Nat.add_assoc]
+
+/-- Every branch successor is preserved under the same runtime-state shift. -/
+private theorem branchSuccessors_shift
+    (offset : TokenId) (state : State) (expanded : Bool)
+    (branches : List OutputBranch) :
+    branchSuccessors (shiftRuntimeState offset state) expanded branches =
+      (branchSuccessors state expanded branches).map
+        (fun (nextState, branch) =>
+          (shiftRuntimeState offset nextState, branch)) := by
+  simp [branchSuccessors, produce_shift]
+
+/-- Input-contract eligibility is independent of an additive shift of IDs. -/
+private theorem canExecute_shift
+    (offset : TokenId) (program : Program) (state : State)
+    (function : FunctionDefinition) :
+    canExecute program (shiftRuntimeState offset state) function =
+      canExecute program state function := by
+  have matching :=
+    matchInputs_runtime_id_renaming_equivariant
+      program function.consumes state.available []
+      (fun id => offset + id) (shiftTokenId_injective offset)
+  simpa [canExecute, shiftRuntimeState, shiftRuntimeTokenId,
+    renameRuntimeTokenId, renameMatchResult] using
+      congrArg Option.isSome matching
+
+/-- Continuation selection is unchanged when only runtime IDs are shifted. -/
+private theorem continueFromBranch_shift
+    (offset : TokenId) (program : Program) (state : State)
+    (branch : OutputBranch) :
+    continueFromBranch program (shiftRuntimeState offset state) branch =
+      (continueFromBranch program state branch).map
+        (shiftConfiguration offset) := by
+  cases next : branch.next with
+  | some target =>
+      simp [continueFromBranch, shiftConfiguration, shiftRuntimeState]
+  | none =>
+      simp [continueFromBranch, shiftConfiguration, canExecute_shift]
+
+/--
+Executing one function and selecting its output branches commutes with a
+uniform additive shift of all runtime occurrence IDs and the fresh-ID cursor.
+-/
+private theorem executeFunction_shift
+    (offset : TokenId) (program : Program) (state : State)
+    (function : FunctionDefinition) :
+    executeFunction program (shiftRuntimeState offset state) function =
+      (executeFunction program state function).map
+        (fun successors =>
+          successors.map (fun (nextState, branch) =>
+            (shiftRuntimeState offset nextState, branch))) := by
+  cases state with
+  | mk available usedConstants nextTokenId =>
+      have matching :=
+        matchInputs_runtime_id_renaming_equivariant
+          program function.consumes available []
+          (fun id => offset + id) (shiftTokenId_injective offset)
+      simp [executeFunction, shiftRuntimeState, shiftRuntimeTokenId,
+        renameRuntimeTokenId, renameMatchResult, matching,
+        branchSuccessors_shift, List.map_append, Nat.add_assoc]
+
+/--
+A complete graph transition is equivariant under uniform additive shifts of
+runtime occurrence IDs, provided the state's fresh-ID cursor is shifted too.
+This is stronger than matcher-only invariance, but intentionally weaker than
+invariance under arbitrary injective renamings: fresh output allocation uses
+successor arithmetic.
+-/
+theorem stepConfiguration_additive_id_shift_equivariant
+    (offset : TokenId) (program : Program)
+    (configuration : Configuration) :
+    stepConfiguration program (shiftConfiguration offset configuration) =
+      (stepConfiguration program configuration).map
+        (shiftConfiguration offset) := by
+  cases configuration with
+  | mk control state =>
+      cases control with
+      | completed =>
+          rfl
+      | blocked functionId =>
+          rfl
+      | ready functionId =>
+          simp [stepConfiguration, shiftConfiguration,
+            executeFunction_shift, continueFromBranch_shift]
 end Tect.Universality
