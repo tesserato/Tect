@@ -21,20 +21,12 @@ that model, not about a hypothetical extension.
 - Full compatible beta reduction, including reduction under abstractions and
   in either side of an application.
 
-The initial reduction examples cover:
+The checked examples cover identity, constant functions, higher-order
+application, capture avoidance, and shadowing. They validate basic syntax and
+substitution behavior; they are not a proof of confluence, normalization,
+standardization, or computational universality.
 
-1. Identity: `(λx.x) y → y`.
-2. Constant function: `(λx.y) z → y`.
-3. Higher-order application:
-   `(λf.λx.f x) (λz.z) → λx.(λz.z) x → λx.x`.
-4. Capture avoidance: substitution alpha-renames a conflicting binder.
-5. Shadowing: substitution stops at a binder for the substituted variable.
-
-These examples validate the basic syntax and substitution path. They are not
-yet a proof of confluence, normalization properties, standardization, or
-computational universality.
-
-## Findings about existing Tect semantics
+## What the current Tect semantics can establish
 
 The current formal core represents:
 
@@ -50,69 +42,89 @@ The current formal core represents:
   pools.
 
 There is no first-class closure or function-valued runtime object in these
-definitions. In particular, a function definition is a static graph node; it
-is not a value that can be produced, stored in a token, passed as an argument,
-or returned by another function. The execution semantics also has no
-substitution operation over runtime values.
+definitions. A function definition is a static graph node; it is not a value
+that can be produced, stored in a token, passed as an argument, or returned
+by another function. The execution semantics also has no substitution
+operation over runtime values.
 
-This matters for the higher-order example. Its argument is itself an
-abstraction, and its result is another abstraction. A faithful direct encoding
-must preserve those function values and their application behavior. Merely
-connecting static function nodes with artifact dependencies does not establish
-that behavior.
+The new TectExpressiveness.lean results establish:
 
-Cycles do not close this gap: they allow graph paths to revisit static
-functions, but do not by themselves implement beta reduction, closure capture,
-or substitution.
+- branchSuccessors_preserves_branch_order: every supplied output branch is
+  retained in the same order.
+- branchSuccessors_count: exactly one successor is created per supplied
+  branch.
+- branchSuccessors_shape_independent_of_state: branch identities and order
+  do not depend on the runtime token pool.
+- explicit_continuation_is_direct: next directly supplies a continuation
+  target; it is not a state-dependent branch predicate.
+
+Thus, output alternatives are explored as alternatives; the branch layer does
+not evaluate a condition and select one branch. Input matching can block a
+function when required tokens are absent, but that is not equivalent to
+choosing one of several output branches based on a value predicate.
+
+## Indirect encodings: what has and has not been ruled out
+
+These results rule out a tempting encoding strategy: representing a lambda
+conditional by declaring several output branches and expecting Tect to select
+the correct branch from the current token state. The formal branch semantics
+does not do that.
+
+They do not prove that every indirect encoding is impossible. An encoding
+might represent terms through token multiplicities, graph topology, or a
+multi-step protocol. It would need a representation relation, an evaluator
+using only existing transitions, and proofs that each simulated beta step is
+correct and that no spurious observable result is introduced.
+
+The absence of first-class closure values is a limitation of direct
+representation, not by itself a universal impossibility theorem. An indirect
+encoding could represent a closure as a graph plus environment tokens, but
+the existing semantics would still need to demonstrate how application
+selects and executes the correct body and environment.
 
 ## Feasibility result
 
-The initial feasibility gate is **not passed** for a direct, compositional
-encoding of lambda terms into the existing formal Tect runtime.
+The direct, compositional encoding of higher-order lambda terms is not
+established. The current formal results identify two concrete obstacles:
 
-The gap is specifically the representation and manipulation of function
-values. The identity example can be imitated as a simple artifact contract,
-but that does not provide a general encoding of abstraction and application.
-The higher-order example exposes the missing capability.
+1. Tect tokens do not carry function values or closure environments.
+2. Output branches are alternatives, not predicate-selected outcomes.
 
-This is deliberately a scoped result, not a theorem that no possible compiler
-could translate lambda calculus into a finite Tect architecture. Such a
-compiler might encode terms indirectly into graph structure or token
-multiplicities, but its representation, evaluator, and correctness proof would
-need to be constructed. The current semantics does not supply them, and this
-study does not assume them.
+The first obstacle prevents treating static function definitions as
+first-class lambda abstractions without an additional encoding. The second
+prevents treating branch declarations as ordinary conditional evaluation.
+
+No unrestricted impossibility theorem is claimed. A general impossibility
+claim would require a formal definition of the allowed encoding class. The
+current results instead prove limitations of the direct function-node and
+branch-selection interpretations.
 
 Consequently, the current evidence does not establish that Tect is
-computationally universal. Nor does it establish a general impossibility
-result for every encoding. It establishes that the straightforward
-function-as-function-node / application-as-data-dependency interpretation is
-insufficient without a further, semantics-preserving encoding.
+computationally universal. It also does not establish that no possible
+indirect encoding exists.
 
-## Next proof obligations
+## Remaining proof obligations
 
 1. Prove general substitution properties: identity, freshness, composition,
    and preservation of free variables.
 2. Add alpha-equivalence and prove beta reduction is independent of binder
    naming.
-3. Formalize a candidate encoding into existing Tect programs, without
-   changing Tect definitions.
-4. Demonstrate how a Tect execution state represents an arbitrary lambda term,
-   including nested abstractions and function-valued arguments.
-5. Prove beta-step simulation and rule out spurious observable behavior.
-6. If no such encoding can be defined, formulate a precise impossibility
-   theorem for a clearly delimited class of encodings rather than claiming
-   unrestricted impossibility.
-7. Only after a faithful encoding exists, prove lambda-calculus universality
+3. Define an explicit candidate representation of arbitrary lambda terms
+   using only existing Tect program and token structures.
+4. Define how a Tect execution state represents an arbitrary term, including
+   nested abstractions and function-valued arguments.
+5. Prove a beta-step simulation theorem using only existing Tect transitions.
+6. Prove that the encoding does not introduce spurious observable behavior.
+7. If no encoding can be defined, formalize a restricted encoding class and
+   prove impossibility for that class.
+8. Only after a faithful encoding exists, prove lambda-calculus universality
    and compose it with Tect execution correspondence.
 
 ## Acceptance boundary
 
-A successful feasibility result must provide either:
-
-- A concrete encoding and checked Lean theorems showing that beta reduction is
-  simulated by existing Tect execution; or
-- A formal impossibility theorem whose assumptions precisely characterize the
-  allowed encoding class.
-
-Examples and informal analogies alone are insufficient. No Tect language or
-execution changes are part of this work.
+A successful universality result requires a concrete encoding and checked
+Lean theorems showing beta-reduction simulation by existing Tect execution.
+A negative result must be an impossibility theorem with assumptions that
+precisely characterize its encoding class. Examples and informal analogies
+alone are insufficient. No Tect language or execution changes are part of
+this work.

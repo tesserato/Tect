@@ -34,6 +34,9 @@ The Lean project uses the standard library only.
 - `Tect/Universality/LambdaCalculus.lean`: named untyped lambda terms,
   capture-avoiding substitution, compatible beta reduction, and basic
   identity, constant-function, and higher-order reduction examples.
+- `Tect/Universality/TectExpressiveness.lean`: proved limitations of output
+  branch selection and explicit continuation semantics relevant to lambda
+  encodings.
 - `LAMBDA_FEASIBILITY.md`: scope and findings of the attempt to encode
   lambda calculus using the existing Tect model.
 - `Tect.lean`: public import entry point.
