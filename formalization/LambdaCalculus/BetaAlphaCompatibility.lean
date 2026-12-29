@@ -1,4 +1,5 @@
 import LambdaCalculus.SubstitutionCompositionAlpha
+import LambdaCalculus.AlphaBeta
 import LambdaCalculus.AlphaEquivalenceContext
 
 namespace Tect.Universality
@@ -489,5 +490,57 @@ theorem betaContract_alpha_equivalent_capture_example :
   apply betaContract_respects_alpha_equivalent_redex 0 42
   · rfl
   · exact AlphaEquivalent.refl (.var 1)
+
+/--
+Alpha-equivalent representations of a source term can simulate every
+compatible one-step beta reduction, including reductions beneath abstractions
+and in either side of applications.
+-/
+theorem beta_respects_alpha_equivalence
+    {source source' target : LambdaTerm}
+    (sourcesEquivalent : AlphaEquivalent source source')
+    (reduction : Beta source target) :
+    ∃ target',
+      Beta source' target' ∧
+      AlphaEquivalent target target' := by
+  have sourceNormalized :
+      alphaNormalize [] source' = alphaNormalize [] source :=
+    sourcesEquivalent.symm
+  obtain ⟨target', targetReduction, targetNormalized⟩ :=
+    alphaBeta_lifts_to_named (beta_to_alphaBeta [] reduction)
+      [] (by simp) source' sourceNormalized
+  exact ⟨target', targetReduction, targetNormalized.symm⟩
+
+/-- Reflexive-transitive closure of compatible beta reduction. -/
+inductive BetaMulti : LambdaTerm → LambdaTerm → Prop where
+  | refl (term : LambdaTerm) : BetaMulti term term
+  | step {source intermediate target : LambdaTerm} :
+      Beta source intermediate →
+      BetaMulti intermediate target →
+      BetaMulti source target
+
+/--
+Alpha-equivalent terms simulate one another for every finite beta-reduction
+sequence, modulo alpha-equivalence of the final results.
+-/
+theorem betaMulti_respects_alpha_equivalence
+    {source target : LambdaTerm}
+    (reduction : BetaMulti source target) :
+    ∀ source', AlphaEquivalent source source' →
+      ∃ target',
+        BetaMulti source' target' ∧
+        AlphaEquivalent target target' := by
+  induction reduction with
+  | refl term =>
+      intro source' sourceEquivalent
+      exact ⟨source', BetaMulti.refl source', sourceEquivalent⟩
+  | step oneStep remainder inductionHypothesis =>
+      intro source' sourceEquivalent
+      obtain ⟨intermediate', mappedStep, intermediateEquivalent⟩ :=
+        beta_respects_alpha_equivalence sourceEquivalent oneStep
+      obtain ⟨target', mappedRemainder, targetEquivalent⟩ :=
+        inductionHypothesis intermediate' intermediateEquivalent
+      exact
+        ⟨target', BetaMulti.step mappedStep mappedRemainder, targetEquivalent⟩
 
 end Tect.Universality
