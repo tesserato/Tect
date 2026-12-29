@@ -264,4 +264,165 @@ theorem branchSuccessors_preserve_runtime_identity_invariant
   exact produce_preserves_runtime_identity_invariant
     state expanded branch.outputs invariant
 
+/-- Membership in an erased list implies membership in the original list. -/
+private theorem mem_erase_imp_mem
+    {α : Type} [BEq α] [LawfulBEq α]
+    {value actual : α} {values : List α}
+    (member : value ∈ values.erase actual) :
+    value ∈ values := by
+  induction values with
+  | nil =>
+      simp at member
+  | cons head tail inductionHypothesis =>
+      by_cases matches : head == actual
+      · have headEquals : head = actual :=
+          LawfulBEq.eq_of_beq matches
+        subst head
+        simp [List.erase, matches] at member ⊢
+        exact List.mem_cons_of_mem _ (inductionHypothesis member)
+      · simp [List.erase, matches] at member
+        rcases member with headEquals | tailMember
+        · simp [headEquals]
+        · exact List.mem_cons_of_mem _ (inductionHypothesis tailMember)
+
+/-- Erasing a token preserves uniqueness of occurrence IDs. -/
+private theorem erase_preserves_runtime_occurrence_ids_unique
+    (available : List Token) (actual : Token)
+    (unique : RuntimeOccurrenceIdsUnique available) :
+    RuntimeOccurrenceIdsUnique (available.erase actual) := by
+  induction available with
+  | nil =>
+      simp [RuntimeOccurrenceIdsUnique] at unique ⊢
+  | cons head tail inductionHypothesis =>
+      have idsUnique := unique
+      simp only [RuntimeOccurrenceIdsUnique, List.map_cons] at idsUnique ⊢
+      rcases List.nodup_cons.mp idsUnique with
+        ⟨headNotTail, tailUnique⟩
+      by_cases matches : head == actual
+      · have headEquals : head = actual :=
+          LawfulBEq.eq_of_beq matches
+        subst head
+        simpa [List.erase, matches] using tailUnique
+      · have headNotResidual :
+            head.id ∉ (tail.erase actual).map Token.id := by
+          intro member
+          rcases List.mem_map.mp member with
+            ⟨token, tokenMember, tokenIdEqual⟩
+          have tokenInTail := mem_erase_imp_mem tokenMember
+          have tokenIdMember :
+              token.id ∈ tail.map Token.id :=
+            List.mem_map.mpr ⟨token, tokenInTail, rfl⟩
+          exact headNotTail (by simpa [tokenIdEqual] using tokenIdMember)
+      simp only [List.erase, matches]
+      exact List.nodup_cons.mpr
+        ⟨headNotResidual, inductionHypothesis tailUnique⟩
+
+/-- Erasing tokens preserves a strict upper bound on all remaining IDs. -/
+private theorem erase_preserves_runtime_cursor_fresh
+    (available : List Token) (actual : Token) (nextId : TokenId)
+    (fresh : ∀ token ∈ available, token.id < nextId) :
+    ∀ token ∈ available.erase actual, token.id < nextId := by
+  intro token member
+  exact fresh token (mem_erase_imp_mem member)
+
+/-- Matching effects preserve pool identity invariants for the same cursor. -/
+private theorem consumeMatched_preserves_pool_identity
+    (kind : ArtifactKind) (available : List Token) (actual : Token)
+    (nextId : TokenId)
+    (unique : RuntimeOccurrenceIdsUnique available)
+    (fresh : ∀ token ∈ available, token.id < nextId) :
+    RuntimeOccurrenceIdsUnique (consumeMatched kind available actual) ∧
+      (∀ token ∈ consumeMatched kind available actual,
+        token.id < nextId) := by
+  cases kind with
+  | constant =>
+      exact ⟨unique, fresh⟩
+  | variable =>
+      exact ⟨erase_preserves_runtime_occurrence_ids_unique
+          available actual unique,
+        erase_preserves_runtime_cursor_fresh
+          available actual nextId fresh⟩
+  | error =>
+      exact ⟨erase_preserves_runtime_occurrence_ids_unique
+          available actual unique,
+        erase_preserves_runtime_cursor_fresh
+          available actual nextId fresh⟩
+
+/-- If find? succeeds, the selected token is present in the source pool. -/
+private theorem find?_some_mem
+    {α : Type} (predicate : α → Bool) (values : List α)
+    {actual : α} (found : values.find? predicate = some actual) :
+    actual ∈ values := by
+  induction values with
+  | nil =>
+      simp at found
+  | cons head tail inductionHypothesis =>
+      by_cases matches : predicate head
+      · have equal : head = actual := by
+          simpa [List.find?, matches] using found
+        subst actual
+        simp
+      · have tailFound : tail.find? predicate = some actual := by
+          simpa [List.find?, matches] using found
+        exact List.mem_cons_of_mem _ (inductionHypothesis tailFound)
+
+/--
+A successful input match only removes available occurrences. Under unique
+runtime IDs, its residual pool still has unique occurrence identities; all
+residual IDs also remain below the unchanged allocation cursor.
+-/
+theorem matchInputs_preserves_pool_identity_invariant
+    (program : Program) (requirements : List Token)
+    (available : List Token) (used : List TokenId)
+    (nextId : TokenId)
+    (unique : RuntimeOccurrenceIdsUnique available)
+    (fresh : ∀ token ∈ available, token.id < nextId) :
+    ∀ expansion constants remaining,
+      matchInputs program requirements available used =
+        some (remaining, expansion, constants) →
+      RuntimeOccurrenceIdsUnique remaining ∧
+        (∀ token ∈ remaining, token.id < nextId) := by
+  induction requirements generalizing available used with
+  | nil =>
+      intro expansion constants remaining success
+      simp [matchInputs] at success
+      subst remaining
+      exact ⟨unique, fresh⟩
+  | cons required rest inductionHypothesis =>
+      intro expansion constants remaining success
+      let predicate := fun actual : Token =>
+        actual.artifact == required.artifact &&
+          !(used.contains actual.id)
+      cases candidate : available.find? predicate with
+      | none =>
+          simp [matchInputs, candidate, predicate] at success
+      | some actual =>
+          have actualMember : actual ∈ available :=
+            find?_some_mem predicate available candidate
+          cases kindResult : artifactKind? program actual.artifact with
+          | none =>
+              simp [matchInputs, candidate, predicate, kindResult] at success
+          | some kind =>
+              have afterMatchInvariant :=
+                consumeMatched_preserves_pool_identity
+                  kind available actual nextId unique fresh
+              cases recursive :
+                  matchInputs program rest
+                    (consumeMatched kind available actual)
+                    (actual.id :: used) with
+              | none =>
+                  simp [matchInputs, candidate, predicate,
+                    kindResult, recursive] at success
+              | some (finalAvailable, laterExpansion, constantsUsed) =>
+                  have recursiveInvariant :=
+                    inductionHypothesis
+                      (available := consumeMatched kind available actual)
+                      (used := actual.id :: used)
+                      afterMatchInvariant.1 afterMatchInvariant.2
+                      laterExpansion constantsUsed finalAvailable rfl
+                  simp [matchInputs, candidate, predicate,
+                    kindResult, recursive] at success
+                  subst remaining
+                  exact recursiveInvariant
+
 end Tect.Universality
