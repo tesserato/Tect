@@ -93,8 +93,8 @@ The Lean project uses the standard library only.
   ineligible states are terminal no-successor outcomes; ineligible resolved
   functions use the unique-ID condition from `Program.WellFormed`.
 - `LambdaCalculus/ChurchZeroTestBoundary.lean`: Church zero/one zero-test
-  reductions and an impossibility theorem for any fixed-phase count-vector
-  encoding whose zero marking is component-wise below its one marking.
+  reductions and an impossibility theorem for count-vector encodings with
+  ordered zero/one markings and distinct fixed Boolean result phases.
 - `LambdaCalculus/ClosureEncodingBoundary.lean`: site-only closures lose
   captured environments; different cross-artifact pairings can collapse to
   the same count-only configuration.
@@ -109,9 +109,9 @@ finite phase-net paths between invocation phases. Concrete bounded execution
 frontiers refine their count-only projections under the runtime identity
 invariant. Executable transitions are monotone; terminal `blocked` and
 `completed` outcomes are deadlock classifications, not computation phases
-that continue after a negative test. The ordered count-vector Church zero-test
-encoding class, site-only closures, and cross-artifact-adjacency layouts are
-ruled out. General lambda-term representation remains unresolved.
+that continue after a negative test. The ordered count-vector Church zero-test encoding class with distinct fixed
+Boolean result phases, site-only closures, and cross-artifact-adjacency
+layouts are ruled out. General lambda-term representation remains unresolved.
 
 ## Turing-machine track
 

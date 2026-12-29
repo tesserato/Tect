@@ -257,32 +257,42 @@ theorem churchZeroTest_not_representable_by_affine_count_encoding
     (affineChurchSupply_zero_le_one base increment)
 
 /--
-The explicit class of count-vector Church zero-test encodings ruled out by
-monotonicity. The numeral is represented by an arbitrary artifact-count
-vector; the initial phase and the observed true-result phase are fixed; and
-the zero marking is component-wise below the one marking.
+The explicit class of ordered count-vector Church zero-test encodings ruled
+out by monotonicity. The numeral is represented by an arbitrary artifact-count
+vector; the initial phase and the distinct true/false result phases are fixed;
+and zero's marking is component-wise below one's marking. Each Boolean
+outcome is required to have its own reachable result phase.
 -/
 def OrderedCountChurchZeroTestFaithful
-    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (program : Program)
+    (sourcePhase trueResultPhase falseResultPhase : CountNetPhase)
     (encode : Nat → ArtifactSupplyVector) : Prop :=
-  ArtifactSupplyLE (encode 0) (encode 1) ∧
+  trueResultPhase ≠ falseResultPhase ∧
+    ArtifactSupplyLE (encode 0) (encode 1) ∧
     CountNetPhaseReachable program sourcePhase trueResultPhase (encode 0) ∧
-    ¬ CountNetPhaseReachable program sourcePhase trueResultPhase (encode 1)
+    ¬ CountNetPhaseReachable program sourcePhase trueResultPhase (encode 1) ∧
+    CountNetPhaseReachable program sourcePhase falseResultPhase (encode 1) ∧
+    ¬ CountNetPhaseReachable program sourcePhase falseResultPhase (encode 0)
 
 /--
-No encoding in the ordered count-vector class can preserve Church's
-zero-test distinction as reachability of one fixed true-result phase.
+No encoding in the ordered count-vector class can preserve both Church
+zero-test outcomes using distinct fixed result phases and finite reachability.
 This includes arbitrary multi-place encodings, not only unary or affine
 representations.
 -/
 theorem churchZeroTest_orderedCountEncoding_impossible
-    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (program : Program)
+    (sourcePhase trueResultPhase falseResultPhase : CountNetPhase)
     (encode : Nat → ArtifactSupplyVector) :
     ¬ OrderedCountChurchZeroTestFaithful
-      program sourcePhase trueResultPhase encode := by
+      program sourcePhase trueResultPhase falseResultPhase encode := by
   intro faithful
-  exact faithful.2.2
+  rcases faithful with
+    ⟨resultPhasesDistinct, zeroBelowOne, zeroIsTrue, oneIsNotTrue,
+      oneIsFalse, zeroIsNotFalse⟩
+  exact oneIsNotTrue
     (CountNetPhaseReachable.monotone
       program sourcePhase trueResultPhase
-      (encode 0) (encode 1) faithful.1 faithful.2.1)
+      (encode 0) (encode 1) zeroBelowOne zeroIsTrue)
+
 end Tect.Universality

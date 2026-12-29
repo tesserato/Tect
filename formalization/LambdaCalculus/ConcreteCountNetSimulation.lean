@@ -49,11 +49,11 @@ theorem concrete_initial_frontier_has_exact_count_frontier
   initial_runFuel_refines_countRunFuel program fuel initialInvariant
 
 /--
-A phase-net path between invocation phases reflects a finite graph path.
-Combined with initial frontier refinement, this connects bounded concrete
-Tect execution to the exact finite-path count-net model.
+A phase-net path between invocation phases reflects a finite count-graph path.
+Concrete bounded frontiers are connected to the same count model by
+initial_runFuel_refines_countRunFuel.
 -/
-theorem concrete_frontier_count_model_supports_path_correspondence
+theorem countNetPath_reflects_graph_path
     (program : Program) (wellFormed : Program.WellFormed program)
     (source target : CountConfiguration)
     (sourceId targetId : FunctionId)

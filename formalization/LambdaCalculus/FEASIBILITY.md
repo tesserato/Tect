@@ -320,10 +320,11 @@ then expanded into a phase-based vector-transition system.
   function-ID condition supplied by `Program.WellFormed`.
 - `ChurchZeroTestBoundary.lean` proves that the lambda-calculus Church
   zero-test reduces Church zero to true and Church one to false. It rules out
-  any fixed-phase count-vector encoding whose zero marking is component-wise
-  below its one marking and which observes true by finite phase reachability.
-  The named class `OrderedCountChurchZeroTestFaithful` makes these
-  assumptions explicit. Unary and affine multi-place encodings are corollaries.
+  any count-vector encoding whose zero marking is component-wise below its
+  one marking and which uses distinct fixed phases for the true and false
+  outcomes, each observed by finite reachability. The named class
+  `OrderedCountChurchZeroTestFaithful` makes these assumptions explicit.
+  Unary and affine multi-place encodings are corollaries.
 - `ClosureEncodingBoundary.lean` gives two closure-environment serializations
   with different slot-to-capture pairings but identical per-artifact
   projections and identical count-only configurations. It also proves that
@@ -396,10 +397,11 @@ terms, not the count-net characterization itself.
    site-only closure, and cross-artifact-adjacency results currently cover
    distinct restricted classes only.
 
-The ordered count-vector theorem relies on component-wise ordering between
-the zero and one markings and a fixed-phase reachability observation.
-Encodings whose zero and one vectors are incomparable are not covered by
-that theorem.
+The ordered count-vector theorem requires component-wise ordering between
+the zero and one markings and distinct fixed phases for true and false,
+observed by finite reachability. Encodings whose zero and one vectors are
+incomparable, or whose results use a different observation model, are not
+covered by that theorem.
 
 ## Current result and next boundary
 
@@ -430,9 +432,10 @@ finite execution:
   between invocation phases for well-formed programs.
 - The fixed finite place/control universe and monotonicity results apply to
   the entire phase-net path model.
-- The ordered count-vector Church zero-test encoding class is formally
-  excluded. This does not cover encodings with incomparable zero/one
-  markings, richer state relations, or a different observation model.
+- The ordered count-vector Church zero-test encoding class with distinct
+  fixed Boolean result phases is formally excluded. This does not cover
+  encodings with incomparable zero/one markings, richer state relations,
+  or a different observation model.
 
 The next boundary is representational: determine whether Tect's existing
 artifact identities, within-artifact occurrence order, multiplicity, and
