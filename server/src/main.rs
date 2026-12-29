@@ -13,6 +13,7 @@ use crate::export::vis_js;
 mod analyzer;
 mod cost;
 mod engine;
+mod expansion;
 mod export;
 mod formatter;
 mod invocation;
