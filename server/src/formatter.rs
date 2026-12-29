@@ -149,7 +149,7 @@ fn format_function(pair: pest::iterators::Pair<Rule>) -> String {
     while let Some(p) = inner.peek() {
         if p.as_rule() == Rule::token_list {
             header.push(format_token_list(inner.next().unwrap()));
-        } else if matches!(p.as_rule(), Rule::ident | Rule::kw_function) {
+        } else if matches!(p.as_rule(), Rule::ident | Rule::kw_function | Rule::expansion_mode) {
             header.push(inner.next().unwrap().as_str().trim().to_string());
         } else {
             break;

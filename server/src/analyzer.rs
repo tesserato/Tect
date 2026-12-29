@@ -586,6 +586,18 @@ impl Workspace {
         // Stable context seed: Function name
         let func_ctx = name;
 
+        let mut expansion = None;
+        if let Some(p) = inner.peek() {
+            if p.as_rule() == Rule::expansion_mode {
+                expansion = Some(if p.as_str().trim_start().starts_with("zip") {
+                    ExpansionMode::Zip
+                } else {
+                    ExpansionMode::Product
+                });
+                inner.next();
+            }
+        }
+
         let mut consumes = Vec::new();
         if let Some(p) = inner.peek() {
             if p.as_rule() == Rule::token_list {
@@ -631,7 +643,9 @@ impl Workspace {
 
         let definition_end = pair.as_span().end();
         if let Some(uid) = self.structure.catalog.get(name).map(|function| function.uid) {
+            let name_end = name_p.as_span().end();
             self.structure.function_layouts.insert(uid, FunctionLayout {
+                name_end: Span::new(file_id, name_end, name_end),
                 first_output_end,
                 definition_end: Span::new(file_id, definition_end, definition_end),
             });
@@ -642,6 +656,7 @@ impl Workspace {
             f.consumes = consumes;
             f.produces = produces;
             f.branch_next = branch_next;
+            f.expansion = expansion;
         }
 
         // Resolve explicit branch targets independently of the outputs.

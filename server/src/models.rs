@@ -151,6 +151,10 @@ pub enum DiagnosticCode {
     RunsAfterFailure,
     /// Two functions take the same token, which can be consumed once.
     Conflict,
+    /// A `zip` function met collections of different sizes.
+    ZipSizeMismatch,
+    /// A function expands over several collections without saying how to combine them.
+    ImplicitProduct,
     /// The analysis stopped at a budget before settling.
     Incomplete,
 }
@@ -166,6 +170,8 @@ impl DiagnosticCode {
             Self::Unreachable => "unreachable",
             Self::RunsAfterFailure => "runs-after-failure",
             Self::Conflict => "conflict",
+            Self::ZipSizeMismatch => "zip-size-mismatch",
+            Self::ImplicitProduct => "implicit-product",
             Self::Incomplete => "incomplete",
         }
     }
@@ -368,11 +374,38 @@ pub struct Function {
     /// Explicit successors keyed by output-branch index.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub branch_next: HashMap<usize, BranchTarget>,
+    /// How several collection inputs combine, when the signature says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expansion: Option<ExpansionMode>,
     /// The logical group this function belongs to (if any).
     pub group: Option<Arc<Group>>,
 }
 
+/// How a function combines several collections it takes member by member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpansionMode {
+    /// Every combination of members; members are reused across applications.
+    Product,
+    /// Members paired by position; the collections must have the same size.
+    Zip,
+}
+
+impl ExpansionMode {
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Self::Product => "product",
+            Self::Zip => "zip",
+        }
+    }
+}
+
 impl Function {
+    /// The mode in effect: the written one, or `Product` when the signature is silent.
+    pub fn effective_expansion(&self) -> ExpansionMode {
+        self.expansion.unwrap_or(ExpansionMode::Product)
+    }
+
     pub fn new(
         name: String,
         documentation: Option<String>,
@@ -387,6 +420,7 @@ impl Function {
             consumes,
             produces,
             branch_next: HashMap::new(),
+            expansion: None,
             group,
         }
     }
@@ -403,6 +437,7 @@ impl Function {
             consumes: Vec::new(),
             produces: Vec::new(),
             branch_next: HashMap::new(),
+            expansion: None,
             group,
         }
     }
@@ -435,6 +470,8 @@ pub struct ProgramStructure {
 /// Insertion points in a function's source, for generated edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FunctionLayout {
+    /// Zero-width span right after the function's name.
+    pub name_end: Span,
     /// Zero-width span after the first output branch, if there is one.
     pub first_output_end: Option<Span>,
     /// Zero-width span after the whole definition, outputs included.
@@ -540,6 +577,8 @@ pub enum ExpansionResolution {
     RepeatedInput,
     /// The product of known cardinalities exceeds the supported integer range.
     Overflow,
+    /// A `zip` function was given collections of different known sizes.
+    SizeMismatch,
 }
 
 /// One consumer's potential Cartesian expansion in an analyzed graph.

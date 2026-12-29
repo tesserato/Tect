@@ -6,7 +6,7 @@
 //! root `main` function and never treats an exhausted budget as success.
 
 use crate::invocation::{
-    checked_cartesian_count, ArtifactOccurrenceId, CollectionInput, CollectionInstance,
+    combination_count, ArtifactOccurrenceId, CombinationError, CollectionInput, CollectionInstance,
     CollectionInstanceId, CollectionProducer, ExpansionGroup, ExpansionGroupId,
     ExpansionPlanningStatus, InputBinding, InvocationPlanner, LogicalInvocation,
     LogicalInvocationId,
@@ -745,6 +745,8 @@ impl Flow {
                 None
             };
 
+        self.warn_about_implicit_products(structure);
+
         // Keep the static graph available to the editor, but never execute an
         // IR whose parsing, imports, or symbol resolution already failed.
         if structure.diagnostics.iter().any(|diagnostic|
@@ -882,6 +884,7 @@ impl Flow {
                 structure, &current.function, &consumption.consumed_pool, &mut reported_after_failure,
             );
             let binding = self.bind(&current.function, consumption);
+            self.report_zip_size_mismatch(structure, &current.function, &binding);
             let successors = self.fire(
                 &context, &current.function, &node, binding,
                 &mut reported_blocked,
@@ -1125,6 +1128,79 @@ impl Flow {
             branches,
             unresolved_functions,
         }
+    }
+
+    /// Warns about functions that expand over several collections and do not say how
+    /// the members combine; they are read as `product`.
+    fn warn_about_implicit_products(&mut self, structure: &ProgramStructure) {
+        let mut unspecified: Vec<&ExpansionEstimate> = self.metrics.expansion_estimates.iter()
+            .filter(|estimate| estimate.input_artifact_uids.len() >= 2)
+            .collect();
+        unspecified.sort_by_key(|estimate| estimate.consumer_uid);
+        for estimate in unspecified {
+            let Some(function) = structure.catalog.values()
+                .find(|function| function.uid == estimate.consumer_uid)
+                .filter(|function| function.expansion.is_none())
+            else {
+                continue;
+            };
+            let mut diagnostic = function_diagnostic(
+                structure,
+                function.uid,
+                format!(
+                    "Implicit product: '{}' expands over {} collections and is applied to every \
+                     combination of their members.",
+                    function.name, estimate.input_artifact_uids.len()
+                ),
+                DiagnosticSeverity::WARNING,
+            )
+            .with_code(DiagnosticCode::ImplicitProduct)
+            .with_help(format!(
+                "Write `function {} product ...` to keep every combination (members are reused), \
+                 or `zip` to pair them by position (equal sizes).",
+                function.name
+            ));
+            if let Some(layout) = structure.function_layouts.get(&function.uid) {
+                diagnostic = diagnostic.with_fix(QuickFix {
+                    title: format!("Make '{}' a product of its collections", function.name),
+                    at: layout.name_end,
+                    text: format!(" {}", ExpansionMode::Product.keyword()),
+                });
+            }
+            self.diagnostics.push(diagnostic);
+        }
+    }
+
+    /// Errors, once per function, when a `zip` function met collections of different sizes.
+    fn report_zip_size_mismatch(
+        &mut self,
+        structure: &ProgramStructure,
+        function: &Function,
+        binding: &Binding,
+    ) {
+        let mismatched = binding.expansion_group.is_some_and(|id| {
+            self.expansion_groups.iter().rev()
+                .find(|group| group.id == id)
+                .is_some_and(|group| group.status == ExpansionPlanningStatus::SizeMismatch)
+        });
+        if !mismatched || self.diagnostics.iter().any(|diagnostic|
+            diagnostic.code == Some(DiagnosticCode::ZipSizeMismatch)
+                && diagnostic.span == structure.symbol_table.get(&function.uid)
+                    .map(|meta| meta.definition_span))
+        {
+            return;
+        }
+        self.diagnostics.push(function_diagnostic(
+            structure,
+            function.uid,
+            format!(
+                "Zip size mismatch: '{}' pairs its collections by position, but they have different sizes.",
+                function.name
+            ),
+            DiagnosticSeverity::ERROR,
+        )
+        .with_code(DiagnosticCode::ZipSizeMismatch)
+        .with_help("Give the collections the same size, or use `product` to combine every pair."));
     }
 
     /// Errors when two eligible successors need the same non-constant artifact and
@@ -1438,8 +1514,13 @@ impl Flow {
                 return (None, None, Some(ExpansionPlanningStatus::UnknownCardinality));
             }
 
-            let Some(count) = checked_cartesian_count(&sizes) else {
-                return (None, None, Some(ExpansionPlanningStatus::Overflow));
+            let mode = function.effective_expansion();
+            let count = match combination_count(mode, &sizes) {
+                Ok(count) => count,
+                Err(CombinationError::Overflow) =>
+                    return (None, None, Some(ExpansionPlanningStatus::Overflow)),
+                Err(CombinationError::SizeMismatch) =>
+                    return (None, None, Some(ExpansionPlanningStatus::SizeMismatch)),
             };
             let remaining_budget = self.max_expanded_invocations
                 .saturating_sub(self.metrics.expanded_invocations_derived);
@@ -1478,6 +1559,7 @@ impl Flow {
             let planner = match InvocationPlanner::new(
                 start_id,
                 function.uid,
+                mode,
                 Some(group_id),
                 ordinary_inputs,
                 collection_inputs,
@@ -1498,6 +1580,7 @@ impl Flow {
             let planner = match InvocationPlanner::new(
                 start_id,
                 function.uid,
+                function.effective_expansion(),
                 None,
                 ordinary_inputs,
                 Vec::new(),

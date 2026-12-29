@@ -80,3 +80,27 @@ fn keywords_followed_by_name_characters_are_not_keywords() {
     let accepted = "variable Req\nerror errorReply\nfunction nextStep Req\n    > Req next nextStep\n";
     assert!(TectParser::parse(Rule::program, accepted).is_ok());
 }
+
+/// `product` and `zip` are modes only when a token follows without a comma.
+#[test]
+fn expansion_modes_do_not_swallow_artifacts_with_the_same_names() {
+    for input in [
+        "variable Req\nfunction Combine product Paragraph, Annotation\n    > Req",
+        "variable Req\nfunction Combine zip Paragraph, Annotation\n    > Req",
+        "variable zip\nfunction F zip\n    > Req",
+        "variable zip\nfunction F zip, Other\n    > Req",
+    ] {
+        assert!(TectParser::parse(Rule::program, input).is_ok(), "{input:?}");
+    }
+    let mode = TectParser::parse(Rule::program, "function F zip A, B").unwrap().next().unwrap();
+    assert!(mode.into_inner().flatten().any(|pair| pair.as_rule() == Rule::expansion_mode));
+    let artifact = TectParser::parse(Rule::program, "function F zip, B").unwrap().next().unwrap();
+    assert!(!artifact.into_inner().flatten().any(|pair| pair.as_rule() == Rule::expansion_mode));
+}
+
+#[test]
+fn the_formatter_keeps_the_expansion_mode() {
+    let source = "variable A\nvariable B\nfunction Combine   zip   A,B\n    > A\n";
+    let formatted = crate::formatter::format_tect_source(source).expect("formats");
+    assert!(formatted.contains("function Combine zip A, B"), "{formatted}");
+}

@@ -162,9 +162,15 @@ impl Applications<'_> {
             if dimensions.has_repeated_artifacts || dimensions.has_ambiguous_sources() {
                 return None;
             }
-            dimensions.candidates.iter().try_fold(Polynomial::one(), |product, candidates| {
-                Some(product.mul(&self.size_of(candidates[0])?))
-            })
+            let mut sizes = dimensions.candidates.iter()
+                .map(|candidates| self.size_of(candidates[0]));
+            match function.effective_expansion() {
+                // Members are paired by position, so every dimension has the same size.
+                ExpansionMode::Zip => sizes.next().unwrap_or_else(|| Some(Polynomial::one())),
+                ExpansionMode::Product => sizes.try_fold(Polynomial::one(), |product, size| {
+                    Some(product.mul(&size?))
+                }),
+            }
         });
         self.visiting.remove(&function_uid);
         self.memo.insert(function_uid, result.clone());
@@ -267,7 +273,12 @@ pub fn estimate_collection_expansions(
         let has_ambiguous_sources = dimensions.has_ambiguous_sources();
         let invocations = applications.of(consumer.uid);
 
+        let zip_mismatch = consumer.effective_expansion() == ExpansionMode::Zip && {
+            let mut known = resolved_cardinalities.iter().flatten();
+            known.next().is_some_and(|first| known.any(|size| size != first))
+        };
         let (resolution, combinations) = match &invocations {
+            _ if zip_mismatch => (ExpansionResolution::SizeMismatch, None),
             _ if has_ambiguous_sources => (ExpansionResolution::AmbiguousSources, None),
             _ if dimensions.has_repeated_artifacts => (ExpansionResolution::RepeatedInput, None),
             Some(count) => match count.evaluate(&sizes) {

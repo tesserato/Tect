@@ -1400,3 +1400,97 @@ function Refuse Denied
         .any(|(code, _)| *code == crate::models::DiagnosticCode::RunsAfterFailure));
 }
 
+fn paragraphs_and_annotations(mode: &str) -> String {
+    format!("\
+variable Paragraph
+variable Annotation
+variable Result
+function main
+    > [Paragraph], [Annotation]
+function Combine {mode}Paragraph, Annotation
+    > Result
+")
+}
+
+fn sizes(paragraphs: usize, annotations: usize) -> HashMap<CollectionSource, usize> {
+    let source = |artifact: &str| CollectionSource {
+        producer_uid: hash_name("main"),
+        branch_index: 0,
+        artifact_uid: hash_name(artifact),
+    };
+    HashMap::from([(source("Paragraph"), paragraphs), (source("Annotation"), annotations)])
+}
+
+#[test]
+fn zip_applies_a_function_once_per_pair_and_costs_one_size() {
+    let source = paragraphs_and_annotations("zip ");
+    let workspace = analyze_files("zip-count", &[("root.tect", &source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(sizes(3, 3));
+    let graph = flow.simulate(&workspace.structure);
+
+    let combine = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Combine"))
+        .count();
+    assert_eq!(combine, 3);
+    assert_eq!(flow.metrics.expansion_estimates[0].combinations, Some(3));
+    assert!(!codes(&workspace, &flow).iter()
+        .any(|(code, _)| *code == crate::models::DiagnosticCode::ImplicitProduct));
+
+    let cost = cost_of("zip-cost", &source);
+    assert_eq!(cost.program.applications, "O(n_Paragraph)");
+}
+
+#[test]
+fn product_applies_a_function_to_every_pair_and_costs_the_product() {
+    let source = paragraphs_and_annotations("product ");
+    let workspace = analyze_files("product-count", &[("root.tect", &source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(sizes(3, 4));
+    let graph = flow.simulate(&workspace.structure);
+    let combine = graph.logical_invocations.iter()
+        .filter(|invocation| invocation.function_uid == hash_name("Combine"))
+        .count();
+    assert_eq!(combine, 12);
+    assert_eq!(cost_of("product-cost", &source).program.applications, "O(n_Annotation*n_Paragraph)");
+}
+
+#[test]
+fn zip_over_collections_of_different_known_sizes_is_an_error() {
+    let source = paragraphs_and_annotations("zip ");
+    let workspace = analyze_files("zip-mismatch", &[("root.tect", &source)], "root.tect");
+    let mut flow = Flow::new(true).with_collection_cardinalities(sizes(3, 4));
+    flow.simulate(&workspace.structure);
+    assert_eq!(
+        flow.metrics.expansion_estimates[0].resolution,
+        crate::models::ExpansionResolution::SizeMismatch
+    );
+    assert!(flow.diagnostics.iter().any(|diagnostic|
+        diagnostic.code == Some(crate::models::DiagnosticCode::ZipSizeMismatch)
+            && diagnostic.severity == DiagnosticSeverity::ERROR));
+}
+
+#[test]
+fn an_unwritten_mode_over_two_collections_warns_and_offers_the_product_keyword() {
+    let source = paragraphs_and_annotations("");
+    let (workspace, flow) = simulate("implicit-product", &source);
+    let fix = first_fix(&workspace, &flow, crate::models::DiagnosticCode::ImplicitProduct);
+    let fixed = apply_fix(&source, &fix);
+    assert!(fixed.contains("function Combine product Paragraph, Annotation"), "{fixed}");
+    let (workspace, flow) = simulate("implicit-product-fixed", &fixed);
+    assert!(!codes(&workspace, &flow).iter()
+        .any(|(code, _)| *code == crate::models::DiagnosticCode::ImplicitProduct));
+}
+
+#[test]
+fn one_collection_needs_no_mode() {
+    let (workspace, flow) = simulate("single-collection-mode", "\
+variable Item
+variable Done
+function main
+    > [Item]
+function Each Item
+    > Done
+");
+    assert!(!codes(&workspace, &flow).iter()
+        .any(|(code, _)| *code == crate::models::DiagnosticCode::ImplicitProduct));
+}
+
