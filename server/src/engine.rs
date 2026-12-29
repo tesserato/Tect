@@ -214,21 +214,6 @@ impl TokenPool {
         self.collection_provenance.get(&occurrence_id)
     }
 
-    /// Tests whether one artifact has at least one currently available occurrence.
-    fn has_artifact(&self, artifact_uid: u32) -> bool {
-        self.variables.iter().any(|token| token.kind.uid() == artifact_uid)
-            || self.errors.iter().any(|token| token.kind.uid() == artifact_uid)
-            || self.constants.iter().any(|token| token.kind.uid() == artifact_uid)
-    }
-
-    /// Evaluates all branch guards against one source-pool snapshot.
-    fn guards_enabled(&self, guards: &[ArtifactGuard]) -> bool {
-        guards.iter().all(|guard| match guard {
-            ArtifactGuard::Absent(artifact_uid) => !self.has_artifact(*artifact_uid),
-            ArtifactGuard::Present(artifact_uid) => self.has_artifact(*artifact_uid),
-        })
-    }
-
     /// Atomically matches all required inputs, using distinct token occurrences.
     pub fn try_to_consume(&mut self, requirements: Vec<Token>, destination: Arc<Node>) -> Consumed {
         // Build one occurrence index per artifact category and kind. This
@@ -337,6 +322,20 @@ struct Consumption {
     consumed_pool: TokenPool,
     expansion_group: Option<ExpansionGroupId>,
     matched_inputs: Vec<MatchedInput>,
+}
+
+impl Consumption {
+    /// The key under which equivalent executions are merged, if this one may be.
+    ///
+    /// Executions that bind collections carry per-path identities and are not merged.
+    fn merge_key(&self, function_uid: u32) -> Option<MergeKey> {
+        let binds_collection = self.matched_inputs.iter()
+            .any(|input| input.token.cardinality == Cardinality::Collection);
+        if binds_collection {
+            return None;
+        }
+        MergeKey::new(&self.consumed_pool, function_uid)
+    }
 }
 
 /// A consumed execution with its logical application recorded.
@@ -881,9 +880,6 @@ impl Flow {
                 self.metrics.analysis_transitions += 1;
                 continue;
             };
-            // Guard predicates observe the source pool, before any function
-            // or branch-local consumption is committed.
-            let branch_guard_pool = current.pool.clone();
 
             let consumption = self.consume(
                 &context, &current.function, current.pool, &node, &mut reported_blocked,
@@ -892,14 +888,12 @@ impl Flow {
             // only the first one is explored. Their consumption edges are already
             // recorded above, and they do not count against the budget.
             if self.merge_policy == MergePolicy::Exact {
-                if let Some(consumption) = &consumption {
-                    if let Some(key) = MergeKey::new(
-                        &branch_guard_pool, &consumption.consumed_pool, current.function.uid,
-                    ) {
-                        if !visited.insert(key) {
-                            self.metrics.paths_merged += 1;
-                            continue;
-                        }
+                if let Some(key) = consumption.as_ref()
+                    .and_then(|consumption| consumption.merge_key(current.function.uid))
+                {
+                    if !visited.insert(key) {
+                        self.metrics.paths_merged += 1;
+                        continue;
                     }
                 }
             }
@@ -910,7 +904,7 @@ impl Flow {
             };
             let binding = self.bind(&current.function, consumption);
             let successors = self.fire(
-                &context, &current.function, &node, &branch_guard_pool, binding,
+                &context, &current.function, &node, binding,
                 &mut reported_blocked,
             );
             for (function, pool) in successors {
@@ -1083,7 +1077,6 @@ impl Flow {
         context: &StepContext,
         function: &Arc<Function>,
         node: &Arc<Node>,
-        branch_guard_pool: &TokenPool,
         binding: Binding,
         reported_blocked: &mut HashSet<u32>,
     ) -> Vec<(Arc<Function>, TokenPool)> {
@@ -1095,22 +1088,8 @@ impl Flow {
             return next_executions;
         }
 
-        let mut executed_guarded_branch = false;
         for (branch_index, outputs) in function.produces.iter().enumerate() {
-            if let Some(guards) = function.branch_guards.get(&branch_index) {
-                if !branch_guard_pool.guards_enabled(guards) {
-                    continue;
-                }
-            }
-
             let mut branch_pool = consumed_pool.clone();
-            if let Some(requirements) = function.branch_consumes.get(&branch_index) {
-                match branch_pool.try_to_consume(requirements.clone(), node.clone()) {
-                    Consumed::AllTokens { edges, .. } => self.edges.extend(edges),
-                    Consumed::SomeTokens(_) => continue,
-                }
-            }
-            executed_guarded_branch = true;
             if branch_pool.produce(
                 outputs.clone(),
                 node.clone(),
@@ -1182,12 +1161,6 @@ impl Flow {
             }
         }
 
-        // If all guarded alternatives were disabled (or their additional
-        // resources were unavailable), retain the unchanged source pool as
-        // a terminal path. No partially applied transition is observable.
-        if !executed_guarded_branch {
-            self.pools.push(branch_guard_pool.clone());
-        }
         next_executions
     }
 

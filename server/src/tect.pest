@@ -24,15 +24,11 @@ kw_group    = { "group" }
 kw_function = { "function" }
 kw_import   = { "import" }
 kw_next     = { "next" }
-kw_when     = { "when" }
-kw_absent   = { "absent" }
-kw_present  = { "present" }
-kw_consume  = { "consume" }
 
 // --- Tokens ---
 token      = { collection | unitary }
 collection = { "[" ~ ident ~ "]" }
-unitary    = @{ !(kw_when | kw_absent | kw_present | kw_consume | kw_next) ~ ident }
+unitary    = { ident }
 
 // --- Definitions ---
 
@@ -55,15 +51,7 @@ group_def = { doc_line* ~ kw_group ~ ident }
 token_list = { token ~ ("," ~ token)* }
 
 /// A single output branch (starts with > for primary or | for alternate)
-output_line = {
-    (">" | "|") ~ token_list? ~ branch_guard* ~ branch_consume_clause* ~ next_clause?
-}
-
-/// A branch guard is checked against the source token pool before any effect.
-branch_guard = { kw_when ~ (kw_absent | kw_present) ~ ident }
-
-/// Additional occurrences consumed by this branch after its guards pass.
-branch_consume_clause = { kw_consume ~ token_list }
+output_line = { (">" | "|") ~ token_list ~ next_clause? }
 
 /// Explicit control continuation for this output branch
 next_clause = { kw_next ~ ident }

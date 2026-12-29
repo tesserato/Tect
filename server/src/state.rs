@@ -49,22 +49,22 @@ pub enum MergePolicy {
 /// Identifies an execution after its inputs were consumed.
 ///
 /// Two executions with the same key have the same successors and draw the same
-/// edges: the function and the source pool decide matching and guards, and the
+/// edges: the function and the remaining pool decide what is produced, and the
 /// producers of the remaining tokens decide every later edge.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MergeKey {
-    source: StateKey,
+    remaining: StateKey,
     /// (producer node, producer branch) of each token left after consumption.
     remaining_origins: Vec<(u32, usize)>,
 }
 
 impl MergeKey {
-    /// `None` when the source pool holds collections, whose per-path identities
-    /// are not part of the key.
-    pub fn new(source_pool: &TokenPool, consumed_pool: &TokenPool, function_uid: u32) -> Option<Self> {
-        let has_collection = source_pool.variables.iter()
-            .chain(&source_pool.errors)
-            .chain(&source_pool.constants)
+    /// `None` when the pool holds collections, whose per-path identities are not
+    /// part of the key.
+    pub fn new(consumed_pool: &TokenPool, function_uid: u32) -> Option<Self> {
+        let has_collection = consumed_pool.variables.iter()
+            .chain(&consumed_pool.errors)
+            .chain(&consumed_pool.constants)
             .any(|token| token.cardinality == Cardinality::Collection);
         if has_collection {
             return None;
@@ -77,6 +77,6 @@ impl MergeKey {
                 consumed_pool.token_to_origin_branch.get(&token.uid).copied().unwrap_or(usize::MAX),
             ))
             .collect();
-        Some(Self { source: StateKey::new(source_pool, function_uid), remaining_origins })
+        Some(Self { remaining: StateKey::new(consumed_pool, function_uid), remaining_origins })
     }
 }

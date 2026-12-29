@@ -26,7 +26,7 @@ Semantics: the graph-execution line (a `main` entry point, continuations inferre
 
 ## Not claimed
 
-- **Turing-completeness of the checker's guarantees.** The core matching semantics has no zero-test (see the boundary results above). Branch guards (`when absent` / `when present`) are, however, parsed and executed by the engine (commit `b929cac`), and the universality track compiles two-counter machines to exactly such guards. A program can therefore encode arbitrary computation, so the analysis may not terminate and relies on its transition budget. The Lean refinement of the guarded engine is not done.
+- **Turing-completeness of Tect.** The language has no zero-test (see the boundary results above), so it is not expected to be Turing complete. Branch guards (`when absent` / `when present`) and branch `consume` clauses briefly existed in the parser and engine and were removed again; the universality track studies such an extension but it is not part of the language.
 - **That the Rust engine realizes the Lean semantics.** The refinement covers only the single-input matcher (`Tect/Refinement/RustEngine.lean`).
 - **That the parser produces the Lean `Program`.**
 - **Decidability or complexity of the checker.** Not yet stated (planned).
@@ -34,4 +34,4 @@ Semantics: the graph-execution line (a `main` entry point, continuations inferre
 
 ## Cost of adding absence guards
 
-Absence guards (inhibitor arcs) are what make the model universal, and they are now part of the language. As a consequence reachability-style questions about a program are undecidable in general (the two-counter compilation above is exactly such a reduction), and exact answers to them, including exact cost, cannot be promised. Tect treats universality as a side effect to be bounded (budgets, and clearly labelled incomplete results), not as a goal.
+Absence guards (inhibitor arcs) would make the model universal. They are not in the language, because reachability-style questions about a program would then be undecidable in general (the two-counter compilation above is exactly such a reduction), and exact answers, including exact cost, could not be promised. Any future proposal to add them must weigh that cost.

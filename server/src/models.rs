@@ -244,15 +244,6 @@ impl Token {
     }
 }
 
-/// A state guard evaluated against the source token pool of an output branch.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub enum ArtifactGuard {
-    /// The branch is enabled only when no available occurrence has this artifact.
-    Absent(u32),
-    /// The branch is enabled only when at least one available occurrence has this artifact.
-    Present(u32),
-}
-
 /// An explicit successor attached to one output branch.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BranchTarget {
@@ -278,12 +269,6 @@ pub struct Function {
     /// Explicit successors keyed by output-branch index.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub branch_next: HashMap<usize, BranchTarget>,
-    /// State guards keyed by output-branch index; all are checked before branch effects.
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub branch_guards: HashMap<usize, Vec<ArtifactGuard>>,
-    /// Additional branch-local input occurrences consumed atomically with selection.
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub branch_consumes: HashMap<usize, Vec<Token>>,
     /// The logical group this function belongs to (if any).
     pub group: Option<Arc<Group>>,
 }
@@ -303,8 +288,6 @@ impl Function {
             consumes,
             produces,
             branch_next: HashMap::new(),
-            branch_guards: HashMap::new(),
-            branch_consumes: HashMap::new(),
             group,
         }
     }
@@ -321,8 +304,6 @@ impl Function {
             consumes: Vec::new(),
             produces: Vec::new(),
             branch_next: HashMap::new(),
-            branch_guards: HashMap::new(),
-            branch_consumes: HashMap::new(),
             group,
         }
     }
