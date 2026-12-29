@@ -522,3 +522,17 @@ pairwise-related initial frontiers remain pairwise related after any finite
 number of transitions. This is stronger than the closure example and
 formalizes the complete finite-depth observational boundary for
 cross-artifact interleaving.
+
+## Exact substitution free-variable equation
+
+The substitution development now proves
+`substitute_free_variables_iff`: a name is free after substituting (s)
+for (x) in (t) exactly when either it was already free in (t) and is
+not (x), or it is free in (s) and (x) was free in (t). The proof
+separately establishes preservation of unaffected free variables and
+inclusion of replacement free variables, including under capture-avoiding
+binder renaming.
+
+This is the standard free-variable characterization, not the substitution
+composition law. Composition and compatibility with alpha-equivalence remain
+separate obligations.

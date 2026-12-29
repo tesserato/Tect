@@ -200,4 +200,294 @@ theorem substitute_free_variables_subset
                     using member
                 exact (List.mem_filter.mp filteredMember).2)
 
+/-- Every free variable of a term occurs somewhere in its syntax. -/
+private theorem freeVariables_mem_allNames
+    (term : LambdaTerm) (variable : Nat)
+    (member : variable ∈ freeVariables term) :
+    variable ∈ allNames term := by
+  induction term with
+  | var name =>
+      simpa [freeVariables, allNames] using member
+  | lam parameter body ih =>
+      have filteredMember :
+          variable ∈ (freeVariables body).filter
+            (fun name => name != parameter) := by
+        simpa [freeVariables] using member
+      rcases List.mem_filter.mp filteredMember with
+        ⟨_, bodyMember⟩
+      exact List.mem_cons_of_mem parameter (ih bodyMember)
+  | app function argument ihFunction ihArgument =>
+      have appMember :
+          variable ∈ freeVariables function ++ freeVariables argument := by
+        simpa [freeVariables] using member
+      rcases List.mem_append.mp appMember with functionMember | argumentMember
+      · exact List.mem_append.mpr
+          (Or.inl (ihFunction variable functionMember))
+      · exact List.mem_append.mpr
+          (Or.inr (ihArgument variable argumentMember))
+
+/--
+Renaming a bound variable leaves every other free variable alone, provided
+the queried variable is neither the old nor the new binder name.
+-/
+private theorem freeVariables_renameBound_preserves_other
+    (oldName newName : Nat) (term : LambdaTerm) (variable : Nat)
+    (member : variable ∈ freeVariables term)
+    (variableNeOld : variable ≠ oldName)
+    (variableNeNew : variable ≠ newName) :
+    variable ∈ freeVariables (renameBound oldName newName term) := by
+  induction term with
+  | var current =>
+      have currentEq : variable = current := by
+        simpa [freeVariables] using member
+      subst variable
+      simp [renameBound, variableNeOld]
+  | lam parameter body ih =>
+      by_cases shadows : parameter = oldName
+      · simpa [renameBound, shadows, freeVariables] using member
+      · have filteredMember :
+            variable ∈ (freeVariables body).filter
+              (fun name => name != parameter) := by
+          simpa [renameBound, shadows, freeVariables] using member
+        rcases List.mem_filter.mp filteredMember with
+          ⟨notParameter, bodyMember⟩
+        exact List.mem_filter.mpr
+          ⟨notParameter,
+            ih variable bodyMember variableNeOld variableNeNew⟩
+  | app function argument ihFunction ihArgument =>
+      have appMember :
+          variable ∈ freeVariables function ++ freeVariables argument := by
+        simpa [freeVariables] using member
+      rcases List.mem_append.mp appMember with functionMember | argumentMember
+      · exact List.mem_append.mpr
+          (Or.inl (ihFunction variable functionMember
+            variableNeOld variableNeNew))
+      · exact List.mem_append.mpr
+          (Or.inr (ihArgument variable argumentMember
+            variableNeOld variableNeNew))
+
+/--
+Every free variable that was already present in the term, other than the
+substituted variable, remains free after capture-avoiding substitution.
+-/
+theorem substitute_preserves_other_free_variable
+    (name : Nat) (replacement term : LambdaTerm) (variable : Nat)
+    (member : variable ∈ freeVariables term)
+    (variableNeName : variable ≠ name) :
+    variable ∈ freeVariables (substitute name replacement term) := by
+  induction term generalizing name replacement variable with
+  | var current =>
+      have currentEq : variable = current := by
+        simpa [freeVariables] using member
+      subst variable
+      by_cases matches : current = name
+      · exact False.elim (variableNeName matches)
+      · simpa [substitute, matches, freeVariables]
+  | app function argument ihFunction ihArgument =>
+      have appMember :
+          variable ∈ freeVariables function ++ freeVariables argument := by
+        simpa [freeVariables] using member
+      rcases List.mem_append.mp appMember with functionMember | argumentMember
+      · exact List.mem_append.mpr
+          (Or.inl (ihFunction name replacement variable
+            functionMember variableNeName))
+      · exact List.mem_append.mpr
+          (Or.inr (ihArgument name replacement variable
+            argumentMember variableNeName))
+  | lam parameter body ihBody =>
+      by_cases shadows : parameter = name
+      · simpa [substitute, shadows] using member
+      · by_cases targetOccurs : name ∈ freeVariables body
+        · have filteredMember :
+              variable ∈ (freeVariables body).filter
+                (fun candidate => candidate != parameter) := by
+            simpa [freeVariables] using member
+          rcases List.mem_filter.mp filteredMember with
+            ⟨notParameter, bodyMember⟩
+          by_cases captures : parameter ∈ freeVariables replacement
+          · let fresh :=
+              freshSubstitutionName name replacement parameter body
+            have freshNotNames :=
+              freshSubstitutionName_is_fresh
+                name replacement parameter body
+            have variableNeParameter : variable ≠ parameter := by
+              simpa using notParameter
+            have variableNeFresh : variable ≠ fresh := by
+              intro equality
+              subst variable
+              apply freshNotNames
+              exact List.mem_append.mpr
+                (Or.inl (freeVariables_mem_allNames body parameter
+                  (by simpa using bodyMember)))
+            have renamedVariable :=
+              freeVariables_renameBound_preserves_other
+                parameter fresh body variable bodyMember
+                variableNeParameter variableNeFresh
+            have targetNeParameter : name ≠ parameter := Ne.symm shadows
+            have targetNeFresh : name ≠ fresh := by
+              intro equality
+              subst fresh
+              apply freshNotNames
+              simp
+            have renamedTarget :=
+              freeVariables_renameBound_preserves_other
+                parameter fresh body name targetOccurs
+                targetNeParameter targetNeFresh
+            have substitutedMember :=
+              ihBody name replacement variable renamedVariable variableNeName
+            have outerMember :
+                variable ∈
+                  (freeVariables
+                    (substitute name replacement
+                      (renameBound parameter fresh body))).filter
+                    (fun candidate => candidate != fresh) :=
+              List.mem_filter.mpr
+                ⟨by simpa using variableNeFresh, substitutedMember⟩
+            simpa [substitute, shadows, targetOccurs, captures, fresh,
+              freeVariables] using outerMember
+          · have substitutedMember :=
+              ihBody name replacement variable bodyMember variableNeName
+            have outerMember :
+                variable ∈
+                  (freeVariables (substitute name replacement body)).filter
+                    (fun candidate => candidate != parameter) :=
+              List.mem_filter.mpr ⟨notParameter, substitutedMember⟩
+            simpa [substitute, shadows, targetOccurs, captures,
+              freeVariables] using outerMember
+        · simpa [substitute, shadows, targetOccurs] using member
+
+/--
+When the substituted variable occurs free, every free variable of the
+replacement appears free in the result. Capture-avoiding renaming ensures
+that the enclosing binder cannot capture it.
+-/
+theorem substitute_includes_replacement_free_variable
+    (name : Nat) (replacement term : LambdaTerm) (variable : Nat)
+    (replacementMember : variable ∈ freeVariables replacement)
+    (targetMember : name ∈ freeVariables term) :
+    variable ∈ freeVariables (substitute name replacement term) := by
+  induction term generalizing name replacement variable with
+  | var current =>
+      have currentEq : name = current := by
+        simpa [freeVariables] using targetMember
+      subst current
+      simpa [substitute, freeVariables] using replacementMember
+  | app function argument ihFunction ihArgument =>
+      have appMember :
+          name ∈ freeVariables function ++ freeVariables argument := by
+        simpa [freeVariables] using targetMember
+      rcases List.mem_append.mp appMember with functionMember | argumentMember
+      · exact List.mem_append.mpr
+          (Or.inl (ihFunction name replacement variable
+            replacementMember functionMember))
+      · exact List.mem_append.mpr
+          (Or.inr (ihArgument name replacement variable
+            replacementMember argumentMember))
+  | lam parameter body ihBody =>
+      by_cases shadows : parameter = name
+      · have impossible :
+            name ∈ (freeVariables body).filter
+              (fun candidate => candidate != parameter) := by
+          simpa [freeVariables] using targetMember
+        have notParameter := (List.mem_filter.mp impossible).1
+        have different : name ≠ parameter := by
+          simpa using notParameter
+        exact False.elim (different shadows)
+      · have filteredTarget :
+            name ∈ (freeVariables body).filter
+              (fun candidate => candidate != parameter) := by
+          simpa [freeVariables] using targetMember
+        have targetBodyMember := (List.mem_filter.mp filteredTarget).2
+        by_cases captures : parameter ∈ freeVariables replacement
+        · let fresh :=
+            freshSubstitutionName name replacement parameter body
+          have freshNotNames :=
+            freshSubstitutionName_is_fresh
+              name replacement parameter body
+          have freshNeParameter : fresh ≠ parameter := by
+            intro equality
+            apply freshNotNames
+            simp [fresh, equality]
+          have freshNeName : fresh ≠ name := by
+            intro equality
+            apply freshNotNames
+            simp [fresh, equality]
+          have freshNotReplacement : fresh ∉ freeVariables replacement := by
+            intro member
+            apply freshNotNames
+            exact List.mem_append.mpr
+              (Or.inr (List.mem_append.mpr
+                (Or.inl (freeVariables_mem_allNames replacement fresh member))))
+          have targetRenamed :=
+            freeVariables_renameBound_preserves_other
+              parameter fresh body name targetBodyMember
+              (Ne.symm shadows) (Ne.symm freshNeName)
+          have replacementInRenamed :=
+            ihBody name replacement variable replacementMember targetRenamed
+          have variableNeFresh : variable ≠ fresh := by
+            intro equality
+            subst variable
+            exact freshNotReplacement replacementMember
+          have outerMember :
+              variable ∈
+                (freeVariables
+                  (substitute name replacement
+                    (renameBound parameter fresh body))).filter
+                  (fun candidate => candidate != fresh) :=
+            List.mem_filter.mpr
+              ⟨by simpa using variableNeFresh, replacementInRenamed⟩
+          simpa [substitute, shadows, captures, fresh, freeVariables]
+            using outerMember
+        · have variableNeParameter : variable ≠ parameter := by
+            intro equality
+            subst variable
+            exact captures replacementMember
+          have replacementInBody :=
+            ihBody name replacement variable replacementMember targetBodyMember
+          have outerMember :
+              variable ∈
+                (freeVariables (substitute name replacement body)).filter
+                  (fun candidate => candidate != parameter) :=
+            List.mem_filter.mpr
+              ⟨by simpa using variableNeParameter, replacementInBody⟩
+          simpa [substitute, shadows, captures, freeVariables] using outerMember
+
+/--
+Exact free-variable characterization for capture-avoiding substitution.
+The replacement contributes free variables precisely when the substituted
+name occurs free in the original term.
+-/
+theorem substitute_free_variables_iff
+    (name : Nat) (replacement term : LambdaTerm) (variable : Nat) :
+    variable ∈ freeVariables (substitute name replacement term) ↔
+      ((variable ∈ freeVariables term ∧ variable ≠ name) ∨
+        (variable ∈ freeVariables replacement ∧
+          name ∈ freeVariables term)) := by
+  constructor
+  · intro member
+    rcases substitute_free_variables_subset
+        name replacement term variable member with
+      | inl originalMember =>
+          exact Or.inl originalMember
+      | inr replacementMember =>
+          by_cases targetOccurs : name ∈ freeVariables term
+          · exact Or.inr ⟨replacementMember, targetOccurs⟩
+          · have unchanged :=
+              substitute_noop_when_variable_not_free
+                name replacement term targetOccurs
+            have inOriginal : variable ∈ freeVariables term := by
+              simpa [unchanged] using member
+            have variableNeName : variable ≠ name := by
+              intro equality
+              subst variable
+              exact targetOccurs inOriginal
+            exact Or.inl ⟨inOriginal, variableNeName⟩
+  · rintro (⟨originalMember, variableNeName⟩ |
+      ⟨replacementMember, targetMember⟩)
+    · exact substitute_preserves_other_free_variable
+        name replacement term variable originalMember variableNeName
+    · exact substitute_includes_replacement_free_variable
+        name replacement term variable replacementMember targetMember
+
+
 end Tect.Universality

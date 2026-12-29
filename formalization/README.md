@@ -154,3 +154,9 @@ The closure-layout development exposes
 `runFuel_preserves_configuration_projection`, a generic theorem stating
 that per-artifact projection equivalence is preserved by every finite-depth
 execution frontier, for every program.
+
+- `substitute_free_variables_iff` in
+  `LambdaCalculus/SubstitutionLaws.lean` proves the exact free-variable
+  equation for capture-avoiding substitution: variables from the replacement
+  are introduced precisely when the substituted variable occurs free in the
+  original term.
