@@ -17,13 +17,13 @@ ident = @{ ASCII_ALPHA ~ (ASCII_ALPHANUMERIC | "_")* }
 string_literal = { "\"" ~ (!"\"" ~ ANY)* ~ "\"" }
 
 // --- Keywords ---
-kw_constant = { "constant" }
-kw_variable = { "variable" }
-kw_error    = { "error" }
-kw_group    = { "group" }
-kw_function = { "function" }
-kw_import   = { "import" }
-kw_next     = { "next" }
+kw_constant = @{ "constant" ~ !(ASCII_ALPHANUMERIC | "_") }
+kw_variable = @{ "variable" ~ !(ASCII_ALPHANUMERIC | "_") }
+kw_error    = @{ "error" ~ !(ASCII_ALPHANUMERIC | "_") }
+kw_group    = @{ "group" ~ !(ASCII_ALPHANUMERIC | "_") }
+kw_function = @{ "function" ~ !(ASCII_ALPHANUMERIC | "_") }
+kw_import   = @{ "import" ~ !(ASCII_ALPHANUMERIC | "_") }
+kw_next     = @{ "next" ~ !(ASCII_ALPHANUMERIC | "_") }
 
 // --- Tokens ---
 token      = { collection | unitary }

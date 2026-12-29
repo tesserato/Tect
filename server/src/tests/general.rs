@@ -67,3 +67,16 @@ fn legacy_linear_flow_steps_are_rejected() {
     let input = "function main\\n    > Value\\n\\nDoSomething\\n";
     assert!(TectParser::parse(Rule::program, input).is_err());
 }
+
+/// A keyword ends at a word boundary, so it cannot be the start of another name.
+#[test]
+fn keywords_followed_by_name_characters_are_not_keywords() {
+    for input in ["variableX", "functionality Req", "errorReply", "constants Config", "importFile"] {
+        assert!(
+            TectParser::parse(Rule::program, input).is_err(),
+            "{input:?} must not parse as a keyword plus a name"
+        );
+    }
+    let accepted = "variable Req\nerror errorReply\nfunction nextStep Req\n    > Req next nextStep\n";
+    assert!(TectParser::parse(Rule::program, accepted).is_ok());
+}
