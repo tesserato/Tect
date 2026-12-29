@@ -370,6 +370,8 @@ or expansion flag.
 theorem executeFunction_respects_artifact_supply
     (program : Program) (left right : State)
     (function : FunctionDefinition)
+    (leftInvariant : RuntimeIdentityInvariant left)
+    (rightInvariant : RuntimeIdentityInvariant right)
     (sameSupply : SameArtifactSupply left.available right.available)
     (leftSuccessors rightSuccessors : List (State × OutputBranch))
     (leftExecution :
@@ -380,7 +382,9 @@ theorem executeFunction_respects_artifact_supply
       (fun leftSuccessor rightSuccessor =>
         leftSuccessor.2 = rightSuccessor.2 ∧
         SameArtifactSupply leftSuccessor.1.available
-          rightSuccessor.1.available)
+          rightSuccessor.1.available ∧
+        RuntimeIdentityInvariant leftSuccessor.1 ∧
+        RuntimeIdentityInvariant rightSuccessor.1)
       leftSuccessors rightSuccessors := by
   unfold executeFunction at leftExecution rightExecution
   cases leftMatch :
@@ -389,6 +393,17 @@ theorem executeFunction_respects_artifact_supply
       simp [leftMatch] at leftExecution
   | some leftResult =>
       rcases leftResult with ⟨leftRemaining, leftExpanded, leftConstants⟩
+      have leftMatchedInvariant :=
+        matchInputs_preserves_pool_identity_invariant
+          program function.consumes left.available [] left.nextTokenId
+          leftInvariant.1 leftInvariant.2
+          leftExpanded leftConstants leftRemaining leftMatch
+      let leftNextState : State :=
+        { available := leftRemaining
+          usedConstants := leftConstants ++ left.usedConstants
+          nextTokenId := left.nextTokenId }
+      have leftNextInvariant : RuntimeIdentityInvariant leftNextState :=
+        ⟨leftMatchedInvariant.1, leftMatchedInvariant.2⟩
       cases rightMatch :
           matchInputs program function.consumes right.available [] with
       | none =>
@@ -396,14 +411,17 @@ theorem executeFunction_respects_artifact_supply
       | some rightResult =>
           rcases rightResult with
             ⟨rightRemaining, rightExpanded, rightConstants⟩
-          let leftNextState : State :=
-            { available := leftRemaining
-              usedConstants := leftConstants ++ left.usedConstants
-              nextTokenId := left.nextTokenId }
+          have rightMatchedInvariant :=
+            matchInputs_preserves_pool_identity_invariant
+              program function.consumes right.available [] right.nextTokenId
+              rightInvariant.1 rightInvariant.2
+              rightExpanded rightConstants rightRemaining rightMatch
           let rightNextState : State :=
             { available := rightRemaining
               usedConstants := rightConstants ++ right.usedConstants
               nextTokenId := right.nextTokenId }
+          have rightNextInvariant : RuntimeIdentityInvariant rightNextState :=
+            ⟨rightMatchedInvariant.1, rightMatchedInvariant.2⟩
           let outputBranches :=
             if function.produces.isEmpty then
               [{ outputs := [], next := none }]
@@ -428,23 +446,34 @@ theorem executeFunction_respects_artifact_supply
             (fun leftSuccessor rightSuccessor =>
               leftSuccessor.2 = rightSuccessor.2 ∧
                 SameArtifactSupply leftSuccessor.1.available
-                  rightSuccessor.1.available)
+                  rightSuccessor.1.available ∧
+                RuntimeIdentityInvariant leftSuccessor.1 ∧
+                RuntimeIdentityInvariant rightSuccessor.1)
           intro branch
-          constructor
-          · rfl
-          · intro artifact
-            rw [artifactSupply_produce, artifactSupply_produce]
-            have leftResidual :=
-              matchInputs_residual_artifact_supply program
-                function.consumes left.available []
-                (leftRemaining, leftExpanded, leftConstants)
-                leftMatch artifact
-            have rightResidual :=
-              matchInputs_residual_artifact_supply program
-                function.consumes right.available []
-                (rightRemaining, rightExpanded, rightConstants)
-                rightMatch artifact
-            simpa [leftNextState, rightNextState,
-              leftResidual, rightResidual, sameSupply artifact]
+          have leftOutputInvariant :
+              RuntimeIdentityInvariant
+                (produce leftNextState leftExpanded branch.outputs) :=
+            produce_preserves_runtime_identity_invariant
+              leftNextState leftExpanded branch.outputs leftNextInvariant
+          have rightOutputInvariant :
+              RuntimeIdentityInvariant
+                (produce rightNextState rightExpanded branch.outputs) :=
+            produce_preserves_runtime_identity_invariant
+              rightNextState rightExpanded branch.outputs rightNextInvariant
+          refine ⟨rfl, ?_, leftOutputInvariant, rightOutputInvariant⟩
+          intro artifact
+          rw [artifactSupply_produce, artifactSupply_produce]
+          have leftResidual :=
+            matchInputs_residual_artifact_supply program
+              function.consumes left.available []
+              (leftRemaining, leftExpanded, leftConstants)
+              leftMatch artifact
+          have rightResidual :=
+            matchInputs_residual_artifact_supply program
+              function.consumes right.available []
+              (rightRemaining, rightExpanded, rightConstants)
+              rightMatch artifact
+          simpa [leftNextState, rightNextState,
+            leftResidual, rightResidual, sameSupply artifact]
 
 end Tect.Universality
