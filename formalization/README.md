@@ -173,3 +173,7 @@ execution frontier, for every program.
   `LambdaCalculus/SubstitutionComposition.lean` proves the standard
   composition equation for distinct substitution variables under an explicit
   non-capture freshness condition.
+
+- `LambdaCalculus/SubstitutionAlphaCompatibility.lean`: proves that
+  capture-avoiding substitution respects alpha-equivalent replacements when
+  both replacements are fresh for every binder in the source term.

@@ -571,3 +571,16 @@ and (y), and when (y) is not free in the first replacement, it proves
 As with the same-variable theorem, a conservative binder-safety condition
 ensures structural equality. Removing that restriction requires proving
 that fresh binder choices on the two sides yield alpha-equivalent results.
+
+## Substitution and alpha-equivalence compatibility
+
+`SubstitutionAlphaCompatibility.lean` proves
+`substitute_respects_alpha_equivalent_replacement`: replacing a variable
+with either of two alpha-equivalent terms produces alpha-equivalent results,
+provided neither replacement can be captured by a binder in the source term.
+The proof uses the application and abstraction congruence results and avoids
+binder renaming by making the freshness condition explicit.
+
+This establishes compatibility in the replacement argument. A general
+source-term compatibility theorem, allowing alpha-renamed binders and
+arbitrary capture-avoiding fresh-name choices, remains open.
