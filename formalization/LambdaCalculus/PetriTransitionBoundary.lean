@@ -228,4 +228,46 @@ theorem countContinue_ready_member_monotone
         simpa [countContinueFromBranch, next, upperDestinations,
           upperNonempty] using upperMappedMember
 
+/--
+A function's positive input contract is enabled exactly when its fixed
+pre-vector is covered and every required artifact is declared. The chosen
+output branch does not affect enabling.
+-/
+theorem countCanExecute_iff_transition_enabled
+    (program : Program) (function : FunctionDefinition)
+    (branch : OutputBranch) (supply : ArtifactSupplyVector) :
+    countCanExecute program supply function = true ↔
+      (functionBranchCountTransition program function branch).Enabled
+        supply ∧
+      AllRequirementsDeclared program function.consumes := by
+  change countBasedArtifactMatch program function.consumes supply = true ↔
+    ArtifactDemandCovered function.consumes supply ∧
+      AllRequirementsDeclared program function.consumes
+  exact countBasedArtifactMatch_iff_count_capacity
+    program function.consumes supply
+
+/--
+With no explicit branch target, the completed fallback is selected exactly
+when no statically data-dependent function has an enabled positive input
+contract. This is a terminal no-successor observation, not a continuation
+that can execute a zero branch.
+-/
+theorem countContinue_completed_iff_no_eligible_destination
+    (program : Program) (supply : ArtifactSupplyVector)
+    (branch : OutputBranch) (noExplicitTarget : branch.next = none) :
+    ControlState.completed ∈
+        countContinueFromBranch program supply branch ↔
+      (program.functions.filter (fun candidate =>
+        hasDataDependency branch candidate &&
+          countCanExecute program supply candidate)).isEmpty := by
+  simp [countContinueFromBranch, noExplicitTarget]
+
+/-- A completed count configuration is terminal and remains unchanged. -/
+theorem countStepConfiguration_completed_stable
+    (program : Program) (supply : ArtifactSupplyVector) :
+    countStepConfiguration program
+      { control := .completed, supply := supply } =
+        [{ control := .completed, supply := supply }] := by
+  rfl
+
 end Tect.Universality
