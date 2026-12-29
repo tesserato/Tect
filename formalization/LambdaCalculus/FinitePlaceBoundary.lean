@@ -270,4 +270,116 @@ theorem countRunFuel_initial_preserves_program_universe
       exact countStepMany_preserves_program_universe
         program _ initialSupported
 
+/-- A member of a pool gives that artifact a strictly positive occurrence count. -/
+private theorem artifactOccurrenceCount_pos_of_mem
+    (artifact : ArtifactId) (tokens : List Token)
+    (token : Token) (member : token ∈ tokens)
+    (sameArtifact : token.artifact = artifact) :
+    0 < artifactOccurrenceCount artifact tokens := by
+  induction tokens with
+  | nil =>
+      simp at member
+  | cons head rest inductionHypothesis =>
+      rcases List.mem_cons.mp member with headEqual | tailMember
+      · subst head
+        simp [artifactOccurrenceCount, sameArtifact]
+      · by_cases headMatches : head.artifact == artifact
+        · simp [artifactOccurrenceCount, headMatches]
+        · have tailPositive :=
+            inductionHypothesis tailMember sameArtifact
+          simp [artifactOccurrenceCount, headMatches, tailPositive]
+
+/--
+Lift a pointwise relation between two lists to an existential witness for
+each member of the left list.
+-/
+private theorem forall₂_exists_related
+    {α β : Type} {relation : α → β → Prop}
+    {left : List α} {right : List β}
+    (related : List.Forall₂ relation left right) :
+    ∀ value, value ∈ left →
+      ∃ counterpart, counterpart ∈ right ∧ relation value counterpart := by
+  induction related with
+  | nil =>
+      intro value member
+      simp at member
+  | cons head tail inductionHypothesis =>
+      intro value member
+      rcases List.mem_cons.mp member with headMember | tailMember
+      · subst value
+        exact ⟨_, by simp, head⟩
+      · obtain ⟨counterpart, counterpartMember, counterpartRelated⟩ :=
+          inductionHypothesis value tailMember
+        exact ⟨counterpart,
+          List.mem_cons_of_mem _ counterpartMember,
+          counterpartRelated⟩
+
+/--
+Every concrete configuration reachable within finite fuel from the resolved
+entry point has no nonzero artifact supply outside the program's fixed
+initial-input-plus-static-output universe.
+-/
+theorem initial_runFuel_preserves_program_universe
+    (program : Program) (entry : FunctionDefinition)
+    (entrypointResolves :
+      program.findFunction program.entrypoint = some entry)
+    (entryIdsUnique : RuntimeOccurrenceIdsUnique entry.consumes)
+    (fuel : Nat) (configuration : Configuration)
+    (member :
+      configuration ∈
+        runFuel program fuel [initialConfiguration program]) :
+    ∀ artifact, artifact ∉ programArtifactUniverse program →
+      artifactSupply artifact configuration.state.available = 0 := by
+  have initialInvariant :=
+    initialConfiguration_preserves_runtime_identity_invariant
+      program entry entrypointResolves entryIdsUnique
+  have initialRelated :
+      List.Forall₂ RefinesCountConfiguration
+        [initialConfiguration program]
+        [countConfigurationView (initialConfiguration program)] := by
+    apply List.Forall₂.cons
+    · exact ⟨rfl, by intro artifact; rfl, initialInvariant⟩
+    · exact List.Forall₂.nil
+  have pairedFrontiers :=
+    runFuel_refines_countRunFuel program fuel
+      [initialConfiguration program]
+      [countConfigurationView (initialConfiguration program)]
+      initialRelated
+  obtain ⟨abstractConfiguration, abstractMember, refinement⟩ :=
+    forall₂_exists_related pairedFrontiers configuration member
+  have abstractSupport :=
+    countRunFuel_initial_preserves_program_universe
+      program fuel abstractConfiguration abstractMember
+  intro artifact notInUniverse
+  rw [refinement.2.1 artifact]
+  exact abstractSupport artifact notInUniverse
+
+/--
+All token occurrences in every finite-fuel concrete execution frontier use
+only artifact IDs present in the program's fixed finite artifact universe.
+This is the token-level form of the count-support theorem.
+-/
+theorem initial_runFuel_tokens_in_program_universe
+    (program : Program) (entry : FunctionDefinition)
+    (entrypointResolves :
+      program.findFunction program.entrypoint = some entry)
+    (entryIdsUnique : RuntimeOccurrenceIdsUnique entry.consumes)
+    (fuel : Nat) (configuration : Configuration)
+    (member :
+      configuration ∈
+        runFuel program fuel [initialConfiguration program]) :
+    ∀ token ∈ configuration.state.available,
+      token.artifact ∈ programArtifactUniverse program := by
+  intro token tokenMember
+  by_contra notInUniverse
+  have positive :=
+    artifactOccurrenceCount_pos_of_mem token.artifact
+      configuration.state.available token tokenMember rfl
+  have zero :=
+    initial_runFuel_preserves_program_universe
+      program entry entrypointResolves entryIdsUnique fuel
+      configuration member token.artifact notInUniverse
+  rw [zero] at positive
+  omega
+
 end Tect.Universality
