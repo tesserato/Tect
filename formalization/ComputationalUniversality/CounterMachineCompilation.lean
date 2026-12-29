@@ -65,9 +65,9 @@ def encodeFiniteCounterMachine (machine : FiniteCounterMachine) :
 
 /-- The encoded instruction has exactly the source machine's branch choice. -/
 theorem encodeCounterInstruction_step_correct
-    (instruction : Instruction) (state : Configuration)
-    (labelMatches : state.pc = 0) :
-    guardedSuccessors (encodeCounterInstruction 0 instruction)
+    (label : FunctionId) (instruction : Instruction)
+    (state : Configuration) (labelMatches : state.pc = label) :
+    guardedSuccessors (encodeCounterInstruction label instruction)
         (encodeCounterConfiguration state) =
       match step (fun _ => instruction) state with
       | none => []
@@ -106,6 +106,30 @@ theorem encodeCounterInstruction_step_correct
             positiveDecrementTransition, step, jump,
             writeCounter, counterValue, labelMatches,
             isZero, isPositive]
+
+/--
+Interpreting the instruction selected by a finite table is exactly one
+guarded-transition step. This theorem isolates the finite dispatch operation
+from the local instruction semantics.
+-/
+theorem finiteArchitectureStep_correct
+    (machine : FiniteCounterMachine) (state : Configuration) :
+    (match lookupFiniteInstruction machine.code state.pc with
+     | none => []
+     | some instruction =>
+         guardedSuccessors
+           (encodeCounterInstruction state.pc instruction)
+           (encodeCounterConfiguration state)) =
+      match finiteMachineStep machine state with
+      | none => []
+      | some next => [encodeCounterConfiguration next] := by
+  unfold finiteMachineStep
+  cases lookup : lookupFiniteInstruction machine.code state.pc with
+  | none =>
+      simp [lookup]
+  | some instruction =>
+      simp [lookup, encodeCounterInstruction_step_correct
+        state.pc instruction state rfl]
 
 /--
 The finite encoding contains only the transitions declared by its finite
