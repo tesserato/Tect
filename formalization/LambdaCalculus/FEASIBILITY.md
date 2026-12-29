@@ -537,8 +537,8 @@ inclusion of replacement free variables, including under capture-avoiding
 binder renaming.
 
 This is the standard free-variable characterization, not the substitution
-composition law. Composition and compatibility with alpha-equivalence remain
-separate obligations.
+composition law. Composition modulo alpha-equivalence and compatibility of
+substitution with alpha-equivalence are now proved in separate files.
 
 ## Substitution composition under explicit freshness
 
@@ -550,9 +550,12 @@ must not occur free in either replacement. Under this conservative condition,
 `[x := second] ([x := first] term) = [x := [x := second] first] term`.
 
 The side condition makes this a structural equality and avoids conflating
-substitution composition with alpha-renaming. The more general composition
-law for distinct variables, and a theorem covering arbitrary capture-avoiding
-renaming up to alpha-equivalence, remain open.
+substitution composition with alpha-renaming. The separate
+`SubstitutionCompositionAlpha.lean` development removes these restrictions
+modulo alpha-equivalence: it proves same-variable composition without
+freshness conditions and the distinct-variable composition law under only
+the standard requirement that the second variable is not free in the first
+replacement.
 
 ## Alpha-equivalence under contexts
 
@@ -567,12 +570,11 @@ of capture-avoiding substitution with alpha-equivalence is still a separate
 theorem; it must account for the fresh-name choices made by substitution.
 
 The composition development also includes
-`substitute_distinct_variable_composition`. For distinct variables (x)
-and (y), and when (y) is not free in the first replacement, it proves
-`[x := s] ([y := t] term) = [y := [x := s] t] ([x := s] term)`.
-As with the same-variable theorem, a conservative binder-safety condition
-ensures structural equality. Removing that restriction requires proving
-that fresh binder choices on the two sides yield alpha-equivalent results.
+`substitute_distinct_variable_composition`, a structural equality under
+conservative binder-safety assumptions, and
+`substitute_distinct_variable_composition_alpha`, which proves the same
+law modulo alpha-equivalence with only distinct variables and the standard
+non-capture condition.
 
 ## Substitution and alpha-equivalence compatibility
 

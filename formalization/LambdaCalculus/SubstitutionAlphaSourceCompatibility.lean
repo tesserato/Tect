@@ -158,7 +158,7 @@ private theorem alphaNormalize_no_free_of_name_not_free
   intro filteredMember
   exact notFree (List.mem_filter.mp filteredMember).1
 
-private theorem alphaSubstitute_noop
+theorem alphaSubstitute_noop
     (name : Nat) (replacement term : AlphaTerm)
     (notFree : name ∉ alphaFreeVariables term) :
     alphaSubstitute name replacement term = term := by
@@ -214,6 +214,14 @@ private theorem freeVariables_mem_allNames_local
       · exact List.mem_append.mpr
           (Or.inr (argumentHypothesis argumentMember))
 
+
+/-- Free variables in an alpha-normalized term agree with named free variables. -/
+theorem alphaFreeVariables_normalize_empty (term : LambdaTerm) :
+    alphaFreeVariables (alphaNormalize [] term) = freeVariables term := by
+  rw [alphaFreeVariables_alphaNormalize_local]
+  simp [freeVariablesOutside_eq_filter_local]
+
+
 /--
 Alpha-normalizing named substitution is equivalent to substituting a free
 name in the normalized source. The external environment must not bind the
@@ -221,7 +229,7 @@ target or any free variable of the replacement. Internal binders need no
 freshness assumption: substitution alpha-renames a conflicting binder, and
 the alpha-normal form makes that renaming invisible.
 -/
-private theorem alphaNormalize_substitute_under_environment
+theorem alphaNormalize_substitute_under_environment
     (name : Nat) (replacement term : LambdaTerm)
     (environment : List Nat)
     (nameNotInEnvironment : name ∉ environment)

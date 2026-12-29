@@ -160,10 +160,12 @@ execution frontier, for every program.
   are introduced precisely when the substituted variable occurs free in the
   original term.
 
-- `LambdaCalculus/SubstitutionComposition.lean`: proves the same-variable
-  substitution-composition equation under an explicit binder-freshness
-  condition. The result is structural equality; the condition is conservative
-  and excludes capture-renaming cases rather than silently assuming them.
+- `LambdaCalculus/SubstitutionComposition.lean`: proves same-variable and
+  distinct-variable substitution-composition equations as structural
+  equalities under explicit conservative binder-freshness conditions.
+- `LambdaCalculus/SubstitutionCompositionAlpha.lean`: proves both composition
+  laws modulo alpha-equivalence, removing binder-freshness restrictions and
+  retaining only the standard distinct-variable non-capture condition.
 
 - `LambdaCalculus/AlphaEquivalenceContext.lean`: proves that
   alpha-equivalence is preserved under arbitrary outer binder environments,
