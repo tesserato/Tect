@@ -373,4 +373,125 @@ theorem stepConfiguration_additive_id_shift_equivariant
       | ready functionId =>
           simp [stepConfiguration, shiftConfiguration,
             executeFunction_shift, continueFromBranch_shift]
+
+/-- A token equality test is false when its artifact IDs differ. -/
+private theorem token_beq_false_of_artifact_ne
+    {left right : Token}
+    (different : left.artifact ≠ right.artifact) :
+    (left == right) = false := by
+  cases equality : (left == right) with
+  | false =>
+      rfl
+  | true =>
+      have tokenEquality : left = right :=
+        LawfulBEq.eq_of_beq equality
+      exact False.elim
+        (different (congrArg Token.artifact tokenEquality))
+
+/-- Erasing a different-artifact occurrence leaves a prepended token intact. -/
+private theorem erase_prepend_unmatched
+    (extra : Token) (available : List Token) (actual : Token)
+    (different : extra.artifact ≠ actual.artifact) :
+    (extra :: available).erase actual = extra :: available.erase actual := by
+  simp [List.erase,
+    token_beq_false_of_artifact_ne (left := extra) (right := actual) different]
+
+/-- An unrelated prepended occurrence survives a successful match unchanged. -/
+private theorem consumeMatched_prepend_unmatched
+    (kind : ArtifactKind) (extra : Token)
+    (available : List Token) (actual : Token)
+    (different : extra.artifact ≠ actual.artifact) :
+    consumeMatched kind (extra :: available) actual =
+      extra :: consumeMatched kind available actual := by
+  cases kind with
+  | constant =>
+      rfl
+  | variable =>
+      simp [consumeMatched, erase_prepend_unmatched extra available actual different]
+  | error =>
+      simp [consumeMatched, erase_prepend_unmatched extra available actual different]
+
+/-- If `find?` succeeds, the returned element satisfies its predicate. -/
+private theorem find?_some_satisfies_predicate
+    {α : Type} (predicate : α → Bool) (values : List α)
+    {actual : α} (found : values.find? predicate = some actual) :
+    predicate actual = true := by
+  induction values with
+  | nil =>
+      simp at found
+  | cons head tail ih =>
+      cases headMatches : predicate head with
+      | false =>
+          exact ih (by simpa [List.find?, headMatches] using found)
+      | true =>
+          simp [List.find?, headMatches] at found
+          cases found
+          exact headMatches
+
+/--
+Prepending a token whose artifact is absent from the entire input contract
+cannot affect matching. The token remains at the front of the residual pool;
+all other matcher results are unchanged. This generalizes the single-input
+eligibility theorem to contracts with any number of requirements.
+-/
+theorem matchInputs_ignores_unrelated_prepended_artifact
+    (program : Program) (requirements : List Token)
+    (available : List Token) (used : List TokenId)
+    (extra : Token)
+    (irrelevant : ∀ required ∈ requirements,
+      extra.artifact ≠ required.artifact) :
+    matchInputs program requirements (extra :: available) used =
+      (matchInputs program requirements available used).map
+        (fun result =>
+          (extra :: result.1.1, result.1.2, result.2)) := by
+  induction requirements generalizing available used with
+  | nil =>
+      rfl
+  | cons required remaining ih =>
+      have extraDifferent : extra.artifact ≠ required.artifact :=
+        irrelevant required (by simp)
+      have extraDoesNotMatch :
+          (extra.artifact == required.artifact) = false :=
+        (token_beq_false_of_artifact_ne extraDifferent)
+      let predicate := fun actual : Token =>
+        actual.artifact == required.artifact &&
+          !(used.contains actual.id)
+      have candidateUnchanged :
+          (extra :: available).find? predicate =
+            available.find? predicate := by
+        simp [List.find?, predicate, extraDoesNotMatch]
+      cases candidate : available.find? predicate with
+      | none =>
+          simp [matchInputs, candidateUnchanged, candidate]
+      | some actual =>
+          have foundPredicate :
+              predicate actual = true :=
+            find?_some_satisfies_predicate predicate available candidate
+          have artifactMatches :
+              (actual.artifact == required.artifact) = true :=
+            (Bool.and_eq_true.mp foundPredicate).1
+          have artifactEquality : actual.artifact = required.artifact :=
+            LawfulBEq.eq_of_beq artifactMatches
+          have extraNotActual :
+              extra.artifact ≠ actual.artifact := by
+            intro equality
+            exact extraDifferent (equality.trans artifactEquality)
+          cases kindResult : artifactKind? program actual.artifact with
+          | none =>
+              simp [matchInputs, candidateUnchanged, candidate, kindResult]
+          | some kind =>
+              have consume :=
+                consumeMatched_prepend_unmatched kind extra available actual
+                  extraNotActual
+              have tailIrrelevant :
+                  ∀ next ∈ remaining,
+                    extra.artifact ≠ next.artifact := by
+                intro next member
+                exact irrelevant next (by simp [member])
+              have recursive :=
+                ih (available := consumeMatched kind available actual)
+                  (used := actual.id :: used) tailIrrelevant
+              simp [matchInputs, candidateUnchanged, candidate, kindResult,
+                consume, recursive]
+
 end Tect.Universality
