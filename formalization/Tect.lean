@@ -28,6 +28,7 @@ import LambdaCalculus.AlphaSubstitution
 import LambdaCalculus.AlphaBeta
 import LambdaCalculus.SubstitutionCompositionAlpha
 import LambdaCalculus.BetaAlphaCompatibility
+import LambdaCalculus.ChurchZeroTestBoundary
 import LambdaCalculus.TokenCountBoundary
 import LambdaCalculus.ControlCapacityBoundary
 import LambdaCalculus.ExecutionCountAbstraction
