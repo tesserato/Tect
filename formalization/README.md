@@ -144,3 +144,8 @@ requires a concrete representation and a beta-step simulation theorem.
   suffix preserves the complete successful match result, including the
   residual prefix state, expansion flag and constant-use IDs; the suffix is
   retained untouched.
+
+The closure-layout attempt now covers two additional cases: a site-only token
+cannot distinguish closures with different captured environments, and
+single-input eligibility cannot recover omitted environment data from runtime
+occurrence IDs or cardinality.

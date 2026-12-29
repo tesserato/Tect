@@ -189,4 +189,53 @@ theorem closure_layouts_runFuel_equivalent
                 exact ⟨rfl, closure_layouts_same_execution_projection⟩)
               List.Forall₂.nil))
 
+/--
+A closure descriptor stores a static abstraction site and its captured
+environment. The site-only token attempt deliberately omits the environment.
+-/
+structure ClosureDescriptor where
+  site : ArtifactId
+  environment : List (ArtifactId × ArtifactId)
+  deriving DecidableEq, Repr
+
+/-- A token representation that records only the closure's static site. -/
+def siteOnlyClosureToken (closure : ClosureDescriptor) : Token :=
+  { id := 0, artifact := closure.site, cardinality := .unitary }
+
+def closureAtSameSiteWithFirstCapture : ClosureDescriptor :=
+  { site := 30, environment := [(1, 100)] }
+
+def closureAtSameSiteWithDifferentCapture : ClosureDescriptor :=
+  { site := 30, environment := [(1, 101)] }
+
+/--
+The site-only encoding collapses two closures whose captured values differ.
+It therefore cannot be an injective representation of closures.
+-/
+theorem site_only_closure_encoding_collapses_environments :
+    closureAtSameSiteWithFirstCapture ≠
+        closureAtSameSiteWithDifferentCapture ∧
+      siteOnlyClosureToken closureAtSameSiteWithFirstCapture =
+        siteOnlyClosureToken closureAtSameSiteWithDifferentCapture := by
+  decide
+
+/--
+Single-input eligibility cannot recover a closure environment from runtime
+occurrence ID or cardinality. When the closure site is the same, all such
+metadata assignments produce the same eligibility result.
+-/
+theorem single_input_site_dispatch_ignores_environment_metadata
+    (program : Program) (required : Token)
+    (left right : ClosureDescriptor)
+    (leftId rightId : TokenId)
+    (leftCardinality rightCardinality : Cardinality)
+    (sameSite : left.site = right.site) :
+    (matchInputs program [required]
+      [{ id := leftId, artifact := left.site,
+         cardinality := leftCardinality }] []).isSome =
+    (matchInputs program [required]
+      [{ id := rightId, artifact := right.site,
+         cardinality := rightCardinality }] []).isSome := by
+  simp [single_requirement_match_success_iff, sameSite]
+
 end Tect.Universality

@@ -506,3 +506,12 @@ chosen prefix occurrences, expansion flag, and constant-use IDs unchanged.
 The suffix is preserved at the end of the residual pool. This strengthens
 the earlier success-monotonicity theorem: it characterizes the complete
 successful match result, not only its success bit.
+
+A second candidate strategy is a single closure token identified by its
+static abstraction site. `ClosureEncodingBoundary.lean` defines closures
+with explicit environments and proves that a site-only token collapses
+closures with different captures. It also proves that single-input eligibility
+is invariant under changes to runtime occurrence IDs and cardinality when
+the site is fixed. Thus neither a site-only token nor those metadata fields
+supply the missing environment. This still leaves open encodings that store
+environment data in additional tokens with a different association mechanism.
