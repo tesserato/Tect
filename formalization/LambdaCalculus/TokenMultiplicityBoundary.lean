@@ -59,4 +59,27 @@ theorem one_constant_occurrence_cannot_be_reused :
     requiredCell, firstCell, consumeMatched, artifactKind?,
     Program.findArtifact]
 
+
+private def unitaryOccurrence : Token :=
+  { id := 50, artifact := 1, cardinality := .unitary }
+
+private def collectionOccurrence : Token :=
+  { id := 51, artifact := 1, cardinality := .collection }
+
+/--
+The matcher chooses the first eligible occurrence. With one unitary
+requirement, reversing two same-artifact occurrences can therefore change
+whether matching triggers collection expansion.
+-/
+theorem matching_order_can_change_collection_expansion :
+    (matchInputs multiplicityProgram [requiredCell]
+      [unitaryOccurrence, collectionOccurrence] []).map
+        (fun result => result.1.2) = some false ∧
+    (matchInputs multiplicityProgram [requiredCell]
+      [collectionOccurrence, unitaryOccurrence] []).map
+        (fun result => result.1.2) = some true := by
+  simp [matchInputs, multiplicityProgram, multiplicityArtifact,
+    requiredCell, unitaryOccurrence, collectionOccurrence,
+    consumeMatched, artifactKind?, Program.findArtifact]
+
 end Tect.Universality
