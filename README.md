@@ -96,6 +96,24 @@ branching, abstract analysis work, and per-consumer Cartesian expansion
 estimates. Missing or ambiguous cardinalities remain unknown; the analyzer
 does not invent sizes or claim to execute component invocations.
 
+### Cost report
+
+`tect cost system.tect` reports how many times functions are applied as the
+input collections grow, for the whole program and for what follows each output
+branch:
+
+```
+Program: O(n_Annotation*n_Paragraph)
+After each output branch
+  main branch 0: O(n_Annotation*n_Paragraph)
+```
+
+Alternatives take the worst case, steps in a sequence add, and a collection
+produced by an expanded function sets the size of the next expansion. A loop
+that can be reached has no bound and is reported with the functions in it. The
+unit is function applications, not running time, because the analyzer cannot see
+inside a component. The same data is in the `cost` field of the JSON export.
+
 ### 5. Examples
 
 Some examples are available in the [Examples](https://github.com/tesserato/Tect/tree/main/examples) folder.
