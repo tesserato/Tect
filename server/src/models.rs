@@ -145,6 +145,8 @@ pub enum DiagnosticCode {
     UnusedSymbol,
     /// Execution returns to a state it already visited.
     Loop,
+    /// A function never runs, because its inputs are never available.
+    Unreachable,
     /// The analysis stopped at a budget before settling.
     Incomplete,
 }
@@ -157,6 +159,7 @@ impl DiagnosticCode {
             Self::UnhandledError => "unhandled-error",
             Self::UnusedSymbol => "unused-symbol",
             Self::Loop => "loop",
+            Self::Unreachable => "unreachable",
             Self::Incomplete => "incomplete",
         }
     }

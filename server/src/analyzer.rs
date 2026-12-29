@@ -400,8 +400,12 @@ impl Workspace {
     }
 
     fn check_unused_symbols(&mut self) {
-        for meta in self.structure.symbol_table.values() {
-            if meta.occurrences.len() == 1 {
+        // Functions are never named by their callers; the flow analysis reports the
+        // ones that cannot run.
+        let function_uids: std::collections::HashSet<u32> =
+            self.structure.catalog.values().map(|function| function.uid).collect();
+        for (uid, meta) in &self.structure.symbol_table {
+            if meta.occurrences.len() == 1 && !function_uids.contains(uid) {
                 self.structure.diagnostics.push(
                     DiagnosticWithContext::new(
                         meta.definition_span.file_id,

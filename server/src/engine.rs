@@ -906,6 +906,33 @@ impl Flow {
             ));
         }
 
+        // Only a complete exploration can say that a function never runs.
+        if pending.is_empty() && !reached_limit {
+            let mut unreachable: Vec<&Arc<Function>> = structure.catalog.values()
+                .filter(|function| function.uid != entry.uid)
+                .filter(|function| !self.function_branches.keys().any(|(uid, _)| *uid == function.uid))
+                .filter(|function| !self.diagnostics.iter().any(|diagnostic|
+                    diagnostic.code == Some(DiagnosticCode::Blocked)
+                        && diagnostic.span == structure.symbol_table.get(&function.uid)
+                            .map(|meta| meta.definition_span)))
+                .collect();
+            unreachable.sort_by(|left, right| left.name.cmp(&right.name));
+            for function in unreachable {
+                self.diagnostics.push(function_diagnostic(
+                    structure,
+                    function.uid,
+                    format!("Unreachable: '{}' never runs in this design.", function.name),
+                    DiagnosticSeverity::WARNING,
+                )
+                .with_code(DiagnosticCode::Unreachable)
+                .with_help(format!(
+                    "Make sure something produces all of its inputs ({}), or remove it.",
+                    function.consumes.iter().map(|token| format!("'{}'", token.kind.name()))
+                        .collect::<Vec<_>>().join(", ")
+                )));
+            }
+        }
+
         let budget_exceeded = self.expansion_groups.iter().any(|group|
             group.status == ExpansionPlanningStatus::BudgetExceeded);
         if reached_limit || !pending.is_empty() || budget_exceeded {

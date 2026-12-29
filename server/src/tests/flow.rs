@@ -1174,3 +1174,48 @@ function main
     assert!(!unhandled, "{:?}", flow.diagnostics);
 }
 
+fn codes(workspace: &crate::analyzer::Workspace, flow: &Flow) -> Vec<(crate::models::DiagnosticCode, String)> {
+    let mut found: Vec<_> = workspace.structure.diagnostics.iter().chain(&flow.diagnostics)
+        .filter_map(|diagnostic| diagnostic.code.map(|code| (code, diagnostic.message.clone())))
+        .collect();
+    found.sort_by(|left, right| left.1.cmp(&right.1));
+    found
+}
+
+#[test]
+fn a_function_that_runs_is_not_reported_as_unused_or_unreachable() {
+    let (workspace, flow) = simulate("no-false-unused", "\
+variable Input
+variable Output
+function main
+    > Input
+function Work Input
+    > Output
+function Finish Output
+    > Output
+");
+    let kinds: Vec<_> = codes(&workspace, &flow).into_iter().map(|(code, _)| code).collect();
+    assert!(!kinds.contains(&crate::models::DiagnosticCode::UnusedSymbol), "{kinds:?}");
+    assert!(!kinds.contains(&crate::models::DiagnosticCode::Unreachable), "{kinds:?}");
+}
+
+#[test]
+fn a_function_whose_inputs_are_never_produced_is_reported_unreachable() {
+    let (workspace, flow) = simulate("unreachable", "\
+variable Input
+variable Other
+variable Output
+function main
+    > Input
+function Work Input
+    > Output
+function Orphan Other
+    > Output
+");
+    let found = codes(&workspace, &flow);
+    assert!(found.iter().any(|(code, message)|
+        *code == crate::models::DiagnosticCode::Unreachable && message.contains("'Orphan'")), "{found:?}");
+    assert!(!found.iter().any(|(code, message)|
+        *code == crate::models::DiagnosticCode::Unreachable && message.contains("'Work'")), "{found:?}");
+}
+
