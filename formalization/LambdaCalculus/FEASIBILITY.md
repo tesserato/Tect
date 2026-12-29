@@ -348,3 +348,27 @@ determine whether a continuation is eligible; cardinality affects expansion
 metadata after a match. The existing first-match theorem also shows that
 cardinality can be observable through the selected occurrence's expansion
 flag when same-artifact tokens are ordered differently.
+
+## Cardinality is not a control discriminator
+
+The `TokenCardinalityBoundary.lean` development now proves a stronger result
+than the global unitary/collection flip:
+
+- `matchInputs_success_ignores_cardinality_assignment` proves that success
+  or failure is unchanged when cardinality is reassigned as an arbitrary
+  function of runtime occurrence ID. No uniqueness assumption on available
+  token IDs is required.
+- `canExecute_ignores_cardinality_assignment` lifts this result to inferred
+  function eligibility.
+- `continueFromBranch_controls_ignore_cardinality_assignment` proves that
+  explicit and inferred control targets selected for a supplied branch are
+  unchanged under the same reassignment.
+
+The matcher can still return a different expansion flag: it compares the
+required cardinality with the selected runtime occurrence's cardinality.
+That flag changes the cardinality metadata attached to produced outputs.
+The proofs above establish that this metadata does not directly select or
+reject a continuation. They do not yet prove that complete multi-step
+executions are equivalent under arbitrary cardinality reassignment; such a
+result would also have to account for the residual pool after matching and
+for later invocations, where the match-local used-ID set is reset.
