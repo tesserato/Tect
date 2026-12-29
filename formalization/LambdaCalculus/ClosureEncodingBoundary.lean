@@ -1,4 +1,5 @@
 import LambdaCalculus.TokenRepresentationBoundary
+import LambdaCalculus.CountNetMonotonicity
 
 namespace Tect.Universality
 
@@ -249,5 +250,50 @@ theorem single_input_site_dispatch_ignores_environment_metadata
       [{ id := rightId, artifact := right.site,
          cardinality := rightCardinality }] []).isSome := by
   simp [single_requirement_match_success_iff, sameSite]
+
+/--
+Equality of the per-artifact token projections implies equality of the
+artifact-count vectors used by the count-only execution model.
+-/
+theorem sameArtifactProjection_implies_sameSupply
+    {left right : List Token}
+    (same : SameArtifactProjection left right) :
+    SameArtifactSupply left right := by
+  intro artifact
+  change
+    (left.filter (fun token => token.artifact == artifact)).length =
+      (right.filter (fun token => token.artifact == artifact)).length
+  exact congrArg List.length (same artifact)
+
+/-- The two closure serializations have identical count-only artifact state. -/
+theorem closure_layouts_same_artifact_supply :
+    SameArtifactSupply
+      closureEnvironmentXY closureEnvironmentInterleaved :=
+  sameArtifactProjection_implies_sameSupply
+    closure_layouts_same_artifact_projection
+
+/--
+The count-only configuration is identical for the two closure serializations,
+even though their adjacency-based environment interpretations differ.
+Therefore the count projection cannot recover those cross-artifact pairings.
+-/
+theorem closure_layouts_count_projection_is_noninjective
+    (phase : CountNetPhase) :
+    ({ phase := phase
+       supply := poolArtifactSupply closureEnvironmentXY } :
+        CountNetConfiguration) =
+      { phase := phase
+        supply := poolArtifactSupply closureEnvironmentInterleaved } ∧
+    adjacentTokenPairs closureEnvironmentXY ≠
+      adjacentTokenPairs closureEnvironmentInterleaved := by
+  have supplyEqual :
+      poolArtifactSupply closureEnvironmentXY =
+        poolArtifactSupply closureEnvironmentInterleaved := by
+    funext artifact
+    exact closure_layouts_same_artifact_supply artifact
+  constructor
+  · cases supplyEqual
+    rfl
+  · exact closure_layouts_have_different_adjacent_pairs
 
 end Tect.Universality
