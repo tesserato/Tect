@@ -118,7 +118,7 @@ does not invent sizes or claim to execute component invocations.
 ### Guidance and CI
 
 Diagnostics for something missing or unfinished carry a stable code
-(`blocked`, `conflict`, `implicit-product`, `zip-size-mismatch`, `unreachable`, `runs-after-failure`, `unhandled-error`, `unused-symbol`, `loop`, `incomplete`, `no-main`, and the link codes `link-unmapped`, `link-orphan`, `link-duplicate`, `link-outdated`)
+(`blocked`, `conflict`, `implicit-product`, `zip-size-mismatch`, `unreachable`, `runs-after-failure`, `unhandled-error`, `unused-symbol`, `loop`, `incomplete`, `no-main`, and the link codes `link-unmapped`, `link-orphan`, `link-duplicate`, `link-outdated`, `link-no-symbol`, `link-wrong-kind`)
 and a `help:` line saying what to add. `tect check --deny-warnings` also fails
 on warnings, for CI.
 
@@ -164,7 +164,8 @@ fn parse(raw: RawFile) -> Result<Page, BadMarkdown> { ... }
 name nothing in the design, duplicates, and code written against an older contract
 (the optional `#` fingerprint). `tect links system.tect src` lists each function
 and where it lives, and `--accept` records the current contract after you reviewed
-the code. See [docs/links/TAGS.md](docs/links/TAGS.md).
+the code. With `--lsp rust-analyzer` (or any language server) it also checks that each
+tag sits above a symbol of the right kind. See [docs/links/TAGS.md](docs/links/TAGS.md).
 
 ### Generating code
 
