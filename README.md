@@ -166,6 +166,21 @@ name nothing in the design, duplicates, and code written against an older contra
 and where it lives, and `--accept` records the current contract after you reviewed
 the code. See [docs/links/TAGS.md](docs/links/TAGS.md).
 
+### Generating code
+
+`tect gen` writes a code skeleton for the design through a language plugin, an
+executable named `tect-gen-<language>` that talks JSON over stdin and stdout:
+
+```
+cargo install --path plugins/tect-gen-rust   # the Rust plugin; any language can have one
+tect gen system.tect --lang rust -o ./out
+```
+
+Every function, artifact and group becomes a unit of code under a link tag, so the
+result is linked to the design from the start. Running `gen` again is safe: code
+that is already there is never touched, and only missing units are appended. To
+write a plugin for another language, see [docs/plugins/PROTOCOL.md](docs/plugins/PROTOCOL.md).
+
 ### 5. Examples
 
 Some examples are available in the [Examples](https://github.com/tesserato/Tect/tree/main/examples) folder.
