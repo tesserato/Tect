@@ -957,4 +957,205 @@ theorem executeFunction_preserves_identity_state
             leftNextState, rightNextState, outputBranches,
             SameOptionalBranchSuccessorIdentity] using successorsEquivalent
 
+
+/-- Configurations agree on control and on non-cardinality runtime identity. -/
+def SameConfigurationIdentity
+    (left right : Configuration) : Prop :=
+  left.control = right.control ∧
+    SameExecutionIdentityState left.state right.state
+
+private theorem canExecute_respects_identity_sequence
+    (program : Program) (left right : State)
+    (function : FunctionDefinition)
+    (same : SameTokenIdentitySequence left.available right.available) :
+    canExecute program left function = canExecute program right function := by
+  have eligibleSame :
+      SameEligibleIdentitySequence [] left.available right.available := by
+    simpa [SameEligibleIdentitySequence, eligibleTokens] using same
+  exact matchInputs_success_respects_eligible_identity
+    program function.consumes left.available right.available [] eligibleSame
+
+private theorem readyConfigurations_sameIdentity
+    (functions : List FunctionDefinition)
+    (left right : State)
+    (same : SameExecutionIdentityState left right) :
+    List.Forall₂ SameConfigurationIdentity
+      (functions.map fun function =>
+        ({ control := ControlState.ready function.id, state := left } : Configuration))
+      (functions.map fun function =>
+        ({ control := ControlState.ready function.id, state := right } : Configuration)) := by
+  induction functions with
+  | nil =>
+      simp
+  | cons function rest inductionHypothesis =>
+      simp only [List.map_cons]
+      exact List.Forall₂.cons ⟨rfl, same⟩ inductionHypothesis
+
+private theorem continueFromBranch_preserves_configuration_identity
+    (program : Program) (left right : State) (branch : OutputBranch)
+    (same : SameExecutionIdentityState left right) :
+    List.Forall₂ SameConfigurationIdentity
+      (continueFromBranch program left branch)
+      (continueFromBranch program right branch) := by
+  cases next : branch.next with
+  | some target =>
+      simp [continueFromBranch, next, SameConfigurationIdentity]
+      exact ⟨rfl, same⟩
+  | none =>
+      let leftDestinations := program.functions.filter (fun candidate =>
+        hasDataDependency branch candidate &&
+          canExecute program left candidate)
+      let rightDestinations := program.functions.filter (fun candidate =>
+        hasDataDependency branch candidate &&
+          canExecute program right candidate)
+      have destinationsEqual : leftDestinations = rightDestinations := by
+        dsimp [leftDestinations, rightDestinations]
+        apply List.filter_congr
+        intro candidate _
+        rw [canExecute_respects_identity_sequence
+          program left right candidate same.2.2]
+      by_cases empty : leftDestinations.isEmpty
+      · have rightEmpty : rightDestinations.isEmpty := by
+          simpa [destinationsEqual] using empty
+        simp [continueFromBranch, next, leftDestinations,
+          rightDestinations, empty, rightEmpty, SameConfigurationIdentity]
+        exact ⟨rfl, same⟩
+      · have rightNonempty : ¬ rightDestinations.isEmpty := by
+          simpa [destinationsEqual] using empty
+        simpa [continueFromBranch, next, leftDestinations,
+          rightDestinations, empty, rightNonempty] using
+            readyConfigurations_sameIdentity
+              leftDestinations left right same
+
+private theorem forall₂_append
+    {α β : Type} (relation : α → β → Prop)
+    {leftFirst leftSecond : List α}
+    {rightFirst rightSecond : List β}
+    (first : List.Forall₂ relation leftFirst rightFirst)
+    (second : List.Forall₂ relation leftSecond rightSecond) :
+    List.Forall₂ relation (leftFirst ++ leftSecond)
+      (rightFirst ++ rightSecond) := by
+  induction first with
+  | nil =>
+      simpa using second
+  | cons head tail inductionHypothesis =>
+      simp only [List.cons_append]
+      exact List.Forall₂.cons head (inductionHypothesis second)
+
+private theorem forall₂_flatMap
+    {α β γ δ : Type}
+    (relation : α → β → Prop)
+    (resultRelation : γ → δ → Prop)
+    (leftMap : α → List γ) (rightMap : β → List δ)
+    (preserves : ∀ left right, relation left right →
+      List.Forall₂ resultRelation (leftMap left) (rightMap right))
+    {left : List α} {right : List β}
+    (related : List.Forall₂ relation left right) :
+    List.Forall₂ resultRelation
+      (left.flatMap leftMap) (right.flatMap rightMap) := by
+  induction related with
+  | nil =>
+      simp
+  | cons head tail inductionHypothesis =>
+      simp only [List.flatMap_cons]
+      exact forall₂_append resultRelation
+        (preserves _ _ head) inductionHypothesis
+
+/--
+A complete graph transition preserves control and the complete ordered
+occurrence/artifact sequence, together with constant-use IDs and the fresh-ID
+cursor. Cardinality and expansion metadata may differ, but that difference
+cannot alter the reachable control configurations at the next step.
+-/
+theorem stepConfiguration_preserves_identity_state
+    (program : Program) (left right : Configuration)
+    (same : SameConfigurationIdentity left right) :
+    List.Forall₂ SameConfigurationIdentity
+      (stepConfiguration program left)
+      (stepConfiguration program right) := by
+  rcases same with ⟨controlEqual, stateEqual⟩
+  cases left with
+  | mk leftControl leftState =>
+      cases right with
+      | mk rightControl rightState =>
+          dsimp [SameConfigurationIdentity] at controlEqual
+          subst rightControl
+          cases leftControl with
+          | completed =>
+              simp [stepConfiguration, SameConfigurationIdentity,
+                stateEqual]
+          | blocked functionId =>
+              simp [stepConfiguration, SameConfigurationIdentity,
+                stateEqual]
+          | ready functionId =>
+              cases functionLookup : program.findFunction functionId with
+              | none =>
+                  simp [stepConfiguration, functionLookup,
+                    SameConfigurationIdentity, stateEqual]
+              | some function =>
+                  have executionsEquivalent :=
+                    executeFunction_preserves_identity_state
+                      program leftState rightState function stateEqual
+                  cases leftExecution :
+                      executeFunction program leftState function with
+                  | none =>
+                      cases rightExecution :
+                          executeFunction program rightState function with
+                      | none =>
+                          simp [stepConfiguration, functionLookup,
+                            leftExecution, rightExecution,
+                            SameConfigurationIdentity, stateEqual]
+                      | some rightSuccessors =>
+                          simp [leftExecution, rightExecution,
+                            SameOptionalBranchSuccessorIdentity] at
+                              executionsEquivalent
+                  | some leftSuccessors =>
+                      cases rightExecution :
+                          executeFunction program rightState function with
+                      | none =>
+                          simp [leftExecution, rightExecution,
+                            SameOptionalBranchSuccessorIdentity] at
+                              executionsEquivalent
+                      | some rightSuccessors =>
+                          have successorsEquivalent :
+                              SameBranchSuccessorIdentity
+                                leftSuccessors rightSuccessors := by
+                            simpa [leftExecution, rightExecution,
+                              SameOptionalBranchSuccessorIdentity]
+                              using executionsEquivalent
+                          have continuationsEquivalent :
+                              List.Forall₂ SameConfigurationIdentity
+                                (leftSuccessors.flatMap
+                                  (fun successor =>
+                                    continueFromBranch program
+                                      successor.1 successor.2))
+                                (rightSuccessors.flatMap
+                                  (fun successor =>
+                                    continueFromBranch program
+                                      successor.1 successor.2)) :=
+                            forall₂_flatMap
+                              (fun leftSuccessor rightSuccessor =>
+                                leftSuccessor.2 = rightSuccessor.2 ∧
+                                  SameExecutionIdentityState
+                                    leftSuccessor.1 rightSuccessor.1)
+                              SameConfigurationIdentity
+                              (fun successor =>
+                                continueFromBranch program
+                                  successor.1 successor.2)
+                              (fun successor =>
+                                continueFromBranch program
+                                  successor.1 successor.2)
+                              (by
+                                intro leftSuccessor rightSuccessor related
+                                rcases related with
+                                  ⟨branchesEqual, statesEquivalent⟩
+                                cases branchesEqual
+                                exact continueFromBranch_preserves_configuration_identity
+                                  program leftSuccessor.1 rightSuccessor.1
+                                    leftSuccessor.2 statesEquivalent)
+                              successorsEquivalent
+                          simpa [stepConfiguration, functionLookup,
+                            leftExecution, rightExecution]
+                            using continuationsEquivalent
+
 end Tect.Universality
