@@ -40,82 +40,66 @@ The Lean project uses the standard library only.
 
 - `LambdaCalculus/LambdaCalculus.lean`: named untyped lambda terms,
   de Bruijn-based alpha-equivalence, capture-avoiding substitution,
-  compatible beta reduction, general substitution-identity and fresh-binder
-  theorems, and basic identity, constant-function, and higher-order examples.
-- `LambdaCalculus/GraphExecutionBoundary.lean`: proved properties of branch
-  construction and explicit continuation semantics.
-- `LambdaCalculus/GuardDispatchBoundary.lean`: checked dual-rail guard
-  examples showing how branch-specific route artifacts and token availability
-  enable one downstream continuation and reject the other.
-- `LambdaCalculus/TokenMatchingBoundary.lean`: checked properties showing
-  that empty contracts are unconditionally executable and non-empty contracts
-  cannot match an empty pool.
-- `LambdaCalculus/TokenMultiplicityBoundary.lean`: checked examples of
-  occurrence multiplicity and matching order, including the non-reuse of a
-  constant occurrence and the dependence of expansion on first-match order.
-- `LambdaCalculus/TokenRepresentationBoundary.lean`: proved limits on token
-  metadata: contract IDs do not affect matching; single-input eligibility
-  ignores runtime ID/cardinality; arbitrary injective runtime-ID relabelling
-  preserves matching; and complete graph transitions commute with uniform
-  additive shifts of runtime IDs and the fresh-ID cursor.
+  compatible beta reduction, substitution identity and fresh-binder theorems,
+  and basic identity, constant-function, and higher-order examples.
 - `LambdaCalculus/AlphaSubstitution.lean`: well-scoped de Bruijn shifting
   and depth-aware instantiation, with a proof relating named capture-avoiding
   substitution to instantiation under arbitrary outer binder environments.
 - `LambdaCalculus/AlphaBeta.lean`: an environment-depth-indexed beta
   relation over alpha-normalized terms, with named-to-normalized soundness
   and normalized-to-named lifting.
-- `LambdaCalculus/BetaAlphaCompatibility.lean`: root contraction
-  alpha-invariance, full compatible one-step alpha-invariance, and
-  finite multi-step alpha-invariance, including capture and enclosing-binder
-  regression examples.
+- `LambdaCalculus/BetaAlphaCompatibility.lean`: full compatible one-step
+  alpha-invariance and finite multi-step alpha-invariance, including
+  capture-avoidance and enclosing-binder regression examples.
+- `LambdaCalculus/GraphExecutionBoundary.lean`: proved properties of branch
+  construction and explicit continuation semantics.
+- `LambdaCalculus/GuardDispatchBoundary.lean`: checked dual-rail guard
+  examples showing how branch-specific route artifacts and token availability
+  enable one downstream continuation and reject the other.
+- `LambdaCalculus/TokenMatchingBoundary.lean` and
+  `LambdaCalculus/TokenMultiplicityBoundary.lean`: matching success/failure,
+  occurrence multiplicity, matching order, constant non-reuse within a
+  contract, and collection-expansion effects.
+- `LambdaCalculus/TokenRepresentationBoundary.lean`: token metadata limits:
+  contract IDs do not affect matching; single-input eligibility ignores
+  runtime ID/cardinality; injective runtime-ID relabelling preserves
+  matching; and complete graph transitions commute with uniform additive
+  shifts of runtime IDs and the fresh-ID cursor.
+- `LambdaCalculus/ControlCapacityBoundary.lean`: function eligibility and
+  continuation control depend only on artifact demand/supply counts, under
+  the runtime unique-ID invariant.
+- `LambdaCalculus/ExecutionCountAbstraction.lean`: exact artifact-supply
+  changes for matching and output production, and correspondence of concrete
+  function successors with count successors.
+- `LambdaCalculus/CountControlBisimulation.lean`,
+  `LambdaCalculus/CountTransitionModel.lean`, and
+  `LambdaCalculus/CountExecutionSimulation.lean`: one-step, function-level,
+  and finite-fuel correspondence between concrete execution and the
+  count-only model.
+- `LambdaCalculus/PetriTransitionBoundary.lean`: fixed input/output
+  count-vector transitions, constant read-and-return weights, consumable
+  variable/error weights, monotonicity, and an eligibility-level zero-test
+  boundary.
+- `LambdaCalculus/FinitePlaceBoundary.lean` and
+  `LambdaCalculus/FiniteControlBoundary.lean`: finite place and control
+  universes for concrete and count-only executions.
+- `LambdaCalculus/CountNetPhaseModel.lean`: phase-expanded executable
+  transition catalogue with invocation arcs, inferred read-only dispatch
+  arcs, and explicit zero-effect next-target arcs; all arc vectors are
+  supported by the fixed finite place universe.
+- `LambdaCalculus/CountNetMonotonicity.lean`: single-arc and finite-path
+  monotonicity, finite place/control support for net paths, and the theorem
+  that no fixed target-phase reachability predicate is an exact zero-test.
 - `LambdaCalculus/FEASIBILITY.md`: scope, findings, and remaining proof
   obligations for encoding lambda calculus using the existing Tect model.
 
-The formal lambda-calculus track now has a complete alpha-invariance result
-for compatible beta reduction. It remains separate from an encoding of lambda
-evaluation: no concrete representation of arbitrary closures/environments or
-simulation by Tect's existing transitions has yet been proved. The feasibility
-study does not claim computational universality or an unrestricted
-impossibility result.
-
-- `LambdaCalculus/ControlCapacityBoundary.lean`: proves that
-  function eligibility and continuation control depend only on artifact
-  demand/supply counts, under the runtime unique-ID invariant.
-- `LambdaCalculus/ExecutionCountAbstraction.lean`: proves exact artifact
-  supply changes for matching and output production, and pairs concrete
-  function successors with equal count successors.
-- `LambdaCalculus/CountControlBisimulation.lean`: proves one-step and
-  finite-fuel count-control bisimulation for concrete states with equal
-  control and artifact supplies.
-- `LambdaCalculus/CountTransitionModel.lean`: defines the count-only
-  execution and continuation functions.
-- `LambdaCalculus/CountExecutionSimulation.lean`: proves finite-fuel
-  correspondence between concrete execution and the count-only model.
-- `LambdaCalculus/PetriTransitionBoundary.lean`: expresses function/branch
-  updates as fixed input/output count vectors and proves monotonicity and the
-  absence of exact zero-tests at the eligibility level.
-- `LambdaCalculus/FinitePlaceBoundary.lean`: proves that a fixed program's
-  concrete and count-only executions remain within the finite artifact
-  universe determined by initial inputs and static outputs.
-- `LambdaCalculus/FiniteControlBoundary.lean`: proves that all reachable
-  ready/blocked control IDs belong to a finite program-derived universe, and
-  combines the control and artifact bounds for concrete and count-only
-  execution frontiers.
-- `LambdaCalculus/PetriTransitionBoundary.lean`: includes a finite static
-  catalogue of function/branch input-output vector transitions and proves
-  monotonicity of executable transitions and the absence of exact zero-tests
-  at function eligibility.
-
-For a fixed program, the resulting abstraction has finitely many control
-locations and finitely many artifact places, with unbounded natural-number
-counts. Ordinary executable function/branch transitions are monotone.
-Constants act as read-and-return weights; variable and error inputs are
-consumed. Token order, concrete IDs, and cardinality do not affect future
-control or artifact counts under the established bisimulation. An inferred
-branch with no eligible destination produces a terminal `completed`
-observation; this is a no-successor classification, not a transition to a
-further function. The operational characterization still does not establish
-a general impossibility theorem for every lambda-term representation.
+The formal lambda-calculus track proves full alpha-invariance of compatible
+beta reduction. The Tect execution analysis is characterized by a finite-place,
+finite-control vector-transition system with unbounded counts. Its executable
+transitions are monotone; terminal `blocked` and `completed` outcomes are
+deadlock classifications, not computation phases that can continue after a
+negative test. This is not yet a general impossibility theorem for every
+possible lambda-term representation.
 
 ## Turing-machine track
 

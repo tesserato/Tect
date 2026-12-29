@@ -246,8 +246,8 @@ every indirect encoding.
 
 ## Finite-place count execution model
 
-The count abstraction is now connected to the complete bounded graph
-semantics, rather than only to isolated matcher calls.
+The count abstraction is connected to the complete bounded graph semantics,
+then expanded into a phase-based vector-transition system.
 
 - `ControlCapacityBoundary.lean` proves that, under unique runtime
   occurrence IDs, inferred function eligibility is determined exactly by
@@ -270,53 +270,57 @@ semantics, rather than only to isolated matcher calls.
 - `PetriTransitionBoundary.lean` expresses each function/branch count update
   as a fixed input/output vector transition. Constant requirements are
   read-and-return weights; variable and error requirements are consumable
-  weights. Eligibility and transition firing are monotone under component-wise
-  increases in artifact supply.
-- `FinitePlaceBoundary.lean` defines the fixed artifact universe of a
-  program as its initial input artifacts together with artifacts in its
-  static output branches. Every finite-fuel count-only execution remains
-  supported by that finite universe.
+  weights. Eligibility and fixed-transition firing are monotone under
+  component-wise increases in artifact supply.
+- `FinitePlaceBoundary.lean` defines the fixed artifact-place universe from
+  initial input artifacts, every artifact referenced by a function input
+  contract, and every artifact in a static output branch. Every finite-fuel
+  concrete and count-only execution remains supported by this universe.
+- `FiniteControlBoundary.lean` proves that concrete execution remains within
+  the finite control universe consisting of the entry point, declared
+  function IDs, and explicit static continuation targets.
+- `CountNetPhaseModel.lean` expands execution into two phases. Invocation
+  arcs consume the function's input vector and return constant reads plus
+  the selected branch's outputs. Inferred dispatch arcs are read-only
+  self-loops over a candidate's input vector. Explicit `next` targets are
+  unconditional zero-effect control arcs. The finite static arc catalogue
+  contains every such transition, and every arc's input/output vectors are
+  supported by the same finite place universe.
+- `CountNetMonotonicity.lean` proves that arc enabling and firing are
+  monotone, that any finite executable path can be replayed from a larger
+  marking, and that fixed-target-phase reachability is upward closed. It also
+  proves finite-place and finite-control support for every phase-net path
+  from the program's initial marking.
 
-The resulting model has a finite control universe and a finite artifact-place
-universe for every fixed program:
+For a fixed program, the executable phase-expanded model therefore has
+finitely many control phases and finitely many artifact places, with
+unbounded natural-number counts. The executable transition relation is
+monotone: adding artifact occurrences cannot disable an arc or invalidate an
+already executable finite trace. Consequently, no arc-enabling predicate or
+fixed-target-phase finite reachability predicate in this model can be an
+exact zero-test.
 
-- `FinitePlaceBoundary.lean` proves that every concrete finite-fuel frontier
-  contains only token artifact IDs from the program's initial inputs and
-  static outputs. This uses the count-model correspondence and the runtime
-  unique-ID invariant.
-- `FiniteControlBoundary.lean` proves that every reachable ready or blocked
-  function ID belongs to a finite list consisting of the entry point, declared
-  function IDs, and explicit static continuation targets. It combines the
-  control and artifact bounds for both concrete and count-only frontiers.
-- `PetriTransitionBoundary.lean` now enumerates the finite static catalogue
-  of function/branch input-output vector transitions. Every such transition
-  has a fixed input vector and output vector; constant requirements are
-  returned as read weights, while variable and error requirements are
-  consumed.
+There is an important terminal-state boundary. In the graph executor, an
+unresolvable or ineligible invocation is classified as `blocked`. A branch
+with no explicit target and no eligible inferred destination is classified
+as `completed`. Both are stable terminal classifications. In the
+phase-expanded net, these are deadlocks rather than executable arcs: the
+`CountNetPhase` type contains only invocation and dispatch phases, and no
+transition continues computation from either terminal classification.
+The completed fallback is characterized by
+`countContinue_completed_iff_no_enabled_dispatch_arc`. This does not make
+completion itself monotone; adding tokens can remove the completed outcome by
+enabling a dispatch destination.
 
-The ordinary function/branch enabling predicates are monotone in artifact
-supply, and firing a fixed transition preserves component-wise ordering.
-An already-enabled ready continuation cannot be disabled by adding artifact
-occurrences. Consequently, count-based function eligibility cannot implement
-an exact zero-test.
-
-There is one important boundary to that statement. When a branch has no
-explicit target and no inferred destination is eligible, Tect emits the
-terminal `completed` control state. This is a no-successor/deadlock
-observation, not a transition to another executable function. The result is
-formalized by `countContinue_completed_iff_no_eligible_destination`, and
-completed configurations are stable. Thus the model has a terminal
-no-successor observation in addition to its monotone executable transitions;
-we do not claim that completion itself is a monotone predicate.
-
-The abstraction intentionally forgets token order, concrete occurrence IDs,
-cardinality, and expansion metadata. The bisimulation shows that those fields
-cannot affect control or future artifact-count states when the runtime
-identity invariant holds. This sharply narrows possible encoding mechanisms,
-but it is not a general impossibility theorem. We have not proved that every
-possible representation of arbitrary lambda terms must factor through this
-count abstraction in a way that rules out faithful simulation, and we have
-not imported or proved a Petri-net decidability theorem.
+The count bisimulation intentionally forgets token order, concrete occurrence
+IDs, cardinality, and expansion metadata. Under the runtime identity
+invariant, those fields cannot affect control or subsequent artifact counts.
+This is a strong operational characterization, but not a general
+impossibility theorem for lambda-calculus encodings. We have not proved that
+every possible representation of arbitrary lambda terms must factor through
+this count abstraction, nor have we formalized a Petri-net decidability
+argument. A final impossibility result would need an explicit encoding class
+and a proof that a faithful lambda evaluator cannot be simulated within it.
 
 ## Remaining proof obligations
 
