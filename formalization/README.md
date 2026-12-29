@@ -108,3 +108,8 @@ no-op laws, fresh-name correctness, de Bruijn-based alpha-equivalence, fresh
 binder renaming, and free-variable preservation under alpha-equivalence.
 The matcher boundary also includes a token-extension monotonicity theorem:
 adding tokens cannot disable an already eligible function.
+
+
+- `LambdaCalculus/TokenCardinalityBoundary.lean`: proves that runtime
+  cardinality changes do not affect match success or inferred continuation
+  selection, although they can affect collection-expansion metadata.

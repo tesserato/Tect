@@ -300,3 +300,19 @@ token of the tested artifact is added.
 
 These results do not prove a complete lambda evaluator or an unrestricted
 impossibility result for indirect encodings.
+
+
+## Cardinality and control-flow boundary
+
+The `TokenCardinalityBoundary.lean` results establish that flipping every
+runtime token between unitary and collection preserves matcher success,
+function eligibility, and the control states selected by inferred
+continuation. Cardinality may still change the matcher's expansion flag and
+therefore the cardinality metadata carried by produced outputs. It does not
+select or reject a continuation directly.
+
+This separates two channels: artifact availability and occurrence identity
+determine whether a continuation is eligible; cardinality affects expansion
+metadata after a match. The existing first-match theorem also shows that
+cardinality can be observable through the selected occurrence's expansion
+flag when same-artifact tokens are ordered differently.
