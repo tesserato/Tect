@@ -29,3 +29,4 @@ import LambdaCalculus.AlphaBeta
 import LambdaCalculus.SubstitutionCompositionAlpha
 import LambdaCalculus.BetaAlphaCompatibility
 import LambdaCalculus.TokenCountBoundary
+import LambdaCalculus.ControlCapacityBoundary
