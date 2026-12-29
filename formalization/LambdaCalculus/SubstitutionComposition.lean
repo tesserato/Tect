@@ -118,4 +118,119 @@ theorem substitute_same_variable_composition
             binderNotFirst, binderNotSecond, binderNotComposed,
             firstIsNoop, composedIsNoop]
 
+/--
+Composition of substitutions for distinct variables.
+
+The right-hand substitution is adjusted by applying the first substitution
+to its replacement. The side condition that the second variable is not free
+in the first replacement is the standard condition needed for the law.
+Binder freshness is stated explicitly so the equation is structural equality;
+without it, the corresponding theorem must be phrased modulo
+alpha-equivalence.
+-/
+theorem substitute_distinct_variable_composition
+    (firstName secondName : Nat)
+    (firstReplacement secondReplacement term : LambdaTerm)
+    (namesDifferent : firstName ≠ secondName)
+    (secondNameNotFreeInFirstReplacement :
+      secondName ∉ freeVariables firstReplacement)
+    (firstSafe : BinderSafeReplacement term firstReplacement)
+    (secondSafe : BinderSafeReplacement term secondReplacement) :
+    substitute firstName firstReplacement
+        (substitute secondName secondReplacement term) =
+      substitute secondName
+        (substitute firstName firstReplacement secondReplacement)
+        (substitute firstName firstReplacement term) := by
+  induction term with
+  | var candidate =>
+      by_cases isFirst : candidate = firstName
+      · subst candidate
+        have outerIsNoop :
+            substitute secondName
+              (substitute firstName firstReplacement secondReplacement)
+              firstReplacement = firstReplacement :=
+          substitute_noop_when_variable_not_free
+            secondName
+            (substitute firstName firstReplacement secondReplacement)
+            firstReplacement secondNameNotFreeInFirstReplacement
+        simp [substitute, namesDifferent, outerIsNoop]
+      · by_cases isSecond : candidate = secondName
+        · subst candidate
+          simp [substitute, namesDifferent]
+        · simp [substitute, isFirst, isSecond]
+  | app function argument ihFunction ihArgument =>
+      have firstSafeFunction : BinderSafeReplacement function firstReplacement := by
+        intro variable member
+        apply firstSafe variable
+        exact List.mem_append.mpr (Or.inl member)
+      have secondSafeFunction : BinderSafeReplacement function secondReplacement := by
+        intro variable member
+        apply secondSafe variable
+        exact List.mem_append.mpr (Or.inl member)
+      have firstSafeArgument : BinderSafeReplacement argument firstReplacement := by
+        intro variable member
+        apply firstSafe variable
+        exact List.mem_append.mpr (Or.inr member)
+      have secondSafeArgument : BinderSafeReplacement argument secondReplacement := by
+        intro variable member
+        apply secondSafe variable
+        exact List.mem_append.mpr (Or.inr member)
+      simp [substitute,
+        ihFunction namesDifferent secondNameNotFreeInFirstReplacement
+          firstSafeFunction secondSafeFunction,
+        ihArgument namesDifferent secondNameNotFreeInFirstReplacement
+          firstSafeArgument secondSafeArgument]
+  | lam binder body ih =>
+      by_cases isFirstBinder : binder = firstName
+      · subst binder
+        have binderNotSecondReplacement :
+            firstName ∉ freeVariables secondReplacement :=
+          secondSafe firstName (by simp [allNames])
+        have composedReplacementIsSecond :
+            substitute firstName firstReplacement secondReplacement =
+              secondReplacement :=
+          substitute_noop_when_variable_not_free
+            firstName firstReplacement secondReplacement
+            binderNotSecondReplacement
+        simp [substitute, namesDifferent, binderNotSecondReplacement,
+          composedReplacementIsSecond]
+      · by_cases isSecondBinder : binder = secondName
+        · subst binder
+          have binderNotFirstReplacement :
+              secondName ∉ freeVariables firstReplacement :=
+            secondNameNotFreeInFirstReplacement
+          have firstSafeBody :=
+            binderSafeReplacement_body
+              (parameter := secondName) (body := body) firstSafe
+          have secondSafeBody :=
+            binderSafeReplacement_body
+              (parameter := secondName) (body := body) secondSafe
+          simp [substitute, namesDifferent, binderNotFirstReplacement,
+            ih namesDifferent secondNameNotFreeInFirstReplacement
+              firstSafeBody secondSafeBody]
+        · have binderMember : binder ∈ allNames (.lam binder body) := by
+            simp [allNames]
+          have binderNotFirst :
+              binder ∉ freeVariables firstReplacement :=
+            firstSafe binder binderMember
+          have binderNotSecond :
+              binder ∉ freeVariables secondReplacement :=
+            secondSafe binder binderMember
+          have binderNotComposed :=
+            binder_not_free_in_composed_replacement
+              firstName binder firstReplacement secondReplacement
+              binderNotFirst binderNotSecond
+          have firstSafeBody :=
+            binderSafeReplacement_body
+              (parameter := binder) (body := body) firstSafe
+          have secondSafeBody :=
+            binderSafeReplacement_body
+              (parameter := binder) (body := body) secondSafe
+          simp [substitute, isFirstBinder, isSecondBinder,
+            namesDifferent, binderNotFirst, binderNotSecond,
+            binderNotComposed,
+            ih namesDifferent secondNameNotFreeInFirstReplacement
+              firstSafeBody secondSafeBody]
+
+
 end Tect.Universality

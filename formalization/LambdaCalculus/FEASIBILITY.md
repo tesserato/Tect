@@ -563,3 +563,11 @@ fresh-binder renaming to arbitrary surrounding environments.
 These results establish context stability of alpha-equivalence. Compatibility
 of capture-avoiding substitution with alpha-equivalence is still a separate
 theorem; it must account for the fresh-name choices made by substitution.
+
+The composition development also includes
+`substitute_distinct_variable_composition`. For distinct variables (x)
+and (y), and when (y) is not free in the first replacement, it proves
+`[x := s] ([y := t] term) = [y := [x := s] t] ([x := s] term)`.
+As with the same-variable theorem, a conservative binder-safety condition
+ensures structural equality. Removing that restriction requires proving
+that fresh binder choices on the two sides yield alpha-equivalent results.

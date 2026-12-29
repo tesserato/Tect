@@ -168,3 +168,8 @@ execution frontier, for every program.
 - `LambdaCalculus/AlphaEquivalenceContext.lean`: proves that
   alpha-equivalence is preserved under arbitrary outer binder environments,
   and establishes congruence under application and abstraction contexts.
+
+- `substitute_distinct_variable_composition` in
+  `LambdaCalculus/SubstitutionComposition.lean` proves the standard
+  composition equation for distinct substitution variables under an explicit
+  non-capture freshness condition.
