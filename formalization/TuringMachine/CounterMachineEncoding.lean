@@ -1,4 +1,4 @@
-import Tect.Universality.CounterMachine
+import TuringMachine.CounterMachine
 
 namespace Tect.Universality
 

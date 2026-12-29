@@ -12,7 +12,7 @@ that model, not about a hypothetical extension.
 
 ## Formal lambda calculus
 
-`Tect/Universality/LambdaCalculus.lean` defines named untyped lambda terms,
+`LambdaCalculus/LambdaCalculus.lean` defines named untyped lambda terms,
 free-variable and name collection, capture-avoiding substitution, and
 compatible beta reduction (including reduction beneath abstractions and in
 either side of an application). The examples cover identity, constant
@@ -48,7 +48,7 @@ The formal results establish:
 - `explicit_continuation_is_direct`: `next` directly supplies a continuation
   target.
 - The dual-rail guard examples show that a branch-specific route artifact
-  combined with one of two guard tokens can enable one downstream function
+  combined with one of two guard tokens can enable one downstream continuation
   and reject the other.
 
 Tect does not predicate-select which output branches a function creates.
@@ -193,3 +193,10 @@ A negative result must be an impossibility theorem with assumptions that
 precisely characterize its encoding class. Examples and informal analogies
 alone are insufficient. No Tect language or execution changes are part of
 this work.
+
+## Proof files
+
+- [LambdaCalculus.lean](LambdaCalculus.lean) defines the object language and beta reduction.
+- [GraphExecutionBoundary.lean](GraphExecutionBoundary.lean) records branch and continuation properties of Tect.
+- [GuardDispatchBoundary.lean](GuardDispatchBoundary.lean) proves the dual-rail guard examples.
+- [TokenMatchingBoundary.lean](TokenMatchingBoundary.lean), [TokenMultiplicityBoundary.lean](TokenMultiplicityBoundary.lean), and [TokenRepresentationBoundary.lean](TokenRepresentationBoundary.lean) capture the matching constraints used by the feasibility analysis.
