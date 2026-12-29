@@ -1037,7 +1037,7 @@ function Needs Settings
     let diagnostic = diagnostic_with_code(&workspace, &flow, crate::models::DiagnosticCode::Blocked);
     let help = diagnostic.help.expect("blocked functions come with advice");
     assert!(help.contains("Nothing outputs 'Settings'"), "{help}");
-    assert!(help.contains("input of 'main'"), "{help}");
+    assert!(help.contains("outputs of 'main'"), "{help}");
 }
 
 #[test]
@@ -1114,5 +1114,63 @@ function Publish Parsed
     ]);
     let text = crate::models::GraphUseCase::render_list(&graph.use_cases);
     assert!(text.starts_with("1. Publish — ends with Report"), "{text}");
+}
+
+fn apply_fix(source: &str, fix: &crate::models::QuickFix) -> String {
+    let mut fixed = source.to_string();
+    fixed.insert_str(fix.at.start, &fix.text);
+    fixed
+}
+
+fn first_fix(
+    workspace: &crate::analyzer::Workspace,
+    flow: &Flow,
+    code: crate::models::DiagnosticCode,
+) -> crate::models::QuickFix {
+    diagnostic_with_code(workspace, flow, code)
+        .fixes
+        .into_iter()
+        .next()
+        .expect("the diagnostic offers a fix")
+}
+
+#[test]
+fn listing_an_unproduced_input_among_main_outputs_clears_the_blocked_function() {
+    let source = "\
+variable Input
+variable Settings
+variable Done
+function main Input
+    > Input next Needs
+function Needs Settings
+    > Done
+";
+    let (workspace, flow) = simulate("fix-blocked", source);
+    let fix = first_fix(&workspace, &flow, crate::models::DiagnosticCode::Blocked);
+    assert_eq!(fix.title, "Add 'Settings' to the data 'main' starts with");
+
+    let fixed = apply_fix(source, &fix);
+    assert!(fixed.contains("> Input, Settings next Needs"), "{fixed}");
+    let (workspace, flow) = simulate("fix-blocked-applied", &fixed);
+    let blocked = workspace.structure.diagnostics.iter().chain(&flow.diagnostics)
+        .any(|diagnostic| diagnostic.code == Some(crate::models::DiagnosticCode::Blocked));
+    assert!(!blocked, "{:?}", flow.diagnostics);
+}
+
+#[test]
+fn a_handler_stub_clears_the_unhandled_error() {
+    let source = "\
+error Oops
+function main
+    > Oops
+";
+    let (workspace, flow) = simulate("fix-handler", source);
+    let fix = first_fix(&workspace, &flow, crate::models::DiagnosticCode::UnhandledError);
+    let fixed = apply_fix(source, &fix);
+    assert!(fixed.contains("\nfunction HandleOops Oops"), "{fixed}");
+    let (workspace, flow) = simulate("fix-handler-applied", &format!("{fixed}\n"));
+    let unhandled = workspace.structure.diagnostics.iter().chain(&flow.diagnostics)
+        .any(|diagnostic| diagnostic.code == Some(crate::models::DiagnosticCode::UnhandledError));
+    assert!(!unhandled, "{:?}", flow.diagnostics);
 }
 

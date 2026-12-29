@@ -103,6 +103,10 @@ Diagnostics for something missing or unfinished carry a stable code
 and a `help:` line saying what to add. `tect check --deny-warnings` also fails
 on warnings, for CI.
 
+In the editor, the same gaps offer quick fixes: add a missing starting artifact
+to the outputs of `main` (the data the program starts with), or add a function
+that handles an unhandled error.
+
 ### Use cases
 
 `tect cases system.tect` lists the ways the program can end: one shortest path

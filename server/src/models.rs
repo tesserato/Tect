@@ -74,6 +74,17 @@ pub struct DiagnosticWithContext {
     pub code: Option<DiagnosticCode>,
     /// What to do about it, phrased as advice to the person designing.
     pub help: Option<String>,
+    /// Edits that resolve it, offered by the editor as quick fixes.
+    pub fixes: Vec<QuickFix>,
+}
+
+/// A titled insertion of text, applied by the editor on request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuickFix {
+    pub title: String,
+    /// Where to insert: a zero-width span.
+    pub at: Span,
+    pub text: String,
 }
 
 impl DiagnosticWithContext {
@@ -91,6 +102,7 @@ impl DiagnosticWithContext {
             tags: Vec::new(),
             code: None,
             help: None,
+            fixes: Vec::new(),
         }
     }
 
@@ -101,6 +113,16 @@ impl DiagnosticWithContext {
 
     pub fn with_help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
+        self
+    }
+
+    pub fn with_fix(mut self, fix: QuickFix) -> Self {
+        self.fixes.push(fix);
+        self
+    }
+
+    pub fn with_fixes(mut self, fixes: impl IntoIterator<Item = QuickFix>) -> Self {
+        self.fixes.extend(fixes);
         self
     }
 
@@ -393,9 +415,21 @@ pub struct ProgramStructure {
     pub entrypoint: Option<String>,
     /// Symbol table for looking up definition spans and occurrences.
     pub symbol_table: HashMap<u32, SymbolMetadata>,
+    /// Where edits that extend a function's definition go, by function uid.
+    #[serde(skip)]
+    pub function_layouts: HashMap<u32, FunctionLayout>,
     /// Diagnostics collected during parsing and analysis.
     #[serde(skip)]
     pub diagnostics: Vec<DiagnosticWithContext>,
+}
+
+/// Insertion points in a function's source, for generated edits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FunctionLayout {
+    /// Zero-width span after the first output branch, if there is one.
+    pub first_output_end: Option<Span>,
+    /// Zero-width span after the whole definition, outputs included.
+    pub definition_end: Span,
 }
 
 // --- Flow Entities ---

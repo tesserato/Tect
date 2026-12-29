@@ -583,6 +583,7 @@ impl Workspace {
                 consumes = self.resolve_tokens(inner.next().unwrap(), file_id, func_ctx, "in");
             }
         }
+        let mut first_output_end = None;
 
         let mut produces = Vec::new();
         let mut branch_next = HashMap::new();
@@ -592,6 +593,11 @@ impl Workspace {
                 for (i, line) in outputs_pair.into_inner().enumerate() {
                     let mut line_inner = line.into_inner();
                     let list = line_inner.next().unwrap();
+                    if i == 0 {
+                        // The grammar's implicit whitespace trails the list; insert before it.
+                        let end = list.as_span().start() + list.as_str().trim_end().len();
+                        first_output_end = Some(Span::new(file_id, end, end));
+                    }
                     produces.push(self.resolve_tokens(
                         list,
                         file_id,
@@ -612,6 +618,14 @@ impl Workspace {
                     }
                 }
             }
+        }
+
+        let definition_end = pair.as_span().end();
+        if let Some(uid) = self.structure.catalog.get(name).map(|function| function.uid) {
+            self.structure.function_layouts.insert(uid, FunctionLayout {
+                first_output_end,
+                definition_end: Span::new(file_id, definition_end, definition_end),
+            });
         }
 
         if let Some(func) = self.structure.catalog.get_mut(name) {

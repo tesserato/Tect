@@ -403,13 +403,52 @@ fn blocked_error(
         )
     } else {
         format!(
-            "Nothing outputs {}. Add a function that produces it, or make it an input of 'main'.",
+            "Nothing outputs {}. Add a function that produces it, or list it among the outputs of 'main', \
+             the data the program starts with.",
             explain_unproduced_names(structure, &names).join(", ")
         )
     };
-    function_diagnostic(structure, function.uid, message, DiagnosticSeverity::ERROR)
+    let mut diagnostic = function_diagnostic(structure, function.uid, message, DiagnosticSeverity::ERROR)
         .with_code(DiagnosticCode::Blocked)
-        .with_help(help)
+        .with_help(help);
+    for name in names.iter().filter(|name| !is_produced_by_any_function(structure, name)) {
+        if let Some(fix) = declare_as_entry_output(structure, name) {
+            diagnostic = diagnostic.with_fix(fix);
+        }
+    }
+    diagnostic
+}
+
+/// Quick fix: let the entry point supply `artifact`. The outputs of `main` are
+/// the data the program starts with.
+fn declare_as_entry_output(structure: &ProgramStructure, artifact: &str) -> Option<QuickFix> {
+    let entry = structure.catalog.get(structure.entrypoint.as_deref()?)?;
+    let layout = structure.function_layouts.get(&entry.uid)?;
+    let (at, text) = match layout.first_output_end {
+        Some(end) => (end, format!(", {artifact}")),
+        None => (layout.definition_end, format!("\n    > {artifact}")),
+    };
+    Some(QuickFix {
+        title: format!("Add '{artifact}' to the data '{}' starts with", entry.name),
+        at,
+        text,
+    })
+}
+
+/// Quick fix: a function that takes `error`, placed after its producer.
+fn handler_stub(
+    structure: &ProgramStructure,
+    producer: &Function,
+    error: &str,
+) -> Option<QuickFix> {
+    let layout = structure.function_layouts.get(&producer.uid)?;
+    let name = (0..).map(|n| if n == 0 { format!("Handle{error}") } else { format!("Handle{error}{n}") })
+        .find(|candidate| !structure.catalog.contains_key(candidate))?;
+    Some(QuickFix {
+        title: format!("Add a function '{name}' that handles '{error}'"),
+        at: layout.definition_end,
+        text: format!("\n\nfunction {name} {error}"),
+    })
 }
 
 /// The quoted names among `names` that no function produces.
@@ -719,8 +758,8 @@ impl Flow {
                     )
                     .with_code(DiagnosticCode::NoMain)
                     .with_help(
-                        "Add `function main <inputs>` listing the data your program receives, \
-                         and the outputs it produces first.",
+                        "Add `function main` and list the data the program starts with as its \
+                         outputs, for example `> Request`.",
                     ),
                 );
             }
@@ -934,7 +973,8 @@ impl Flow {
                                 .with_help(format!(
                                     "Add a function that takes '{}' as an input to handle it.",
                                     error.kind.name()
-                                )),
+                                ))
+                                .with_fixes(handler_stub(structure, &origin.function, error.kind.name())),
                             );
                         }
                     }

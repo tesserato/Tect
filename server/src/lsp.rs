@@ -81,6 +81,8 @@ impl LanguageServer for Backend {
                     trigger_characters: Some(vec![" ".to_string()]),
                     ..Default::default()
                 }),
+                // Quick fixes for what is missing
+                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 // Inlay hints (type annotations)
                 inlay_hint_provider: Some(OneOf::Left(true)),
                 ..Default::default()
@@ -397,6 +399,44 @@ impl LanguageServer for Backend {
             }
         }
         Ok(None)
+    }
+
+    async fn code_action(&self, p: CodeActionParams) -> LspResult<Option<CodeActionResponse>> {
+        let mut ws = self.workspace.lock().unwrap();
+        let diagnostics = ws.structure.diagnostics.clone();
+        let uri = p.text_document.uri;
+        let overlaps = |range: Range| {
+            range.start <= p.range.end && p.range.start <= range.end
+        };
+
+        let mut actions = Vec::new();
+        for diagnostic in &diagnostics {
+            let Some(span) = diagnostic.span else { continue };
+            if ws.source_manager.get_uri(span.file_id) != Some(&uri)
+                || !overlaps(ws.source_manager.resolve_range(span))
+            {
+                continue;
+            }
+            for fix in &diagnostic.fixes {
+                if ws.source_manager.get_uri(fix.at.file_id) != Some(&uri) {
+                    continue;
+                }
+                let edit = TextEdit {
+                    range: ws.source_manager.resolve_range(fix.at),
+                    new_text: fix.text.clone(),
+                };
+                actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                    title: fix.title.clone(),
+                    kind: Some(CodeActionKind::QUICKFIX),
+                    edit: Some(WorkspaceEdit {
+                        changes: Some(HashMap::from([(uri.clone(), vec![edit])])),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }));
+            }
+        }
+        Ok(Some(actions))
     }
 
     async fn completion(&self, _p: CompletionParams) -> LspResult<Option<CompletionResponse>> {
