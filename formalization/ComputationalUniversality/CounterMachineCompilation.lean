@@ -275,6 +275,79 @@ theorem encodeFiniteCode_step_correct
         simpa [lookupTail] using
           inductionHypothesis restUnique state
 
+/-- View a finite instruction table through the total machine interface. -/
+def finiteMachineView (machine : FiniteCounterMachine) : Machine :=
+  fun label =>
+    match lookupFiniteInstruction machine.code label with
+    | none => .halt
+    | some instruction => instruction
+
+/-- The finite-table step agrees with the existing machine semantics. -/
+theorem finiteMachineStep_eq_step
+    (machine : FiniteCounterMachine) (state : Configuration) :
+    finiteMachineStep machine state =
+      step (finiteMachineView machine) state := by
+  unfold finiteMachineStep finiteMachineView
+  cases lookup : lookupFiniteInstruction machine.code state.pc <;>
+    simp [lookup]
+
+/-- Result of bounded execution of a guarded architecture. -/
+inductive GuardedRunResult where
+  | halted (state : GuardedConfiguration)
+  | fuelExhausted (state : GuardedConfiguration)
+  | branching (state : GuardedConfiguration)
+  deriving Repr
+
+/--
+Run a guarded architecture for at most the supplied fuel. A branching result
+is retained explicitly; it cannot be confused with halting or fuel exhaustion.
+-/
+def runGuardedArchitectureFuel (architecture : List GuardedTransition) :
+    Nat → GuardedConfiguration → GuardedRunResult
+  | 0, state => .fuelExhausted state
+  | fuel + 1, state =>
+      match guardedSuccessors architecture state with
+      | [] => .halted state
+      | [next] => runGuardedArchitectureFuel architecture fuel next
+      | _ => .branching state
+
+/--
+The statically compiled guarded architecture preserves every finite-fuel
+outcome of its finite two-counter machine. In particular, it introduces no
+extra branch and does not confuse fuel exhaustion with halting.
+-/
+theorem runGuardedArchitectureFuel_correct
+    (machine : FiniteCounterMachine) (fuel : Nat)
+    (state : Configuration) :
+    runGuardedArchitectureFuel (encodeFiniteCounterMachine machine)
+        fuel (encodeCounterConfiguration state) =
+      match runFuel (finiteMachineView machine) fuel state with
+      | .halted finalState =>
+          .halted (encodeCounterConfiguration finalState)
+      | .fuelExhausted finalState =>
+          .fuelExhausted (encodeCounterConfiguration finalState) := by
+  induction fuel generalizing state with
+  | zero =>
+      simp [runGuardedArchitectureFuel, runFuel]
+  | succ fuel inductionHypothesis =>
+      cases finiteStep : finiteMachineStep machine state with
+      | none =>
+          have stepNone :
+              step (finiteMachineView machine) state = none := by
+            rw [← finiteMachineStep_eq_step]
+            exact finiteStep
+          simp [runGuardedArchitectureFuel,
+            finiteCounterMachine_step_correct, finiteStep,
+            runFuel, stepNone]
+      | some next =>
+          have stepSome :
+              step (finiteMachineView machine) state = some next := by
+            rw [← finiteMachineStep_eq_step]
+            exact finiteStep
+          simp [runGuardedArchitectureFuel,
+            finiteCounterMachine_step_correct, finiteStep,
+            runFuel, stepSome, inductionHypothesis]
+
 /-- The finite machine compiler preserves all one-step outcomes. -/
 theorem finiteCounterMachine_step_correct
     (machine : FiniteCounterMachine) (state : Configuration) :
