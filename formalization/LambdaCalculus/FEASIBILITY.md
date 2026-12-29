@@ -367,8 +367,18 @@ and a proof that a faithful lambda evaluator cannot be simulated within it.
 
 The operational-model work is now complete at the finite-path level:
 
-- Concrete bounded frontiers refine the count-only graph frontiers, provided
-  the initial runtime occurrence IDs satisfy the proved identity invariant.
+- Concrete bounded frontiers refine the count-only graph frontiers when
+  the initial runtime occurrence IDs are unique and the fresh-ID cursor is
+  above them. `TokenFreshnessBoundary.initialConfiguration_preserves_runtime_identity_invariant`
+  establishes this from uniqueness of the entry contract's occurrence IDs,
+  and `initial_runFuel_preserves_runtime_identity_invariant` preserves it
+  for every finite fuel budget.
+- This seed-uniqueness condition is separate from `Program.WellFormed`:
+  that predicate checks function identity and reference resolution, but does
+  not require `entry.consumes.map Token.id` to be duplicate-free. The
+  concrete-to-count bridge therefore applies to well-formed programs with
+  this additional seed condition; it is not yet a theorem about every
+  program satisfying `Program.WellFormed` alone.
 - For well-formed programs, finite ready-to-ready graph paths correspond
   exactly to finite phase-net paths between the corresponding invocation
   phases.
