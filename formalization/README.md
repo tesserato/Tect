@@ -34,9 +34,11 @@ The Lean project uses the standard library only.
 - `Tect/Universality/LambdaCalculus.lean`: named untyped lambda terms,
   capture-avoiding substitution, compatible beta reduction, and basic
   identity, constant-function, and higher-order reduction examples.
-- `Tect/Universality/TectExpressiveness.lean`: proved limitations of output
-  branch selection and explicit continuation semantics relevant to lambda
-  encodings.
+- `Tect/Universality/TectExpressiveness.lean`: proved properties of branch
+  construction, plus a token-gated continuation example demonstrating
+  state-dependent successor eligibility.
+- `Tect/Universality/LambdaEncodingBoundary.lean`: concrete Lean proofs
+  that a downstream continuation is enabled or disabled by token availability.
 - `LAMBDA_FEASIBILITY.md`: scope and findings of the attempt to encode
   lambda calculus using the existing Tect model.
 - `Tect.lean`: public import entry point.
@@ -85,8 +87,15 @@ reviewed external theorem dependency) is included.
 ## Lambda-calculus feasibility boundary
 
 The lambda-calculus module formalizes the source calculus and representative
-beta reductions. The feasibility study finds that the existing Tect runtime
-has no first-class closure value or runtime substitution operation. It
-therefore does not yet provide a direct compositional encoding of higher-order
-lambda terms. See [LAMBDA_FEASIBILITY.md](LAMBDA_FEASIBILITY.md) for the
-precise scope of this finding and the remaining proof obligations.
+beta reductions. The current semantics constructs every declared output
+branch, but inferred continuation eligibility depends on whether the
+destination's complete input contract matches the runtime token pool. The
+guarded-continuation proof demonstrates this state-dependent gating. It does
+not establish a deterministic conditional evaluator: every output branch is
+still explored, so a candidate encoding must rule out spurious observable
+results across all paths.
+
+The runtime also has no first-class closure value or runtime substitution
+operation. These are obstacles to a direct compositional encoding, not an
+unrestricted impossibility proof. See [LAMBDA_FEASIBILITY.md](LAMBDA_FEASIBILITY.md)
+for the precise scope and remaining proof obligations.

@@ -47,57 +47,84 @@ that can be produced, stored in a token, passed as an argument, or returned
 by another function. The execution semantics also has no substitution
 operation over runtime values.
 
-The new TectExpressiveness.lean results establish:
+The formal results establish:
 
-- branchSuccessors_preserves_branch_order: every supplied output branch is
+- `branchSuccessors_preserves_branch_order`: every supplied output branch is
   retained in the same order.
-- branchSuccessors_count: exactly one successor is created per supplied
+- `branchSuccessors_count`: exactly one successor is created per supplied
   branch.
-- branchSuccessors_shape_independent_of_state: branch identities and order
+- `branchSuccessors_shape_independent_of_state`: branch identities and order
   do not depend on the runtime token pool.
-- explicit_continuation_is_direct: next directly supplies a continuation
-  target; it is not a state-dependent branch predicate.
+- `explicit_continuation_is_direct`: `next` directly supplies a continuation
+  target.
+- `guarded_continuation_enabled_by_token` and
+  `guarded_continuation_disabled_without_token`: after a branch has produced
+  an artifact, a downstream function requiring that artifact is a possible
+  continuation when the token is present and is not a continuation when it is
+  absent.
 
-Thus, output alternatives are explored as alternatives; the branch layer does
-not evaluate a condition and select one branch. Input matching can block a
-function when required tokens are absent, but that is not equivalent to
-choosing one of several output branches based on a value predicate.
+The last pair is an important qualification. Tect does have state-dependent
+control gating through ordinary input matching. It is therefore inaccurate to
+say that all control-flow selection is state-independent. What is
+state-independent is the list of output branches created by a function.
+Continuation eligibility is state-dependent because `canExecute` checks the
+destination's complete input contract.
+
+This gating is not yet a complete conditional construct for lambda evaluation.
+It establishes a way to enable or disable a downstream function based on token
+availability, but not a deterministic, exclusive conditional over arbitrary
+runtime values. A complete encoding must account for what happens to every
+alternative execution path and prove that exactly the intended computation is
+observable.
 
 ## Indirect encodings: what has and has not been ruled out
 
-These results rule out a tempting encoding strategy: representing a lambda
+The results rule out a tempting encoding strategy: representing a lambda
 conditional by declaring several output branches and expecting Tect to select
-the correct branch from the current token state. The formal branch semantics
-does not do that.
+one branch based on the current token state. The branch-construction layer
+retains every declared output branch.
 
-They do not prove that every indirect encoding is impossible. An encoding
-might represent terms through token multiplicities, graph topology, or a
-multi-step protocol. It would need a representation relation, an evaluator
-using only existing transitions, and proofs that each simulated beta step is
-correct and that no spurious observable result is introduced.
+A more elaborate encoding could use branch alternatives together with
+state-dependent downstream input matching. The guarded-continuation theorems
+confirm that this mechanism exists. However, because execution explores every
+output branch, such an encoding must prove that unintended branches cannot
+produce spurious results and that the intended continuation is uniquely
+observable. No such proof or general encoding is currently supplied.
+
+Other possible representations might use token multiplicities, graph topology,
+or a multi-step protocol. Each would need:
+
+1. A representation relation between arbitrary lambda terms and Tect programs
+   plus runtime states.
+2. An evaluator expressed entirely through existing Tect transitions.
+3. A beta-step simulation theorem.
+4. A proof that all Tect paths preserve the representation and do not add
+   spurious observable results.
+5. A proof that the representation handles nested abstractions and
+   function-valued arguments, not only first-order examples.
 
 The absence of first-class closure values is a limitation of direct
 representation, not by itself a universal impossibility theorem. An indirect
-encoding could represent a closure as a graph plus environment tokens, but
-the existing semantics would still need to demonstrate how application
-selects and executes the correct body and environment.
+encoding could represent a closure as a graph plus environment tokens, but the
+existing semantics would still need to demonstrate how application selects
+and executes the correct body and environment.
 
 ## Feasibility result
 
-The direct, compositional encoding of higher-order lambda terms is not
-established. The current formal results identify two concrete obstacles:
+A faithful encoding of higher-order lambda terms has not been established.
+The current formal results identify concrete obstacles:
 
 1. Tect tokens do not carry function values or closure environments.
-2. Output branches are alternatives, not predicate-selected outcomes.
-
-The first obstacle prevents treating static function definitions as
-first-class lambda abstractions without an additional encoding. The second
-prevents treating branch declarations as ordinary conditional evaluation.
+2. Output branches are all explored rather than predicate-selected at branch
+   construction.
+3. Downstream function eligibility can depend on token availability, but a
+   complete encoding must control all alternative paths and prove that no
+   spurious result is observable.
 
 No unrestricted impossibility theorem is claimed. A general impossibility
 claim would require a formal definition of the allowed encoding class. The
-current results instead prove limitations of the direct function-node and
-branch-selection interpretations.
+current results prove limitations of direct function-node and branch-selection
+interpretations, while leaving more elaborate encodings open.
 
 Consequently, the current evidence does not establish that Tect is
 computationally universal. It also does not establish that no possible
