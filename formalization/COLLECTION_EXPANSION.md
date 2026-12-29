@@ -54,21 +54,25 @@ Input cardinality determines how a collection is bound:
   reference across the sibling logical invocations. The analyzer does not
   duplicate the ordinary artifact occurrence.
 
-How several collection dimensions combine is stated on the function signature
-with a mode keyword after the name:
+How several collection dimensions combine is written between the inputs of the
+function signature, and parentheses group:
 
-- `product` (the default when nothing is written, with a warning): every
-  combination of members. For sizes n1, n2, ..., nk the count is
-  N = n1 * n2 * ... * nk. Members are reused across applications.
-- `zip`: members are paired by position, so every dimension must have the same
-  size n and the count is n. Known unequal sizes are an error.
+- `A * B` is a product: every combination of members. For sizes n1, ..., nk the
+  count is N = n1 * ... * nk. Members are reused across applications.
+- `A ~ B` pairs members by position, so every operand must have the same size n
+  and the count is n. Known unequal sizes are an error.
+- `(A ~ B) * C` pairs A with B and takes every pair with C: n * m applications.
+- A comma separates independent inputs. Mixing `*` and `~` at one level needs
+  parentheses.
 
 An empty dimension yields zero combinations. Zero expansion dimensions yield
-one ordinary logical invocation. A single expanding dimension needs no mode.
+one ordinary logical invocation. A single expanding dimension needs no operator,
+and inputs that are not collection-valued take no part in the combination.
 
 Reusing a member across applications is a deliberate departure from
-consume-once, so it must be visible: `product` says so, and an unwritten mode
-over two or more dimensions is reported as `implicit-product`.
+consume-once, so it must be visible: `*` says so, and two or more expanding
+items that nothing combines are reported as `implicit-product` and read as a
+product. The operators are defined once, in `server/src/combine.rs`.
 
 ### Repeated requirements
 

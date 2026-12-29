@@ -81,23 +81,28 @@ analyzer cannot inspect component data, so concrete cardinalities can be
 provided as build metadata when known. Output branch indices are zero-based.
 
 A function that takes one member from each of several collections says how
-the members combine, with a keyword after its name:
+the members combine, with operators between its inputs. `*` is every
+combination (members are reused), `~` pairs them by position (equal sizes),
+parentheses group, and a comma separates independent inputs:
 
 ```tect
-function Combine product Paragraph, Annotation   # every pair; members are reused
-function Pair zip Paragraph, Annotation          # one-to-one; equal sizes
+function Combine Paragraph * Annotation           # every pair
+function Pair Paragraph ~ Annotation              # one-to-one
+function Join (Paragraph ~ Annotation) * Page, Config
 ```
 
-Without a keyword the function is read as `product` and `tect check` warns
-(`implicit-product`), because reusing a member in several applications breaks
-the rule that a variable is consumed once. The same rule makes two different
+Several expanding inputs that nothing combines (`Paragraph, Annotation`) are
+read as a product and `tect check` warns (`implicit-product`), because reusing a
+member in several applications breaks the rule that a variable is consumed once.
+Mixing `*` and `~` at one level needs parentheses. The same rule makes two different
 functions taking the same variable from one output a `conflict` error: write
 the choice as alternative outputs (`>` and `|`) instead.
 
 For example, if `GenerateParagraphs` produces `[Paragraph]` and
 `GenerateAnnotations` produces `[Annotation]`, the following estimates
-12 combinations for a `product` consumer that requires one `Paragraph` and one
-`Annotation` (a `zip` consumer would be 3, and an error for unequal sizes):
+12 combinations for a `Paragraph * Annotation` consumer that requires one
+`Paragraph` and one `Annotation` (`Paragraph ~ Annotation` would be 3, and an error
+for unequal sizes):
 
 ```bash
 tect build system.tect -o architecture.json \
