@@ -18,6 +18,7 @@ mod expansion;
 mod export;
 mod formatter;
 mod invocation;
+mod links;
 mod lsp;
 mod models;
 mod source_manager;
@@ -71,6 +72,18 @@ struct Cli {
     /// Slow on branching designs; useful to cross-check the default analysis.
     #[arg(long, global = true)]
     explore_all_paths: bool,
+}
+
+/// The design and the code that implements it.
+#[derive(clap::Args)]
+struct LinkArgs {
+    /// Input .tect file
+    #[arg(value_name = "INPUT")]
+    input: PathBuf,
+
+    /// Directories to scan for tags
+    #[arg(value_name = "DIR", required = true)]
+    dirs: Vec<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -138,6 +151,11 @@ enum Commands {
         /// Treat warnings as failures, for CI
         #[arg(long)]
         deny_warnings: bool,
+
+        /// Also check the code in this directory against the design, through its
+        /// `tect:` tags. Repeat for several directories.
+        #[arg(long = "links", value_name = "DIR")]
+        links: Vec<PathBuf>,
     },
 
     /// Report how function applications grow with collection sizes.
@@ -155,6 +173,26 @@ enum Commands {
         /// Input .tect file
         #[arg(value_name = "INPUT")]
         input: PathBuf,
+    },
+
+    /// Show how the code in some directories links to the design.
+    ///
+    /// Code is linked by a comment above it, in any language:
+    ///   // tect: function Parse
+    /// With `--accept`, the current contract is recorded in the tags whose
+    /// contract changed, after you reviewed the code.
+    Links {
+        #[command(flatten)]
+        args: LinkArgs,
+
+        /// Record the current contract in tags that are out of date.
+        /// Rewrites only the tag lines.
+        #[arg(long)]
+        accept: bool,
+
+        /// With --accept, show what would change without writing
+        #[arg(long, requires = "accept")]
+        dry_run: bool,
     },
 
     /// Start the Language Server (LSP).
@@ -187,10 +225,12 @@ async fn main() -> Result<()> {
         Commands::Build { input, output, collection_sizes } =>
             handle_build(input, output, collection_sizes, merge_policy),
         Commands::Fmt { input, output } => handle_fmt(input, output),
-        Commands::Check { input, deny_warnings } =>
-            handle_check(input, deny_warnings, merge_policy),
+        Commands::Check { input, deny_warnings, links } =>
+            handle_check(input, deny_warnings, links, merge_policy),
         Commands::Cost { input } => handle_cost(input, merge_policy),
         Commands::Cases { input } => handle_cases(input, merge_policy),
+        Commands::Links { args, accept: false, .. } => handle_links(args),
+        Commands::Links { args, accept: true, dry_run } => handle_links_accept(args, dry_run),
         Commands::Serve => handle_serve().await,
     }
 }
@@ -363,9 +403,58 @@ fn handle_cost(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
     }
 }
 
+/// One line of a `tect check` report.
+struct Report {
+    severity: DiagnosticSeverity,
+    location: String,
+    message: String,
+    help: Option<String>,
+}
+
+fn design_reports(workspace: &mut analyzer::Workspace) -> Vec<Report> {
+    let analyzer::Workspace { structure, source_manager, .. } = workspace;
+    structure
+        .diagnostics
+        .iter()
+        .map(|diag| {
+            let location = match diag.span {
+                Some(span) => {
+                    let range = source_manager.resolve_range(span);
+                    let file = source_manager
+                        .get_uri(span.file_id)
+                        .and_then(|u| u.to_file_path().ok())
+                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+                        .unwrap_or_else(|| "unknown".to_string());
+                    format!("{}:{}:{}", file, range.start.line + 1, range.start.character + 1)
+                }
+                None => "global".to_string(),
+            };
+            Report {
+                severity: diag.severity,
+                location,
+                message: diag.message.clone(),
+                help: diag.help.clone(),
+            }
+        })
+        .collect()
+}
+
+fn link_reports(findings: Vec<links::check::LinkFinding>) -> Vec<Report> {
+    findings
+        .into_iter()
+        .map(|finding| Report {
+            severity: DiagnosticSeverity::WARNING,
+            location: finding.location.unwrap_or_else(|| "links".to_string()),
+            message: format!("[{}] {}", finding.code.as_str(), finding.message),
+            help: Some(finding.help),
+        })
+        .collect()
+}
+
 fn handle_check(
     input: PathBuf,
     deny_warnings: bool,
+    link_dirs: Vec<PathBuf>,
     merge_policy: state::MergePolicy,
 ) -> Result<()> {
     let mut workspace = analyze_input(&input)?;
@@ -383,9 +472,14 @@ fn handle_check(
         workspace.structure.diagnostics.extend(flow.diagnostics);
     }
 
-    let diagnostics = &workspace.structure.diagnostics;
+    let mut reports = design_reports(&mut workspace);
+    if !link_dirs.is_empty() && !has_fatal {
+        let design = links::check::Design::from_structure(&workspace.structure);
+        let tags = links::scan::scan(&link_dirs)?;
+        reports.extend(link_reports(links::check::check(&design, &tags)));
+    }
 
-    if diagnostics.is_empty() {
+    if reports.is_empty() {
         println!("{} No issues found.", "Success:".green().bold());
         return Ok(());
     }
@@ -393,8 +487,8 @@ fn handle_check(
     let mut err_count = 0;
     let mut warn_count = 0;
 
-    for diag in diagnostics {
-        let severity_label = match diag.severity {
+    for report in &reports {
+        let severity_label = match report.severity {
             DiagnosticSeverity::ERROR => {
                 err_count += 1;
                 "Error".red().bold()
@@ -407,31 +501,13 @@ fn handle_check(
             DiagnosticSeverity::HINT => "Hint".cyan(),
             _ => "Diagnostic".white(),
         };
-
-        let location_str = if let Some(span) = diag.span {
-            let range = workspace.source_manager.resolve_range(span);
-            format!(
-                "{}:{}:{}",
-                workspace
-                    .source_manager
-                    .get_uri(span.file_id)
-                    .and_then(|u| u.to_file_path().ok())
-                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-                    .unwrap_or_else(|| "unknown".to_string()),
-                range.start.line + 1,
-                range.start.character + 1
-            )
-        } else {
-            "global".to_string()
-        };
-
         println!(
             "{}: {} {}",
             severity_label,
-            format!("[{}]", location_str).dimmed(),
-            diag.message
+            format!("[{}]", report.location).dimmed(),
+            report.message
         );
-        if let Some(help) = &diag.help {
+        if let Some(help) = &report.help {
             println!("  {} {}", "help:".cyan(), help);
         }
     }
@@ -454,6 +530,57 @@ fn handle_check(
         );
     }
 
+    Ok(())
+}
+
+/// Analyzes the design and scans the code; refuses a design that does not parse.
+fn load_links(args: &LinkArgs) -> Result<(links::check::Design, Vec<links::scan::FileTag>)> {
+    let workspace = analyze_input(&args.input)?;
+    if workspace.structure.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::ERROR) {
+        anyhow::bail!("The design has errors; run `tect check` first.");
+    }
+    let design = links::check::Design::from_structure(&workspace.structure);
+    let tags = links::scan::scan(&args.dirs)?;
+    Ok((design, tags))
+}
+
+fn handle_links(args: LinkArgs) -> Result<()> {
+    let (design, tags) = load_links(&args)?;
+    for (name, tag, state) in links::check::function_states(&design, &tags) {
+        let place = tag.map(|t| t.location()).unwrap_or_else(|| "-".to_string());
+        println!("{name:<30} {place}  ({})", state.as_str());
+    }
+    for finding in links::check::check(&design, &tags) {
+        if matches!(
+            finding.code,
+            models::DiagnosticCode::LinkOrphan | models::DiagnosticCode::LinkDuplicate
+        ) {
+            println!(
+                "{} {} [{}] {}",
+                "Warning:".yellow().bold(),
+                finding.location.unwrap_or_default(),
+                finding.code.as_str(),
+                finding.message
+            );
+        }
+    }
+    Ok(())
+}
+
+fn handle_links_accept(args: LinkArgs, dry_run: bool) -> Result<()> {
+    let (design, tags) = load_links(&args)?;
+    let changes = links::accept::outdated(&design, &tags);
+    for change in &changes {
+        println!("{}:{}  {} -> #{}", change.file.display(), change.line, change.name, change.fingerprint);
+    }
+    if changes.is_empty() {
+        println!("{} No tag is out of date.", "Success:".green().bold());
+    } else if dry_run {
+        println!("{} {} tags would change.", "Dry run:".cyan().bold(), changes.len());
+    } else {
+        links::accept::apply(&changes)?;
+        println!("{} Updated {} tags.", "Success:".green().bold(), changes.len());
+    }
     Ok(())
 }
 

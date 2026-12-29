@@ -158,6 +158,14 @@ pub enum DiagnosticCode {
     ImplicitProduct,
     /// The analysis stopped at a budget before settling.
     Incomplete,
+    /// A function of the design has no tag in the code.
+    LinkUnmapped,
+    /// A tag in the code names something the design does not define.
+    LinkOrphan,
+    /// A symbol of the design is tagged more than once.
+    LinkDuplicate,
+    /// The contract changed after a tag was written.
+    LinkOutdated,
 }
 
 impl DiagnosticCode {
@@ -174,6 +182,10 @@ impl DiagnosticCode {
             Self::ZipSizeMismatch => "zip-size-mismatch",
             Self::ImplicitProduct => "implicit-product",
             Self::Incomplete => "incomplete",
+            Self::LinkUnmapped => "link-unmapped",
+            Self::LinkOrphan => "link-orphan",
+            Self::LinkDuplicate => "link-duplicate",
+            Self::LinkOutdated => "link-outdated",
         }
     }
 }
