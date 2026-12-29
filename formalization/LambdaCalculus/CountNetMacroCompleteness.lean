@@ -304,4 +304,69 @@ theorem countNet_two_step_reflects_count_ready_successor
       functionEligible targetId targetSupply postSupply
       targetSupplyEquality readyMember
 
+/--
+Exact macrostep correspondence: under the program's unique function-ID
+invariant, a ready-to-ready count-graph successor exists exactly when the
+phase-expanded net has a two-arc invocation/dispatch path between the
+corresponding invocation configurations.
+-/
+theorem countStep_ready_successor_iff_countNet_two_step
+    (program : Program) (functionId : FunctionId)
+    (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (idsUnique : ProgramFunctionIdsUnique program)
+    (lookup : program.findFunction functionId = some function)
+    (supply : ArtifactSupplyVector)
+    (targetId : FunctionId) (targetSupply : ArtifactSupplyVector) :
+    ({ control := ControlState.ready targetId,
+       supply := targetSupply } : CountConfiguration) ∈
+        countStepConfiguration program
+          { control := .ready functionId, supply := supply } ↔
+      ∃ intermediate,
+        CountNetStep program
+          { phase := .invoke functionId, supply := supply } intermediate ∧
+        CountNetStep program intermediate
+          { phase := .invoke targetId, supply := targetSupply } := by
+  constructor
+  · intro successorMember
+    have path :=
+      countStepConfiguration_ready_successor_has_net_path
+        program functionId function functionMember lookup supply
+        targetId
+        ({ control := ControlState.ready targetId,
+           supply := targetSupply } : CountConfiguration)
+        successorMember rfl
+    cases path with
+    | step firstStep remaining =>
+        cases remaining with
+        | step secondStep finalRefl =>
+            exact ⟨_, firstStep, secondStep⟩
+  · rintro ⟨intermediate, firstStep, secondStep⟩
+    exact countNet_two_step_reflects_count_ready_successor
+      program functionId function functionMember idsUnique lookup
+      supply targetId targetSupply intermediate firstStep secondStep
+
+/-- Well-formed programs satisfy the ID condition required by macrostep reflection. -/
+theorem countStep_ready_successor_iff_countNet_two_step_wellFormed
+    (program : Program) (functionId : FunctionId)
+    (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (wellFormed : Program.WellFormed program)
+    (lookup : program.findFunction functionId = some function)
+    (supply : ArtifactSupplyVector)
+    (targetId : FunctionId) (targetSupply : ArtifactSupplyVector) :
+    ({ control := ControlState.ready targetId,
+       supply := targetSupply } : CountConfiguration) ∈
+        countStepConfiguration program
+          { control := .ready functionId, supply := supply } ↔
+      ∃ intermediate,
+        CountNetStep program
+          { phase := .invoke functionId, supply := supply } intermediate ∧
+        CountNetStep program intermediate
+          { phase := .invoke targetId, supply := targetSupply } :=
+  countStep_ready_successor_iff_countNet_two_step
+    program functionId function functionMember
+    (programFunctionIdsUnique_of_wellFormed program wellFormed)
+    lookup supply targetId targetSupply
+
 end Tect.Universality

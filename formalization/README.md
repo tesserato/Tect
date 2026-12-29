@@ -51,72 +51,59 @@ The Lean project uses the standard library only.
 - `LambdaCalculus/BetaAlphaCompatibility.lean`: full compatible one-step
   alpha-invariance and finite multi-step alpha-invariance, including
   capture-avoidance and enclosing-binder regression examples.
-- `LambdaCalculus/GraphExecutionBoundary.lean`: proved properties of branch
-  construction and explicit continuation semantics.
-- `LambdaCalculus/GuardDispatchBoundary.lean`: checked dual-rail guard
-  examples showing how branch-specific route artifacts and token availability
-  enable one downstream continuation and reject the other.
-- `LambdaCalculus/TokenMatchingBoundary.lean` and
-  `LambdaCalculus/TokenMultiplicityBoundary.lean`: matching success/failure,
-  occurrence multiplicity, matching order, constant non-reuse within a
-  contract, and collection-expansion effects.
-- `LambdaCalculus/TokenRepresentationBoundary.lean`: token metadata limits:
-  contract IDs do not affect matching; single-input eligibility ignores
-  runtime ID/cardinality; injective runtime-ID relabelling preserves
-  matching; and complete graph transitions commute with uniform additive
-  shifts of runtime IDs and the fresh-ID cursor.
+- `LambdaCalculus/GraphExecutionBoundary.lean` and
+  `LambdaCalculus/GuardDispatchBoundary.lean`: branch construction,
+  explicit continuation semantics, and dual-rail guard examples.
+- `LambdaCalculus/TokenMatchingBoundary.lean`,
+  `LambdaCalculus/TokenMultiplicityBoundary.lean`, and
+  `LambdaCalculus/TokenRepresentationBoundary.lean`: matcher success,
+  occurrence multiplicity/order, constant non-reuse, metadata irrelevance,
+  injective ID relabelling, and cross-artifact projection results.
 - `LambdaCalculus/ControlCapacityBoundary.lean`: function eligibility and
-  continuation control depend- `LambdaCalculus/CountNetMacroSimulation.lean`: proves that
-  every ready-to-ready count-graph successor has a corresponding two-arc
-  phase-net path, covering explicit and inferred dispatch.
-- `LambdaCalculus/CountNetDeadlockBoundary.lean`: proves that
-  completed, unresolved, and ineligible branches correspond to terminal
-  no-successor states in the phase-expanded net; the ineligible-function case
-  uses the unique-ID condition from `Program.WellFormed`.
-- `LambdaCalculus/ChurchZeroTestBoundary.lean`: proves Church zero/one
-  zero-test reductions and rules out the restricted unary-single-place
-  count encoding under fixed phase and other counts.
-- `LambdaCalculus/ClosureEncodingBoundary.lean`: proves that site-only
-  closures lose captured environments and that distinct cross-artifact
-  pairings can collapse to the same count-only configuration.
- only on artifact demand/supply counts, under
+  continuation control depend only on artifact demand/supply counts, under
   the runtime unique-ID invariant.
-- `LambdaCalculus/ExecutionCountAbstraction.lean`: exact artifact-supply
-  changes for matching and output production, and correspondence of concrete
-  function successors with count successors.
-- `LambdaCalculus/CountControlBisimulation.lean`,
+- `LambdaCalculus/ExecutionCountAbstraction.lean`,
+  `LambdaCalculus/CountControlBisimulation.lean`,
   `LambdaCalculus/CountTransitionModel.lean`, and
-  `LambdaCalculus/CountExecutionSimulation.lean`: one-step, function-level,
-  and finite-fuel correspondence between concrete execution and the
-  count-only model.
-- `LambdaCalculus/PetriTransitionBoundary.lean`: fixed input/output
-  count-vector transitions, constant read-and-return weights, consumable
-  variable/error weights, monotonicity, and an eligibility-level zero-test
-  boundary.
-- `LambdaCalculus/FinitePlaceBoundary.lean` and
-  `LambdaCalculus/FiniteControlBoundary.lean`: finite place and control
-  universes for concrete and count-only executions.
-- `LambdaCalculus/CountNetPhaseModel.lean`: phase-expanded executable
-  transition catalogue with invocation arcs, inferred read-only dispatch
-  arcs, and explicit zero-effect next-target arcs; all arc vectors are
-  supported by the fixed finite place universe.
-- `LambdaCalculus/CountNetMonotonicity.lean`: single-arc and finite-path
-  monotonicity, finite place/control support for net paths, and the theorem
-  that no fixed target-phase reachability predicate is an exact zero-test.
+  `LambdaCalculus/CountExecutionSimulation.lean`: exact supply changes and
+  one-step, function-level, and finite-fuel correspondence between concrete
+  graph execution and the count-only model.
+- `LambdaCalculus/PetriTransitionBoundary.lean`,
+  `LambdaCalculus/FinitePlaceBoundary.lean`, and
+  `LambdaCalculus/FiniteControlBoundary.lean`: fixed vector transitions,
+  monotonicity, and finite artifact-place/control universes.
+- `LambdaCalculus/CountNetPhaseModel.lean` and
+  `LambdaCalculus/CountNetMonotonicity.lean`: finite phase-net catalogue,
+  enabled arcs, read-only inferred dispatch, explicit jumps, path monotonicity,
+  and finite-place/control support.
+- `LambdaCalculus/CountNetMacroSimulation.lean`: every ready-to-ready
+  count-graph successor is represented by a two-arc invocation/dispatch path.
+- `LambdaCalculus/CountNetMacroCompleteness.lean`: converse reflection and
+  an iff theorem for well-formed programs; a two-arc phase-net path between
+  invocation phases corresponds exactly to a ready-to-ready count-graph
+  successor.
+- `LambdaCalculus/CountNetDeadlockBoundary.lean`: completed, unresolved, and
+  ineligible states are terminal no-successor outcomes; ineligible resolved
+  functions use the unique-ID condition from `Program.WellFormed`.
+- `LambdaCalculus/ChurchZeroTestBoundary.lean`: Church zero/one zero-test
+  reductions and the monotonicity obstruction for unary and affine multi-place
+  additive numeral encodings.
+- `LambdaCalculus/ClosureEncodingBoundary.lean`: site-only closures lose
+  captured environments; different cross-artifact pairings can collapse to
+  the same count-only configuration.
 - `LambdaCalculus/FEASIBILITY.md`: scope, findings, and remaining proof
   obligations for encoding lambda calculus using the existing Tect model.
 
 The formal lambda-calculus track proves full alpha-invariance of compatible
 beta reduction. The Tect execution analysis is characterized by a finite-place,
-finite-control vector-transition system with unbounded counts, and each
-ready-to-ready graph macrostep is represented by an invocation/dispatch arc
-pair. Executable transitions are monotone; terminal `blocked` and
-`completed` outcomes are deadlock classifications, not computation phases
-that continue after a negative test. The Church zero-test and closure
-counterexamples rule out specific restricted representations, and the
-phase-net relation distinguishes productive arcs from terminal
-no-successor outcomes. These results still do not rule out every possible
-lambda-term representation.
+finite-control vector-transition system with unbounded counts. For well-formed
+programs, ready-to-ready count-graph macrosteps correspond exactly to
+two-arc invocation/dispatch paths in the phase-expanded net. Executable
+transitions are monotone; terminal `blocked` and `completed` outcomes are
+deadlock classifications, not computation phases that continue after a
+negative test. The Church zero-test and closure counterexamples rule out
+specific restricted representations, but not every possible lambda-term
+representation.
 
 ## Turing-machine track
 

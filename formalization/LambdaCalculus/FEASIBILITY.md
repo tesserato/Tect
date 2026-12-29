@@ -295,6 +295,10 @@ then expanded into a phase-based vector-transition system.
   successor selected by the count-only graph executor is represented by
   exactly two phase-net arcs: one invocation and one dispatch. Both explicit
   next-target and inferred-destination branches are covered.
+- `CountNetMacroCompleteness.lean` proves the converse: every two-arc
+  invocation/dispatch path between invocation phases reflects a ready-to-ready
+  count-graph successor. The iff theorem combines both directions for
+  well-formed programs.
 - `CountNetDeadlockBoundary.lean` proves that completed branches
   are dispatch deadlocks, unresolved lookups are invocation deadlocks, and
   ineligible resolved functions are invocation deadlocks under the unique
