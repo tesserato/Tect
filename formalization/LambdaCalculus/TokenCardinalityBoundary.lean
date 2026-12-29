@@ -798,4 +798,163 @@ theorem matchInputs_cardinality_assignment_preserves_identity_outcome
     (sameTokenIdentitySequence_reassignCardinality
       cardinalityForId available)
 
+
+/-- Two execution states agree on all non-cardinality runtime identity data. -/
+def SameExecutionIdentityState (left right : State) : Prop :=
+  left.usedConstants = right.usedConstants ∧
+    left.nextTokenId = right.nextTokenId ∧
+    SameTokenIdentitySequence left.available right.available
+
+/-- Related branch successors retain their branch and execution identity state. -/
+def SameBranchSuccessorIdentity
+    (left right : List (State × OutputBranch)) : Prop :=
+  List.Forall₂
+    (fun leftSuccessor rightSuccessor =>
+      leftSuccessor.2 = rightSuccessor.2 ∧
+        SameExecutionIdentityState leftSuccessor.1 rightSuccessor.1)
+    left right
+
+/-- Optional function executions agree modulo cardinality metadata. -/
+def SameOptionalBranchSuccessorIdentity
+    (left right : Option (List (State × OutputBranch))) : Prop :=
+  match left, right with
+  | none, none => True
+  | some leftSuccessors, some rightSuccessors =>
+      SameBranchSuccessorIdentity leftSuccessors rightSuccessors
+  | _, _ => False
+
+private theorem sameTokenIdentitySequence_append
+    {leftPrefix rightPrefix leftSuffix rightSuffix : List Token}
+    (prefixSame : SameTokenIdentitySequence leftPrefix rightPrefix)
+    (suffixSame : SameTokenIdentitySequence leftSuffix rightSuffix) :
+    SameTokenIdentitySequence
+      (leftPrefix ++ leftSuffix) (rightPrefix ++ rightSuffix) := by
+  induction prefixSame with
+  | nil =>
+      simpa [SameTokenIdentitySequence] using suffixSame
+  | cons head tail inductionHypothesis =>
+      simp only [List.cons_append, SameTokenIdentitySequence]
+      exact List.Forall₂.cons head (inductionHypothesis suffixSame)
+
+private theorem adjustedFreshOutputs_identity
+    (leftNextId rightNextId : TokenId)
+    (nextIdsEqual : leftNextId = rightNextId)
+    (leftExpanded rightExpanded : Bool)
+    (outputs : List Token) :
+    SameTokenIdentitySequence
+      (adjustedOutputs leftExpanded (freshenOutputs leftNextId outputs))
+      (adjustedOutputs rightExpanded (freshenOutputs rightNextId outputs)) := by
+  subst rightNextId
+  induction outputs generalizing leftNextId with
+  | nil =>
+      simp [SameTokenIdentitySequence]
+  | cons output rest inductionHypothesis =>
+      simp [SameTokenIdentitySequence, SameTokenIdentity,
+        adjustedOutputs, freshenOutputs, inductionHypothesis]
+
+private theorem produce_preserves_identity_state
+    (left right : State)
+    (same : SameExecutionIdentityState left right)
+    (leftExpanded rightExpanded : Bool) (outputs : List Token) :
+    SameExecutionIdentityState
+      (produce left leftExpanded outputs)
+      (produce right rightExpanded outputs) := by
+  rcases same with ⟨usedEqual, nextEqual, availableEqual⟩
+  refine ⟨?_, ?_, ?_⟩
+  · simp [produce, usedEqual]
+  · simp [produce, nextEqual]
+  · apply sameTokenIdentitySequence_append
+    · exact availableEqual
+    · exact adjustedFreshOutputs_identity
+        left.nextTokenId right.nextTokenId nextEqual
+        leftExpanded rightExpanded outputs
+
+private theorem branchSuccessors_preserve_identity_state
+    {left right : State}
+    (same : SameExecutionIdentityState left right)
+    (leftExpanded rightExpanded : Bool)
+    (branches : List OutputBranch) :
+    SameBranchSuccessorIdentity
+      (branchSuccessors left leftExpanded branches)
+      (branchSuccessors right rightExpanded branches) := by
+  induction branches with
+  | nil =>
+      simp [SameBranchSuccessorIdentity, branchSuccessors]
+  | cons branch rest inductionHypothesis =>
+      simp only [branchSuccessors, List.map_cons]
+      constructor
+      · exact ⟨rfl, produce_preserves_identity_state
+          left right same leftExpanded rightExpanded branch.outputs⟩
+      · exact inductionHypothesis
+
+/--
+Executing a function preserves the non-cardinality identity state. The two
+runs may have different expansion flags and cardinalities on produced tokens,
+but they retain the same branch sequence, occurrence/artifact sequence,
+constant-use IDs, and fresh-ID cursor.
+-/
+theorem executeFunction_preserves_identity_state
+    (program : Program) (left right : State)
+    (function : FunctionDefinition)
+    (same : SameExecutionIdentityState left right) :
+    SameOptionalBranchSuccessorIdentity
+      (executeFunction program left function)
+      (executeFunction program right function) := by
+  have matchingEquivalent :=
+    matchInputs_preserves_identity_outcome
+      program function.consumes left.available right.available []
+      same.2.2
+  cases leftMatch :
+      matchInputs program function.consumes left.available [] with
+  | none =>
+      cases rightMatch :
+          matchInputs program function.consumes right.available [] with
+      | none =>
+          simp [executeFunction, leftMatch, rightMatch,
+            SameOptionalBranchSuccessorIdentity]
+      | some rightResult =>
+          simp [leftMatch, rightMatch,
+            MatchOutcomeIdentityEquivalent] at matchingEquivalent
+  | some leftResult =>
+      cases rightMatch :
+          matchInputs program function.consumes right.available [] with
+      | none =>
+          simp [leftMatch, rightMatch,
+            MatchOutcomeIdentityEquivalent] at matchingEquivalent
+      | some rightResult =>
+          have resultsEquivalent :
+              SameTokenIdentitySequence leftResult.1.1 rightResult.1.1 ∧
+                leftResult.2 = rightResult.2 := by
+            simpa [leftMatch, rightMatch,
+              MatchOutcomeIdentityEquivalent] using matchingEquivalent
+          let leftNextState : State :=
+            { available := leftResult.1.1
+              usedConstants := leftResult.2 ++ left.usedConstants
+              nextTokenId := left.nextTokenId }
+          let rightNextState : State :=
+            { available := rightResult.1.1
+              usedConstants := rightResult.2 ++ right.usedConstants
+              nextTokenId := right.nextTokenId }
+          have nextStatesEquivalent :
+              SameExecutionIdentityState leftNextState rightNextState := by
+            rcases resultsEquivalent with
+              ⟨availableEqual, constantsEqual⟩
+            refine ⟨?_, ?_, ?_⟩
+            · simp [leftNextState, rightNextState,
+                constantsEqual, same.1]
+            · simp [leftNextState, rightNextState, same.2.1]
+            · simpa [leftNextState, rightNextState] using availableEqual
+          let outputBranches :=
+            if function.produces.isEmpty then
+              [{ outputs := [], next := none }]
+            else
+              function.produces
+          have successorsEquivalent :=
+            branchSuccessors_preserve_identity_state
+              nextStatesEquivalent leftResult.1.2 rightResult.1.2
+              outputBranches
+          simpa [executeFunction, leftMatch, rightMatch,
+            leftNextState, rightNextState, outputBranches,
+            SameOptionalBranchSuccessorIdentity] using successorsEquivalent
+
 end Tect.Universality
