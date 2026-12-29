@@ -55,4 +55,94 @@ theorem beta_to_alphaBeta
         (AlphaBeta.abstraction
           (inductionHypothesis (parameter :: environment)))
 
+/--
+Every alpha-normalized beta step can be realized from any named term that
+normalizes to its source, provided the environment depth agrees.
+-/
+theorem alphaBeta_lifts_to_named
+    {depth : Nat} {sourceAlpha targetAlpha : AlphaTerm}
+    (reduction : AlphaBeta depth sourceAlpha targetAlpha) :
+    ∀ (environment : List Nat),
+      environment.length = depth →
+      ∀ (source : LambdaTerm),
+        alphaNormalize environment source = sourceAlpha →
+        ∃ (target : LambdaTerm),
+          Beta source target ∧
+          alphaNormalize environment target = targetAlpha := by
+  induction reduction with
+  | contract =>
+      intro environment environmentDepth source normalized
+      cases source with
+      | var name =>
+          simp [alphaNormalize] at normalized
+      | lam parameter body =>
+          simp [alphaNormalize] at normalized
+      | app function argument =>
+          cases function with
+          | var name =>
+              simp [alphaNormalize] at normalized
+          | app function argument =>
+              simp [alphaNormalize] at normalized
+          | lam parameter body =>
+              simp only [alphaNormalize] at normalized
+              injection normalized with functionNormalized argumentNormalized
+              have bodyNormalized :
+                  alphaNormalize (parameter :: environment) body =
+                    _ := by
+                injection functionNormalized
+              refine ⟨substitute parameter argument body, Beta.contract, ?_⟩
+              rw [alphaNormalize_substitute_under_environment_deBruijn]
+              rw [environmentDepth, bodyNormalized, argumentNormalized]
+  | applicationFunction step inductionHypothesis =>
+      intro environment environmentDepth source normalized
+      cases source with
+      | var name =>
+          simp [alphaNormalize] at normalized
+      | lam parameter body =>
+          simp [alphaNormalize] at normalized
+      | app function argument =>
+          simp only [alphaNormalize] at normalized
+          injection normalized with functionNormalized argumentNormalized
+          obtain ⟨targetFunction, functionReduction, targetFunctionNormalized⟩ :=
+            inductionHypothesis environment environmentDepth
+              function functionNormalized
+          refine ⟨.app targetFunction argument,
+            Beta.applicationFunction functionReduction, ?_⟩
+          simp [alphaNormalize, targetFunctionNormalized, argumentNormalized]
+  | applicationArgument step inductionHypothesis =>
+      intro environment environmentDepth source normalized
+      cases source with
+      | var name =>
+          simp [alphaNormalize] at normalized
+      | lam parameter body =>
+          simp [alphaNormalize] at normalized
+      | app function argument =>
+          simp only [alphaNormalize] at normalized
+          injection normalized with functionNormalized argumentNormalized
+          obtain ⟨targetArgument, argumentReduction, targetArgumentNormalized⟩ :=
+            inductionHypothesis environment environmentDepth
+              argument argumentNormalized
+          refine ⟨.app function targetArgument,
+            Beta.applicationArgument argumentReduction, ?_⟩
+          simp [alphaNormalize, functionNormalized, targetArgumentNormalized]
+  | abstraction step inductionHypothesis =>
+      intro environment environmentDepth source normalized
+      cases source with
+      | var name =>
+          simp [alphaNormalize] at normalized
+      | app function argument =>
+          simp [alphaNormalize] at normalized
+      | lam parameter body =>
+          simp only [alphaNormalize] at normalized
+          injection normalized with bodyNormalized
+          have extendedDepth :
+              (parameter :: environment).length = depth + 1 := by
+            simp [environmentDepth]
+          obtain ⟨targetBody, bodyReduction, targetBodyNormalized⟩ :=
+            inductionHypothesis (parameter :: environment) extendedDepth
+              body bodyNormalized
+          refine ⟨.lam parameter targetBody,
+            Beta.abstraction bodyReduction, ?_⟩
+          simpa [alphaNormalize, targetBodyNormalized]
+
 end Tect.Universality
