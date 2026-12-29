@@ -12,7 +12,7 @@ use crate::invocation::{
     LogicalInvocationId,
 };
 use crate::models::*;
-use crate::state::StateKey;
+use crate::state::{MergeKey, MergePolicy, StateKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tower_lsp::lsp_types::DiagnosticSeverity;
@@ -332,7 +332,14 @@ struct StepContext<'a> {
     consumers_by_kind: &'a HashMap<u32, Vec<Arc<Function>>>,
 }
 
-/// The outcome of matching and consuming one function's inputs.
+/// A function's inputs matched and consumed, before its application is recorded.
+struct Consumption {
+    consumed_pool: TokenPool,
+    expansion_group: Option<ExpansionGroupId>,
+    matched_inputs: Vec<MatchedInput>,
+}
+
+/// A consumed execution with its logical application recorded.
 struct Binding {
     consumed_pool: TokenPool,
     application_id: Option<LogicalInvocationId>,
@@ -465,6 +472,8 @@ pub struct FlowMetrics {
     pub logical_invocations_derived: usize,
     pub expanded_invocations_derived: usize,
     pub max_pending_executions: usize,
+    /// Executions skipped because an equivalent state was already explored.
+    pub paths_merged: usize,
     pub expansion_estimates: Vec<ExpansionEstimate>,
     /// Sum of estimated collection combinations, or None if any estimate
     /// cannot be resolved from unambiguous host-supplied cardinalities.
@@ -575,6 +584,7 @@ pub struct Flow {
     pub status: FlowStatus,
     /// Maximum number of abstract function transitions explored across all paths.
     pub max_transitions: usize,
+    pub merge_policy: MergePolicy,
     /// Complexity counters collected during the most recent simulation.
     pub metrics: FlowMetrics,
     /// Expansion groups derived during abstract path analysis.
@@ -598,6 +608,7 @@ impl Flow {
             diagnostics: Vec::new(),
             status: FlowStatus::Complete,
             max_transitions: 10_000,
+            merge_policy: MergePolicy::default(),
             metrics: FlowMetrics::default(),
             expansion_groups: Vec::new(),
             logical_invocations: Vec::new(),
@@ -606,6 +617,13 @@ impl Flow {
             next_logical_invocation_id: 0,
             next_collection_instance_id: u64::from(u32::MAX) + 1,
         }
+    }
+
+    /// Chooses whether equivalent executions are explored once or per path.
+    #[cfg(test)]
+    pub fn with_merge_policy(mut self, merge_policy: MergePolicy) -> Self {
+        self.merge_policy = merge_policy;
+        self
     }
 
     /// Overrides the transition budget for analysis tests.
@@ -830,6 +848,7 @@ impl Flow {
         let mut reached_limit = false;
         let mut reported_blocked = HashSet::new();
         let mut reported_errors = HashSet::new();
+        let mut visited = HashSet::new();
 
         let context = StepContext {
             structure,
@@ -863,11 +882,25 @@ impl Flow {
             // or branch-local consumption is committed.
             let branch_guard_pool = current.pool.clone();
 
-            let Some(binding) = self.bind(
+            let Some(consumption) = self.consume(
                 &context, &current.function, current.pool, &node, &mut reported_blocked,
             ) else {
                 continue;
             };
+            // Executions that reach an equivalent state have the same future, so
+            // only the first one is explored. Their consumption edges are already
+            // recorded above.
+            if self.merge_policy == MergePolicy::Exact {
+                if let Some(key) = MergeKey::new(
+                    &branch_guard_pool, &consumption.consumed_pool, current.function.uid,
+                ) {
+                    if !visited.insert(key) {
+                        self.metrics.paths_merged += 1;
+                        continue;
+                    }
+                }
+            }
+            let binding = self.bind(&current.function, consumption);
             let successors = self.fire(
                 &context, &current.function, &node, &branch_guard_pool, binding,
                 &mut reported_blocked,
@@ -967,14 +1000,14 @@ impl Flow {
     /// Matches and consumes `function`'s inputs from `pool`.
     ///
     /// Returns `None` when an input is missing; the blocked path is then recorded.
-    fn bind(
+    fn consume(
         &mut self,
         context: &StepContext,
         function: &Arc<Function>,
         pool: TokenPool,
         node: &Arc<Node>,
         reported_blocked: &mut HashSet<u32>,
-    ) -> Option<Binding> {
+    ) -> Option<Consumption> {
         let mut consumed_pool = pool;
         let (consumed_edges, expansion_group, matched_inputs) = match consumed_pool.try_to_consume(
             function.consumes.clone(), node.clone(),
@@ -996,7 +1029,12 @@ impl Flow {
             }
         };
         self.edges.extend(consumed_edges);
+        Some(Consumption { consumed_pool, expansion_group, matched_inputs })
+    }
 
+    /// Records the logical application (and expansion group) of a consumed execution.
+    fn bind(&mut self, function: &Arc<Function>, consumption: Consumption) -> Binding {
+        let Consumption { consumed_pool, expansion_group, matched_inputs } = consumption;
         let (application_id, expanded_size, group_status) = self.derive_logical_invocations(
             function,
             &consumed_pool,
@@ -1020,7 +1058,7 @@ impl Flow {
             });
         }
 
-        Some(Binding { consumed_pool, application_id, expanded_size, expansion_group })
+        Binding { consumed_pool, application_id, expanded_size, expansion_group }
     }
 
     /// Produces the output branches of a bound function.
