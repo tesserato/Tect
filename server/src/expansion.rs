@@ -3,7 +3,7 @@
 use crate::cost::{EvalError, Polynomial, Symbol};
 use crate::engine::CollectionSource;
 use crate::models::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// A symbolic estimate for one consumer's collection expansion.
@@ -53,43 +53,163 @@ fn size_variable_names(sources: &[(CollectionSource, String, String)]) -> Vec<St
     }).collect()
 }
 
+/// The unitary inputs of a function that are fed by collections.
+struct Dimensions {
+    artifact_uids: Vec<u32>,
+    candidates: Vec<Vec<CollectionSource>>,
+    has_repeated_artifacts: bool,
+}
+
+impl Dimensions {
+    fn of(function: &Function, sources_by_artifact: &HashMap<u32, Vec<CollectionSource>>) -> Self {
+        let mut dimensions = Self {
+            artifact_uids: Vec::new(),
+            candidates: Vec::new(),
+            has_repeated_artifacts: false,
+        };
+        for requirement in &function.consumes {
+            if requirement.cardinality != Cardinality::Unitary {
+                continue;
+            }
+            let Some(candidates) = sources_by_artifact.get(&requirement.kind.uid()) else {
+                continue;
+            };
+            if candidates.is_empty() {
+                continue;
+            }
+            if dimensions.artifact_uids.contains(&requirement.kind.uid()) {
+                dimensions.has_repeated_artifacts = true;
+            }
+            dimensions.artifact_uids.push(requirement.kind.uid());
+            dimensions.candidates.push(candidates.clone());
+        }
+        dimensions
+    }
+
+    fn is_empty(&self) -> bool {
+        self.candidates.is_empty()
+    }
+
+    fn has_ambiguous_sources(&self) -> bool {
+        self.candidates.iter().any(|candidates| candidates.len() != 1)
+    }
+}
+
+fn sort_sources(sources: &mut Vec<CollectionSource>) {
+    sources.sort_by_key(|source| (source.producer_uid, source.branch_index, source.artifact_uid));
+    sources.dedup();
+}
+
+/// Every collection an artifact can arrive in: declared `[X]` outputs, and the
+/// unitary outputs of expanded functions, which the engine turns into collections.
+///
+/// Whether a function is expanded depends on the sources of its inputs, so the
+/// sets are grown until nothing changes.
+fn sources_by_artifact(
+    functions: &[Arc<Function>],
+    declared: &HashMap<u32, Vec<CollectionSource>>,
+) -> HashMap<u32, Vec<CollectionSource>> {
+    let mut expanded: HashSet<u32> = HashSet::new();
+    loop {
+        let mut by_artifact = declared.clone();
+        for producer in functions.iter().filter(|function| expanded.contains(&function.uid)) {
+            for (branch_index, branch) in producer.produces.iter().enumerate() {
+                for output in branch.iter().filter(|output| output.cardinality == Cardinality::Unitary) {
+                    by_artifact.entry(output.kind.uid()).or_default().push(CollectionSource {
+                        producer_uid: producer.uid,
+                        branch_index,
+                        artifact_uid: output.kind.uid(),
+                    });
+                }
+            }
+        }
+        by_artifact.values_mut().for_each(sort_sources);
+
+        let now_expanded: HashSet<u32> = functions.iter()
+            .filter(|function| !Dimensions::of(function, &by_artifact).is_empty())
+            .map(|function| function.uid)
+            .collect();
+        if now_expanded == expanded {
+            return by_artifact;
+        }
+        expanded = now_expanded;
+    }
+}
+
+/// Applications of each function as a polynomial in the declared collection sizes.
+struct Applications<'a> {
+    functions: HashMap<u32, &'a Function>,
+    sources_by_artifact: &'a HashMap<u32, Vec<CollectionSource>>,
+    symbols: &'a HashMap<CollectionSource, Symbol>,
+    memo: HashMap<u32, Option<Polynomial>>,
+    visiting: HashSet<u32>,
+}
+
+impl Applications<'_> {
+    /// `None` when a dimension is ambiguous or repeated, or the sources form a loop.
+    fn of(&mut self, function_uid: u32) -> Option<Polynomial> {
+        if let Some(known) = self.memo.get(&function_uid) {
+            return known.clone();
+        }
+        if !self.visiting.insert(function_uid) {
+            return None;
+        }
+        let function = self.functions.get(&function_uid).copied();
+        let result = function.and_then(|function| {
+            let dimensions = Dimensions::of(function, self.sources_by_artifact);
+            if dimensions.has_repeated_artifacts || dimensions.has_ambiguous_sources() {
+                return None;
+            }
+            dimensions.candidates.iter().try_fold(Polynomial::one(), |product, candidates| {
+                Some(product.mul(&self.size_of(candidates[0])?))
+            })
+        });
+        self.visiting.remove(&function_uid);
+        self.memo.insert(function_uid, result.clone());
+        result
+    }
+
+    /// A declared collection has its own size; a derived one has one member per
+    /// application of its producer.
+    fn size_of(&mut self, source: CollectionSource) -> Option<Polynomial> {
+        match self.symbols.get(&source) {
+            Some(symbol) => Some(Polynomial::symbol(*symbol)),
+            None => self.of(source.producer_uid),
+        }
+    }
+}
+
 pub fn estimate_collection_expansions(
     functions: &[Arc<Function>],
     cardinalities: &HashMap<CollectionSource, usize>,
 ) -> (Vec<ExpansionEstimate>, Vec<SizeVariable>) {
-    let mut sources_by_artifact: HashMap<u32, Vec<CollectionSource>> = HashMap::new();
+    let mut declared: HashMap<u32, Vec<CollectionSource>> = HashMap::new();
     for producer in functions {
         for (branch_index, branch) in producer.produces.iter().enumerate() {
-            for output in branch {
-                if output.cardinality == Cardinality::Collection {
-                    sources_by_artifact
-                        .entry(output.kind.uid())
-                        .or_default()
-                        .push(CollectionSource {
-                            producer_uid: producer.uid,
-                            branch_index,
-                            artifact_uid: output.kind.uid(),
-                        });
-                }
+            for output in branch.iter().filter(|output| output.cardinality == Cardinality::Collection) {
+                declared.entry(output.kind.uid()).or_default().push(CollectionSource {
+                    producer_uid: producer.uid,
+                    branch_index,
+                    artifact_uid: output.kind.uid(),
+                });
             }
         }
     }
-    for sources in sources_by_artifact.values_mut() {
-        sources.sort_by_key(|source|
-            (source.producer_uid, source.branch_index, source.artifact_uid)
-        );
-        sources.dedup();
-    }
-    // One size symbol per collection source, numbered in a stable order.
-    let mut all_sources: Vec<CollectionSource> =
-        sources_by_artifact.values().flatten().copied().collect();
-    all_sources.sort_by_key(|source|
+    declared.values_mut().for_each(sort_sources);
+
+    // One size symbol per declared collection source, numbered in a stable order.
+    let mut declared_sources: Vec<CollectionSource> = declared.values().flatten().copied().collect();
+    declared_sources.sort_by_key(|source|
         (source.producer_uid, source.branch_index, source.artifact_uid)
     );
-    let symbols: HashMap<CollectionSource, Symbol> = all_sources.iter()
+    let symbols: HashMap<CollectionSource, Symbol> = declared_sources.iter()
         .enumerate()
         .map(|(index, source)| (*source, index as Symbol))
         .collect();
+    let sizes: HashMap<Symbol, usize> = cardinalities.iter()
+        .filter_map(|(source, size)| symbols.get(source).map(|symbol| (*symbol, *size)))
+        .collect();
+
     let names_by_uid: HashMap<u32, &str> = functions.iter()
         .map(|function| (function.uid, function.name.as_str()))
         .collect();
@@ -99,68 +219,48 @@ pub fn estimate_collection_expansions(
             artifact_names.insert(output.kind.uid(), output.kind.name().to_string());
         }
     }
-    let described: Vec<(CollectionSource, String, String)> = all_sources.iter()
+    let described: Vec<(CollectionSource, String, String)> = declared_sources.iter()
         .map(|source| (
             *source,
             names_by_uid.get(&source.producer_uid).copied().unwrap_or("").to_string(),
             artifact_names.get(&source.artifact_uid).cloned().unwrap_or_default(),
         ))
         .collect();
-    let size_variables: Vec<SizeVariable> = all_sources.iter()
+    let size_variables: Vec<SizeVariable> = declared_sources.iter()
         .zip(size_variable_names(&described))
         .map(|(source, name)| SizeVariable { symbol: symbols[source], source: *source, name })
         .collect();
-    let sizes: HashMap<Symbol, usize> = cardinalities.iter()
-        .filter_map(|(source, size)| symbols.get(source).map(|symbol| (*symbol, *size)))
-        .collect();
+
+    let sources_by_artifact = sources_by_artifact(functions, &declared);
+    let mut applications = Applications {
+        functions: functions.iter().map(|function| (function.uid, function.as_ref())).collect(),
+        sources_by_artifact: &sources_by_artifact,
+        symbols: &symbols,
+        memo: HashMap::new(),
+        visiting: HashSet::new(),
+    };
 
     let estimates = functions.iter().filter_map(|consumer| {
-        let mut input_artifact_uids = Vec::new();
-        let mut source_candidates = Vec::new();
-        let mut has_repeated_artifact_dimensions = false;
-
-        for requirement in &consumer.consumes {
-            if requirement.cardinality != Cardinality::Unitary {
-                continue;
-            }
-
-            if let Some(candidates) = sources_by_artifact.get(&requirement.kind.uid()) {
-                if !candidates.is_empty() {
-                    if input_artifact_uids.contains(&requirement.kind.uid()) {
-                        has_repeated_artifact_dimensions = true;
-                    }
-                    input_artifact_uids.push(requirement.kind.uid());
-                    source_candidates.push(candidates.clone());
-                }
-            }
-        }
-
-        if source_candidates.is_empty() {
+        let dimensions = Dimensions::of(consumer, &sources_by_artifact);
+        if dimensions.is_empty() {
             return None;
         }
 
-        let resolved_cardinalities: Vec<Option<usize>> = source_candidates.iter()
+        let resolved_cardinalities: Vec<Option<usize>> = dimensions.candidates.iter()
             .map(|candidates| {
-                if candidates.len() == 1 {
-                    cardinalities.get(&candidates[0]).copied()
-                } else {
-                    None
+                if candidates.len() != 1 {
+                    return None;
                 }
+                let size = applications.size_of(candidates[0])?;
+                usize::try_from(size.evaluate(&sizes).ok()?).ok()
             })
             .collect();
-        let has_ambiguous_sources = source_candidates.iter()
-            .any(|candidates| candidates.len() != 1);
+        let has_ambiguous_sources = dimensions.has_ambiguous_sources();
+        let invocations = applications.of(consumer.uid);
 
-        let invocations = if has_ambiguous_sources || has_repeated_artifact_dimensions {
-            None
-        } else {
-            Some(source_candidates.iter().fold(Polynomial::one(), |product, candidates| {
-                product.mul(&Polynomial::symbol(symbols[&candidates[0]]))
-            }))
-        };
         let (resolution, combinations) = match &invocations {
             _ if has_ambiguous_sources => (ExpansionResolution::AmbiguousSources, None),
-            _ if has_repeated_artifact_dimensions => (ExpansionResolution::RepeatedInput, None),
+            _ if dimensions.has_repeated_artifacts => (ExpansionResolution::RepeatedInput, None),
             Some(count) => match count.evaluate(&sizes) {
                 Ok(value) => match usize::try_from(value) {
                     Ok(value) => (ExpansionResolution::Exact, Some(value)),
@@ -174,10 +274,10 @@ pub fn estimate_collection_expansions(
 
         Some(ExpansionEstimate {
             consumer_uid: consumer.uid,
-            input_artifact_uids,
-            source_candidates,
+            input_artifact_uids: dimensions.artifact_uids,
+            source_candidates: dimensions.candidates,
             cardinalities: resolved_cardinalities,
-            has_repeated_artifact_dimensions,
+            has_repeated_artifact_dimensions: dimensions.has_repeated_artifacts,
             invocations,
             combinations,
             resolution,
@@ -185,4 +285,3 @@ pub fn estimate_collection_expansions(
     }).collect();
     (estimates, size_variables)
 }
-

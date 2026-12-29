@@ -989,3 +989,21 @@ function Other Done
     assert_eq!(names, ["n_Other_Item", "n_main_Item"]);
 }
 
+#[test]
+fn a_collection_made_by_an_expansion_multiplies_the_next_expansion() {
+    let cost = cost_of("cost-nested", "\
+variable Item
+variable Extra
+variable Result
+variable Done
+function main
+    > [Item], [Extra]
+function Each Item
+    > Result
+function Use Result, Extra
+    > Done
+");
+    assert_eq!(cost.program.applications, "O(n_Extra*n_Item)");
+    assert!(cost.unresolved_functions.is_empty());
+}
+
