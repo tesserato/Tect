@@ -138,6 +138,71 @@ function Join Result
     assert_eq!(flow.status, FlowStatus::Complete);
 }
 
+// The cycle tests below pin the current reporting of loops: a repeated state
+// ends the analysis as `Incomplete`. They are updated when cycles become a
+// warning on a complete analysis.
+
+fn repeated_state_reported(flow: &Flow) -> bool {
+    flow.diagnostics.iter().any(|d| d.message.contains("repeated execution state"))
+}
+
+#[test]
+fn a_self_loop_through_next_is_reported_as_a_repeated_state() {
+    let source = "\
+variable Input
+variable Token
+function main Input
+    > Token next Spin
+function Spin Token
+    > Token next Spin
+";
+    let (_, flow) = simulate("self-loop", source);
+    assert_eq!(flow.status, FlowStatus::Incomplete);
+    assert!(repeated_state_reported(&flow));
+}
+
+#[test]
+fn a_two_function_loop_is_reported_as_a_repeated_state() {
+    let source = "\
+variable Input
+variable Token
+function main Input
+    > Token next Ping
+function Ping Token
+    > Token next Pong
+function Pong Token
+    > Token next Ping
+";
+    let (_, flow) = simulate("two-function-loop", source);
+    assert_eq!(flow.status, FlowStatus::Incomplete);
+    assert!(repeated_state_reported(&flow));
+}
+
+#[test]
+fn a_loop_that_accumulates_tokens_stops_at_the_transition_budget() {
+    let source = "\
+variable Input
+variable Token
+function main Input
+    > Token next Grow
+function Grow Token
+    > Token, Token next Grow
+";
+    let workspace = analyze_files("accumulating-loop", &[("root.tect", source)], "root.tect");
+    let mut flow = Flow::new(true).with_max_transitions(50);
+    flow.simulate(&workspace.structure);
+    assert_eq!(flow.status, FlowStatus::Incomplete);
+    assert!(!repeated_state_reported(&flow), "the pool never repeats, so only the budget can stop it");
+    assert!(flow.diagnostics.iter().any(|d| d.message.contains("transition budget")));
+}
+
+#[test]
+fn rejoining_failure_paths_are_not_mistaken_for_a_cycle() {
+    let (_, flow) = simulate("rejoining-failures", &rejoining_failure_chain(3));
+    assert_eq!(flow.status, FlowStatus::Complete);
+    assert!(!repeated_state_reported(&flow));
+}
+
 #[test]
 fn the_analysis_budget_preserves_the_entire_pending_frontier() {
     let source = "\
