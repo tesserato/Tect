@@ -138,4 +138,113 @@ theorem artifact_demand_ignores_contract_metadata
       artifactDemand artifact requirements := by
   simp [artifactDemand, artifactOccurrenceCount]
 
+
+/-- Filtering out an ID absent from a pool leaves that pool unchanged. -/
+private theorem filterTokenId_eq_self
+    (tokens : List Token) (id : TokenId)
+    (absent : ∀ token ∈ tokens, token.id ≠ id) :
+    tokens.filter (fun token => token.id != id) = tokens := by
+  induction tokens with
+  | nil =>
+      rfl
+  | cons head rest inductionHypothesis =>
+      have headAbsent := absent head (by simp)
+      have restAbsent : ∀ token ∈ rest, token.id ≠ id := by
+        intro token member
+        exact absent token (List.mem_cons_of_mem head member)
+      simp [headAbsent, inductionHypothesis restAbsent]
+
+/--
+Removing a selected occurrence ID decreases exactly one artifact's supply
+when runtime occurrence IDs are globally unique. IDs, rather than token
+values, are what the matcher marks as used.
+-/
+theorem artifact_supply_decrements_for_selected_unique_id
+    (artifact : ArtifactId) (available : List Token) (actual : Token)
+    (idsUnique : (available.map Token.id).Nodup)
+    (actualAvailable : actual ∈ available) :
+    artifactSupply artifact
+        (available.filter (fun token => token.id != actual.id)) =
+      artifactSupply artifact available -
+        (if actual.artifact == artifact then 1 else 0) := by
+  induction available with
+  | nil =>
+      simp at actualAvailable
+  | cons token rest inductionHypothesis =>
+      rcases List.nodup_cons.mp idsUnique with
+        ⟨tokenIdAbsent, restIdsUnique⟩
+      rcases List.mem_cons.mp actualAvailable with
+        actualIsHead | actualInRest
+      · subst actual
+        have restIdAbsent :
+            ∀ candidate ∈ rest, candidate.id ≠ token.id := by
+          intro candidate member equality
+          apply tokenIdAbsent
+          exact List.mem_map.mpr ⟨candidate, member, equality⟩
+        have restUnchanged :=
+          filterTokenId_eq_self rest token.id restIdAbsent
+        simp [artifactSupply, artifactOccurrenceCount, restUnchanged]
+      · have tokenIdNeActual : token.id ≠ actual.id := by
+          intro equality
+          apply tokenIdAbsent
+          exact List.mem_map.mpr
+            ⟨actual, actualInRest, equality.symm⟩
+        have tokenRetained :
+            (token.id != actual.id) = true := by
+          simp [tokenIdNeActual]
+        have filteredCons :
+            (token :: rest).filter
+              (fun candidate => candidate.id != actual.id) =
+            token :: rest.filter
+              (fun candidate => candidate.id != actual.id) := by
+          simp [tokenRetained]
+        have recursive :=
+          inductionHypothesis restIdsUnique actualInRest
+        by_cases actualMatches : actual.artifact == artifact
+        · have restContainsArtifact :
+              rest.any (fun candidate => candidate.artifact == artifact) = true := by
+            apply List.any_eq_true.mpr
+            exact ⟨actual, actualInRest, actualMatches⟩
+          have positiveSupply :
+              0 < artifactSupply artifact rest := by
+            have positiveDecision :
+                decide (0 < artifactSupply artifact rest) = true := by
+              rw [← artifact_presence_iff_positive_count]
+              simpa [artifactSupply] using restContainsArtifact
+            exact of_decide_eq_true positiveDecision
+          have arithmetic :
+              (if token.artifact == artifact then 1 else 0) +
+                  artifactSupply artifact rest - 1 =
+                (if token.artifact == artifact then 1 else 0) +
+                  (artifactSupply artifact rest - 1) :=
+            Nat.add_sub_assoc (Nat.le_of_lt positiveSupply)
+          calc
+            artifactSupply artifact
+                ((token :: rest).filter
+                  (fun candidate => candidate.id != actual.id)) =
+                (if token.artifact == artifact then 1 else 0) +
+                  (artifactSupply artifact rest - 1) := by
+                    simp [artifactSupply, artifactOccurrenceCount,
+                      filteredCons, tokenRetained, recursive, actualMatches]
+            _ =
+                ((if token.artifact == artifact then 1 else 0) +
+                  artifactSupply artifact rest) - 1 :=
+                    arithmetic.symm
+            _ = artifactSupply artifact (token :: rest) -
+                  (if actual.artifact == artifact then 1 else 0) := by
+                    simp [artifactSupply, artifactOccurrenceCount,
+                      actualMatches]
+        · calc
+            artifactSupply artifact
+                ((token :: rest).filter
+                  (fun candidate => candidate.id != actual.id)) =
+                (if token.artifact == artifact then 1 else 0) +
+                  artifactSupply artifact rest := by
+                    simp [artifactSupply, artifactOccurrenceCount,
+                      filteredCons, tokenRetained, recursive, actualMatches]
+            _ = artifactSupply artifact (token :: rest) -
+                  (if actual.artifact == artifact then 1 else 0) := by
+                    simp [artifactSupply, artifactOccurrenceCount,
+                      actualMatches]
+
 end Tect.Universality
