@@ -1068,9 +1068,11 @@ function main
 ");
     let unhandled = diagnostic_with_code(&workspace, &flow, crate::models::DiagnosticCode::UnhandledError);
     assert!(unhandled.help.unwrap().contains("takes 'Oops' as an input"));
-    let unused = diagnostic_with_code(&workspace, &flow, crate::models::DiagnosticCode::UnusedSymbol);
-    assert!(unused.message.contains("Spare"));
-    assert!(unused.help.unwrap().contains("remove it"));
+    let unused = workspace.structure.diagnostics.iter()
+        .find(|diagnostic| diagnostic.message.contains("'Spare'"))
+        .expect("an unused symbol is reported");
+    assert_eq!(unused.code, Some(crate::models::DiagnosticCode::UnusedSymbol));
+    assert!(unused.help.as_deref().unwrap().contains("remove it"));
 }
 
 #[test]
