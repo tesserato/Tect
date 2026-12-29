@@ -253,4 +253,95 @@ theorem initial_runFuel_preserves_program_control
       initialConfiguration]
   · exact member
 
+/--
+The complete concrete state space reached by a fixed program has a finite
+control-location universe and a finite artifact-place universe. The artifact
+claim requires the runtime unique-ID invariant used by the count abstraction.
+-/
+theorem initial_runFuel_preserves_finite_control_and_places
+    (program : Program) (entry : FunctionDefinition)
+    (entrypointResolves :
+      program.findFunction program.entrypoint = some entry)
+    (entryIdsUnique : RuntimeOccurrenceIdsUnique entry.consumes)
+    (fuel : Nat) (configuration : Configuration)
+    (member :
+      configuration ∈
+        runFuel program fuel [initialConfiguration program]) :
+    ProgramControlSupported program configuration.control ∧
+      ArtifactSupplySupported
+        (poolArtifactSupply configuration.state.available)
+        (programArtifactUniverse program) := by
+  constructor
+  · exact initial_runFuel_preserves_program_control
+      program fuel configuration member
+  · intro artifact notInUniverse
+    exact initial_runFuel_preserves_program_universe
+      program entry entrypointResolves entryIdsUnique fuel
+      configuration member artifact notInUniverse
+
+private theorem forall₂_exists_left_related
+    {α β : Type} {relation : α → β → Prop}
+    {left : List α} {right : List β}
+    (related : List.Forall₂ relation left right) :
+    ∀ value, value ∈ right →
+      ∃ counterpart, counterpart ∈ left ∧ relation counterpart value := by
+  induction related with
+  | nil =>
+      intro value member
+      simp at member
+  | cons head tail inductionHypothesis =>
+      intro value member
+      rcases List.mem_cons.mp member with headMember | tailMember
+      · subst value
+        exact ⟨_, by simp, head⟩
+      · obtain ⟨counterpart, counterpartMember, counterpartRelated⟩ :=
+          inductionHypothesis value tailMember
+        exact ⟨counterpart,
+          List.mem_cons_of_mem _ counterpartMember,
+          counterpartRelated⟩
+
+/--
+The count-only frontier is finite in both control and artifact dimensions:
+every configuration has one of the program's statically determined control
+locations, and no nonzero artifact count outside the program's fixed place
+universe.
+-/
+theorem countRunFuel_initial_preserves_finite_control_and_places
+    (program : Program) (entry : FunctionDefinition)
+    (entrypointResolves :
+      program.findFunction program.entrypoint = some entry)
+    (entryIdsUnique : RuntimeOccurrenceIdsUnique entry.consumes)
+    (fuel : Nat) (configuration : CountConfiguration)
+    (member :
+      configuration ∈
+        countRunFuel program fuel
+          [countConfigurationView (initialConfiguration program)]) :
+    ProgramControlSupported program configuration.control ∧
+      ArtifactSupplySupported configuration.supply
+        (programArtifactUniverse program) := by
+  have initialInvariant :=
+    initialConfiguration_preserves_runtime_identity_invariant
+      program entry entrypointResolves entryIdsUnique
+  have initialRelated :
+      List.Forall₂ RefinesCountConfiguration
+        [initialConfiguration program]
+        [countConfigurationView (initialConfiguration program)] := by
+    apply List.Forall₂.cons
+    · exact ⟨rfl, by intro artifact; rfl, initialInvariant⟩
+    · exact List.Forall₂.nil
+  have pairedFrontiers :=
+    runFuel_refines_countRunFuel program fuel
+      [initialConfiguration program]
+      [countConfigurationView (initialConfiguration program)]
+      initialRelated
+  obtain ⟨concreteConfiguration, concreteMember, refinement⟩ :=
+    forall₂_exists_left_related pairedFrontiers configuration member
+  have concreteControl :=
+    initial_runFuel_preserves_program_control
+      program fuel concreteConfiguration concreteMember
+  have countSupport :=
+    countRunFuel_initial_preserves_program_universe
+      program fuel configuration member
+  exact ⟨by simpa [refinement.1] using concreteControl, countSupport⟩
+
 end Tect.Universality
