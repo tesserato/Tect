@@ -194,4 +194,105 @@ theorem CountNetStep.endpoints_in_program_phase_universe
       exact programCountNetArc_endpoints_in_phase_universe
         program arc member
 
+/-- Firing an arc preserves support when its input and output vectors are supported. -/
+theorem CountNetArc.fire_preserves_program_place_support
+    (arc : CountNetArc) (supply : ArtifactSupplyVector)
+    (universe : List ArtifactId)
+    (supplySupported : ArtifactSupplySupported supply universe)
+    (inputSupported :
+      ArtifactSupplySupported arc.transition.input universe)
+    (outputSupported :
+      ArtifactSupplySupported arc.transition.output universe) :
+    ArtifactSupplySupported
+      (arc.transition.fire supply) universe := by
+  intro artifact notInUniverse
+  have supplyZero := supplySupported artifact notInUniverse
+  have inputZero := inputSupported artifact notInUniverse
+  have outputZero := outputSupported artifact notInUniverse
+  simp [ArtifactCountTransition.fire,
+    supplyZero, inputZero, outputZero]
+
+/-- Every phase-expanded step preserves the program's finite place universe. -/
+theorem CountNetStep.preserves_program_place_support
+    (program : Program) {source target : CountNetConfiguration}
+    (step : CountNetStep program source target)
+    (sourceSupported :
+      ArtifactSupplySupported source.supply
+        (programArtifactUniverse program)) :
+    ArtifactSupplySupported target.supply
+      (programArtifactUniverse program) := by
+  cases step with
+  | fire member enabled =>
+      exact arc.fire_preserves_program_place_support supply
+        (programArtifactUniverse program) sourceSupported
+        (programCountNetArcCatalog_vectors_supported program arc member).1
+        (programCountNetArcCatalog_vectors_supported program arc member).2
+
+/-- Every finite executable net path preserves the fixed finite place universe. -/
+theorem CountNetPath.preserves_program_place_support
+    (program : Program) {source target : CountNetConfiguration}
+    (path : CountNetPath program source target)
+    (sourceSupported :
+      ArtifactSupplySupported source.supply
+        (programArtifactUniverse program)) :
+    ArtifactSupplySupported target.supply
+      (programArtifactUniverse program) := by
+  induction path with
+  | refl configuration =>
+      exact sourceSupported
+  | step firstStep remainingSteps inductionHypothesis =>
+      apply inductionHypothesis
+      exact CountNetStep.preserves_program_place_support
+        program firstStep sourceSupported
+
+/-- Every phase reached by a finite executable net path lies in the fixed phase universe. -/
+theorem CountNetPath.target_phase_in_program_phase_universe
+    (program : Program) {source target : CountNetConfiguration}
+    (path : CountNetPath program source target)
+    (sourceSupported :
+      source.phase ∈ programCountNetPhaseUniverse program) :
+    target.phase ∈ programCountNetPhaseUniverse program := by
+  induction path with
+  | refl configuration =>
+      exact sourceSupported
+  | step firstStep remainingSteps inductionHypothesis =>
+      apply inductionHypothesis
+      exact (CountNetStep.endpoints_in_program_phase_universe
+        program firstStep).2
+
+/-- The phase-expanded net's initial marking and control are program-supported. -/
+def initialCountNetConfiguration (program : Program) : CountNetConfiguration :=
+  { phase := .invoke program.entrypoint
+    supply := poolArtifactSupply (initialConfiguration program).state.available }
+
+theorem initialCountNetConfiguration_supported
+    (program : Program) :
+    initialCountNetConfiguration program.phase ∈
+      programCountNetPhaseUniverse program := by
+  simp [initialCountNetConfiguration, programCountNetPhaseUniverse]
+
+theorem initialCountNetConfiguration_places_supported
+    (program : Program) :
+    ArtifactSupplySupported
+      (initialCountNetConfiguration program).supply
+      (programArtifactUniverse program) := by
+  exact initialCountConfiguration_supported program
+
+/--
+Every finite executable phase-net path from the program's initial marking
+remains inside the program's finite phase universe and finite place universe.
+The artifact counts themselves remain unbounded natural numbers.
+-/
+theorem CountNetPath.from_initial_is_finite_place_control
+    (program : Program) (target : CountNetConfiguration)
+    (path : CountNetPath program (initialCountNetConfiguration program) target) :
+    target.phase ∈ programCountNetPhaseUniverse program ∧
+      ArtifactSupplySupported target.supply
+        (programArtifactUniverse program) := by
+  exact ⟨
+    path.target_phase_in_program_phase_universe
+      (initialCountNetConfiguration_supported program),
+    path.preserves_program_place_support
+      (initialCountNetConfiguration_places_supported program)⟩
+
 end Tect.Universality
