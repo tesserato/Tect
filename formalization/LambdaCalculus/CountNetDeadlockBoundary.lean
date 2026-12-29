@@ -189,4 +189,150 @@ theorem countNet_missing_function_is_deadlocked
           cases arcEquality
           simp [inferredDispatchCountNetArc] at sourceEquality
 
+/-- Function IDs are unique when this list of declared IDs is duplicate-free. -/
+def ProgramFunctionIdsUnique (program : Program) : Prop :=
+  (program.functions.map FunctionDefinition.id).Nodup
+
+private theorem function_eq_of_id_eq_of_members
+    (functions : List FunctionDefinition)
+    (idsUnique :
+      (functions.map FunctionDefinition.id).Nodup)
+    (left right : FunctionDefinition)
+    (leftMember : left ∈ functions)
+    (rightMember : right ∈ functions)
+    (sameId : left.id = right.id) :
+    left = right := by
+  induction functions with
+  | nil =>
+      simp at leftMember
+  | cons head tail inductionHypothesis =>
+      rcases List.nodup_cons.mp idsUnique with
+        ⟨headNotTail, tailUnique⟩
+      rcases List.mem_cons.mp leftMember with leftHead | leftTail
+      · rcases List.mem_cons.mp rightMember with rightHead | rightTail
+        · rw [leftHead, rightHead]
+        · subst left
+          have headIdInTail : head.id ∈ tail.map FunctionDefinition.id :=
+            List.mem_map.mpr ⟨right, rightTail, sameId⟩
+          exact False.elim (headNotTail headIdInTail)
+      · rcases List.mem_cons.mp rightMember with rightHead | rightTail
+        · subst right
+          have headIdInTail : head.id ∈ tail.map FunctionDefinition.id :=
+            List.mem_map.mpr ⟨left, leftTail, sameId.symm⟩
+          exact False.elim (headNotTail headIdInTail)
+        · exact inductionHypothesis tailUnique leftTail rightTail sameId
+
+/--
+Under unique declared function IDs, an ineligible function has no enabled
+invocation arc at its control location.
+-/
+theorem countNet_invoke_no_enabled_outgoing_of_ineligible
+    (program : Program) (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (idsUnique : ProgramFunctionIdsUnique program)
+    (supply : ArtifactSupplyVector)
+    (ineligible : countCanExecute program supply function = false) :
+    CountNetNoEnabledOutgoing program (.invoke function.id) supply := by
+  apply countNet_invoke_no_enabled_outgoing
+  intro candidate candidateMember candidateId
+  have candidateEqual :=
+    function_eq_of_id_eq_of_members
+      program.functions idsUnique candidate function
+      candidateMember functionMember candidateId
+  subst candidate
+  exact ineligible
+
+/-- A missing function lookup turns a ready count configuration into blocked. -/
+theorem countStepConfiguration_missing_function_is_blocked
+    (program : Program) (functionId : FunctionId)
+    (supply : ArtifactSupplyVector)
+    (missing : program.findFunction functionId = none) :
+    countStepConfiguration program
+        { control := .ready functionId, supply := supply } =
+      [{ control := .blocked functionId, supply := supply }] := by
+  simp [countStepConfiguration, missing]
+
+/-- An ineligible resolved function turns a ready count configuration into blocked. -/
+theorem countStepConfiguration_ineligible_function_is_blocked
+    (program : Program) (functionId : FunctionId)
+    (function : FunctionDefinition)
+    (supply : ArtifactSupplyVector)
+    (lookup : program.findFunction functionId = some function)
+    (ineligible : countCanExecute program supply function = false) :
+    countStepConfiguration program
+        { control := .ready functionId, supply := supply } =
+      [{ control := .blocked functionId, supply := supply }] := by
+  simp [countStepConfiguration, lookup, countExecuteFunction, ineligible]
+
+/-- Blocked count configurations are stable: they do not resume computation. -/
+theorem countStepConfiguration_blocked_is_stable
+    (program : Program) (functionId : FunctionId)
+    (supply : ArtifactSupplyVector) :
+    countStepConfiguration program
+        { control := .blocked functionId, supply := supply } =
+      [{ control := .blocked functionId, supply := supply }] :=
+  rfl
+
+/-- Completed count configurations are stable: they do not resume computation. -/
+theorem countStepConfiguration_completed_is_stable
+    (program : Program) (supply : ArtifactSupplyVector) :
+    countStepConfiguration program
+        { control := .completed, supply := supply } =
+      [{ control := .completed, supply := supply }] :=
+  rfl
+
+/--
+For a well-formed ID discipline, blocking an invocation because its contract
+is ineligible corresponds to an invocation phase with no enabled count-net
+arc. The blocked result itself is terminal.
+-/
+theorem countStepConfiguration_ineligible_is_terminal_net_deadlock
+    (program : Program) (functionId : FunctionId)
+    (function : FunctionDefinition) (functionMember : function ∈ program.functions)
+    (idsUnique : ProgramFunctionIdsUnique program)
+    (supply : ArtifactSupplyVector)
+    (lookup : program.findFunction functionId = some function)
+    (ineligible : countCanExecute program supply function = false) :
+    countStepConfiguration program
+        { control := .ready functionId, supply := supply } =
+      [{ control := .blocked functionId, supply := supply }] ∧
+    ¬ ∃ target,
+      CountNetStep program
+        { phase := .invoke functionId, supply := supply } target := by
+  constructor
+  · exact countStepConfiguration_ineligible_function_is_blocked
+      program functionId function supply lookup ineligible
+  · have functionIdEqual : function.id = functionId := by
+      have := congrArg (fun result =>
+        match result with
+        | some value => value.id
+        | none => functionId) lookup
+      simpa using this
+    subst functionId
+    exact countNet_no_successor_of_no_enabled_outgoing
+      program (.invoke function.id) supply
+      (countNet_invoke_no_enabled_outgoing_of_ineligible
+        program function functionMember idsUnique supply ineligible)
+
+/--
+A failed function lookup corresponds directly to an invocation phase with
+no outgoing catalogue arc, because the finite catalogue contains invocation
+arcs only for declared functions.
+-/
+theorem countStepConfiguration_missing_is_terminal_net_deadlock
+    (program : Program) (functionId : FunctionId)
+    (supply : ArtifactSupplyVector)
+    (missing : program.findFunction functionId = none) :
+    countStepConfiguration program
+        { control := .ready functionId, supply := supply } =
+      [{ control := .blocked functionId, supply := supply }] ∧
+    ¬ ∃ target,
+      CountNetStep program
+        { phase := .invoke functionId, supply := supply } target := by
+  exact
+    ⟨countStepConfiguration_missing_function_is_blocked
+        program functionId supply missing,
+      countNet_missing_function_is_deadlocked
+        program functionId missing supply⟩
+
 end Tect.Universality
