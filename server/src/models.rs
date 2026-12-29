@@ -147,6 +147,8 @@ pub enum DiagnosticCode {
     Loop,
     /// A function never runs, because its inputs are never available.
     Unreachable,
+    /// A function runs on a path where an error is still unhandled.
+    RunsAfterFailure,
     /// The analysis stopped at a budget before settling.
     Incomplete,
 }
@@ -160,6 +162,7 @@ impl DiagnosticCode {
             Self::UnusedSymbol => "unused-symbol",
             Self::Loop => "loop",
             Self::Unreachable => "unreachable",
+            Self::RunsAfterFailure => "runs-after-failure",
             Self::Incomplete => "incomplete",
         }
     }
@@ -632,7 +635,8 @@ pub struct GraphSizeVariable {
 pub struct GraphUseCase {
     /// Functions from the entry point to the one that ends the run.
     pub steps: Vec<String>,
-    pub final_branch_index: usize,
+    /// `None` when the final function has no outputs.
+    pub final_branch_index: Option<usize>,
     /// What the final branch outputs.
     pub outputs: Vec<String>,
     /// True when the final branch outputs an error.

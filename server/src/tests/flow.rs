@@ -1179,6 +1179,7 @@ fn codes(workspace: &crate::analyzer::Workspace, flow: &Flow) -> Vec<(crate::mod
         .filter_map(|diagnostic| diagnostic.code.map(|code| (code, diagnostic.message.clone())))
         .collect();
     found.sort_by(|left, right| left.1.cmp(&right.1));
+    found.dedup();
     found
 }
 
@@ -1230,5 +1231,72 @@ fn an_imported_definition_that_the_root_does_not_use_is_not_reported() {
         .map(|diagnostic| diagnostic.message.clone())
         .collect();
     assert_eq!(unused, ["Unused symbol: 'Idle'"]);
+}
+
+const ARCHIVE_AFTER_DENIAL: &str = "\
+variable Req
+variable User
+variable Trace
+variable Done
+error Denied
+function main
+    > Req
+function Auth Req
+    > User
+    | Denied, Trace
+function Archive Trace
+    > Done
+function Refuse Denied
+";
+
+#[test]
+fn a_function_that_runs_while_an_error_is_unhandled_and_does_not_take_it_is_flagged() {
+    let (workspace, flow) = simulate("after-failure", ARCHIVE_AFTER_DENIAL);
+    let found: Vec<_> = codes(&workspace, &flow).into_iter()
+        .filter(|(code, _)| *code == crate::models::DiagnosticCode::RunsAfterFailure)
+        .map(|(_, message)| message)
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("'Archive'") && found[0].contains("'Denied'"), "{found:?}");
+}
+
+#[test]
+fn a_function_without_outputs_counts_as_run_and_as_a_way_to_end() {
+    let workspace = analyze_files("no-outputs", &[("root.tect", "\
+variable Req
+error Denied
+variable User
+function main
+    > Req
+function Auth Req
+    > User
+    | Denied
+function Refuse Denied
+")], "root.tect");
+    let mut flow = Flow::new(true);
+    let graph = flow.simulate(&workspace.structure);
+    assert!(!flow.diagnostics.iter().any(|d| d.code == Some(crate::models::DiagnosticCode::Unreachable)));
+    assert!(graph.use_cases.iter().any(|case| case.steps.last().map(String::as_str) == Some("Refuse")
+        && case.final_branch_index.is_none()));
+}
+
+#[test]
+fn handling_the_failure_or_running_only_on_success_is_not_flagged() {
+    let (workspace, flow) = simulate("after-failure-clean", "\
+variable Req
+variable User
+variable Reply
+error Denied
+function main
+    > Req
+function Auth Req
+    > User
+    | Denied
+function Serve User
+    > Reply
+function Refuse Denied
+");
+    assert!(!codes(&workspace, &flow).iter()
+        .any(|(code, _)| *code == crate::models::DiagnosticCode::RunsAfterFailure));
 }
 

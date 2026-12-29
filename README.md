@@ -99,7 +99,7 @@ does not invent sizes or claim to execute component invocations.
 ### Guidance and CI
 
 Diagnostics for something missing or unfinished carry a stable code
-(`blocked`, `unreachable`, `unhandled-error`, `unused-symbol`, `loop`, `incomplete`, `no-main`)
+(`blocked`, `unreachable`, `runs-after-failure`, `unhandled-error`, `unused-symbol`, `loop`, `incomplete`, `no-main`)
 and a `help:` line saying what to add. `tect check --deny-warnings` also fails
 on warnings, for CI.
 

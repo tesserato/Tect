@@ -541,6 +541,8 @@ pub struct Flow {
     function_branches: BTreeMap<(u32, usize), BTreeSet<u32>>,
     cost: Option<GraphCost>,
     use_cases: Vec<GraphUseCase>,
+    /// Functions that ran at least once, including those with no output branches.
+    executed_functions: BTreeSet<u32>,
     /// Complexity counters collected during the most recent simulation.
     pub metrics: FlowMetrics,
     /// Expansion groups derived during abstract path analysis.
@@ -568,6 +570,7 @@ impl Flow {
             function_branches: BTreeMap::new(),
             cost: None,
             use_cases: Vec::new(),
+            executed_functions: BTreeSet::new(),
             metrics: FlowMetrics::default(),
             expansion_groups: Vec::new(),
             logical_invocations: Vec::new(),
@@ -622,6 +625,7 @@ impl Flow {
         self.function_branches.clear();
         self.cost = None;
         self.use_cases.clear();
+        self.executed_functions.clear();
         self.diagnostics.clear();
         self.status = FlowStatus::Complete;
         self.metrics = FlowMetrics::default();
@@ -812,6 +816,7 @@ impl Flow {
         let mut reached_limit = false;
         let mut reported_blocked = HashSet::new();
         let mut reported_errors = HashSet::new();
+        let mut reported_after_failure = HashSet::new();
         let mut visited = HashSet::new();
 
         let context = StepContext {
@@ -868,6 +873,10 @@ impl Flow {
             let Some(consumption) = consumption else {
                 continue;
             };
+            self.executed_functions.insert(current.function.uid);
+            self.warn_if_running_after_failure(
+                structure, &current.function, &consumption.consumed_pool, &mut reported_after_failure,
+            );
             let binding = self.bind(&current.function, consumption);
             let successors = self.fire(
                 &context, &current.function, &node, binding,
@@ -910,7 +919,7 @@ impl Flow {
         if pending.is_empty() && !reached_limit {
             let mut unreachable: Vec<&Arc<Function>> = structure.catalog.values()
                 .filter(|function| function.uid != entry.uid)
-                .filter(|function| !self.function_branches.keys().any(|(uid, _)| *uid == function.uid))
+                .filter(|function| !self.executed_functions.contains(&function.uid))
                 .filter(|function| !self.diagnostics.iter().any(|diagnostic|
                     diagnostic.code == Some(DiagnosticCode::Blocked)
                         && diagnostic.span == structure.symbol_table.get(&function.uid)
@@ -1025,10 +1034,13 @@ impl Flow {
         let functions: HashMap<u32, &Arc<Function>> = structure.catalog.values()
             .map(|function| (function.uid, function))
             .collect();
-        usecases::shortest_paths(&self.function_branches, entry_uid).into_iter()
+        usecases::shortest_paths(&self.function_branches, &self.executed_functions, entry_uid).into_iter()
             .filter_map(|path| {
                 let last = functions.get(path.functions.last()?)?;
-                let produced = last.produces.get(path.branch_index)?;
+                let produced = path.branch_index
+                    .and_then(|index| last.produces.get(index))
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
                 Some(GraphUseCase {
                     steps: path.functions.iter()
                         .filter_map(|uid| functions.get(uid).map(|function| function.name.clone()))
@@ -1108,6 +1120,39 @@ impl Flow {
             program: bound(&report.program),
             branches,
             unresolved_functions,
+        }
+    }
+
+    /// Warns once per function and error when `function` runs while an error it
+    /// does not take is still unhandled in `pool`, the state after its own inputs
+    /// were consumed. The entry point runs before anything can fail.
+    fn warn_if_running_after_failure(
+        &mut self,
+        structure: &ProgramStructure,
+        function: &Function,
+        pool: &TokenPool,
+        reported: &mut HashSet<(u32, u32)>,
+    ) {
+        for error in &pool.errors {
+            if !reported.insert((function.uid, error.kind.uid())) {
+                continue;
+            }
+            self.diagnostics.push(function_diagnostic(
+                structure,
+                function.uid,
+                format!(
+                    "Runs after failure: '{}' can run on a path where '{}' is still unhandled, \
+                     and it does not take it.",
+                    function.name, error.kind.name()
+                ),
+                DiagnosticSeverity::WARNING,
+            )
+            .with_code(DiagnosticCode::RunsAfterFailure)
+            .with_help(format!(
+                "If '{}' should stop here, give '{}' an input only the success path produces. \
+                 If it should react, add '{}' to its inputs.",
+                error.kind.name(), function.name, error.kind.name()
+            )));
         }
     }
 
