@@ -545,4 +545,175 @@ theorem firstMatchingOccurrence_interleaving_invariant
     firstMatchingOccurrence_uses_only_artifact_projection,
     sameArtifactProjection]
 
+
+/--
+Two pools have the same artifact projections when, for every artifact ID,
+they contain the same ordered sequence of tokens of that artifact. Their
+interleaving across different artifacts may differ.
+-/
+def SameArtifactProjection (left right : List Token) : Prop :=
+  ∀ artifact,
+    left.filter (fun token => token.artifact == artifact) =
+      right.filter (fun token => token.artifact == artifact)
+
+/-- Removing the same occurrence from projected-equal pools preserves projections. -/
+private theorem sameArtifactProjection_erase
+    {left right : List Token} (same : SameArtifactProjection left right)
+    (actual : Token) :
+    SameArtifactProjection (left.erase actual) (right.erase actual) := by
+  intro artifact
+  by_cases belongs : actual.artifact == artifact
+  · have leftErase :
+        (left.erase actual).filter
+            (fun token => token.artifact == artifact) =
+          (left.filter (fun token => token.artifact == artifact)).erase actual := by
+      induction left with
+      | nil =>
+          rfl
+      | cons head tail ih =>
+          by_cases equal : head == actual
+          · have headEqual : head = actual :=
+              LawfulBEq.eq_of_beq equal
+            subst head
+            simp [List.erase, belongs]
+          · by_cases included : head.artifact == artifact
+            · simp [List.erase, equal, included, ih]
+            · simp [List.erase, equal, included, ih]
+    have rightErase :
+        (right.erase actual).filter
+            (fun token => token.artifact == artifact) =
+          (right.filter (fun token => token.artifact == artifact)).erase actual := by
+      induction right with
+      | nil =>
+          rfl
+      | cons head tail ih =>
+          by_cases equal : head == actual
+          · have headEqual : head = actual :=
+              LawfulBEq.eq_of_beq equal
+            subst head
+            simp [List.erase, belongs]
+          · by_cases included : head.artifact == artifact
+            · simp [List.erase, equal, included, ih]
+            · simp [List.erase, equal, included, ih]
+    rw [leftErase, rightErase, same artifact]
+  · have leftErase :
+        (left.erase actual).filter
+            (fun token => token.artifact == artifact) =
+          left.filter (fun token => token.artifact == artifact) := by
+      induction left with
+      | nil =>
+          rfl
+      | cons head tail ih =>
+          by_cases equal : head == actual
+          · have headEqual : head = actual :=
+              LawfulBEq.eq_of_beq equal
+            subst head
+            simp [List.erase, belongs]
+          · by_cases included : head.artifact == artifact
+            · simp [List.erase, equal, included, ih]
+            · simp [List.erase, equal, included, ih]
+    have rightErase :
+        (right.erase actual).filter
+            (fun token => token.artifact == artifact) =
+          right.filter (fun token => token.artifact == artifact) := by
+      induction right with
+      | nil =>
+          rfl
+      | cons head tail ih =>
+          by_cases equal : head == actual
+          · have headEqual : head = actual :=
+              LawfulBEq.eq_of_beq equal
+            subst head
+            simp [List.erase, belongs]
+          · by_cases included : head.artifact == artifact
+            · simp [List.erase, equal, included, ih]
+            · simp [List.erase, equal, included, ih]
+    rw [leftErase, rightErase, same artifact]
+
+/-- Matching effects preserve equality of all per-artifact projections. -/
+private theorem sameArtifactProjection_consumeMatched
+    {left right : List Token} (same : SameArtifactProjection left right)
+    (kind : ArtifactKind) (actual : Token) :
+    SameArtifactProjection
+      (consumeMatched kind left actual)
+      (consumeMatched kind right actual) := by
+  cases kind with
+  | constant =>
+      exact same
+  | variable =>
+      exact sameArtifactProjection_erase same actual
+  | error =>
+      exact sameArtifactProjection_erase same actual
+
+/--
+Observational equivalence of matcher results: success/failure agrees, the
+expansion flag and constant occurrence IDs agree, and residual pools have
+the same per-artifact ordered projections.
+-/
+def MatchOutcomeEquivalent
+    (left right : Option (List Token × Bool × List TokenId)) : Prop :=
+  match left, right with
+  | none, none => True
+  | some leftResult, some rightResult =>
+      leftResult.1.2 = rightResult.1.2 ∧
+      leftResult.2 = rightResult.2 ∧
+      SameArtifactProjection leftResult.1.1 rightResult.1.1
+  | _, _ => False
+
+/--
+The complete input matcher depends on the ordered subsequence of each
+required artifact, not on how different artifact types are interleaved.
+This compares all observable matcher effects, including residual-pool
+projections, expansion, and constant-use identities.
+-/
+theorem matchInputs_artifact_interleaving_invariant
+    (program : Program) (requirements : List Token)
+    (left right : List Token) (used : List TokenId)
+    (same : SameArtifactProjection left right) :
+    MatchOutcomeEquivalent
+      (matchInputs program requirements left used)
+      (matchInputs program requirements right used) := by
+  induction requirements generalizing left right used with
+  | nil =>
+      simp [MatchOutcomeEquivalent, matchInputs, SameArtifactProjection]
+  | cons required remaining ih =>
+      have candidateEqual :
+          firstMatchingOccurrence required used left =
+            firstMatchingOccurrence required used right :=
+        firstMatchingOccurrence_interleaving_invariant
+          required used left right (same required.artifact)
+      have candidateLeft :
+          left.find? (fun actual =>
+            actual.artifact == required.artifact &&
+              !(used.contains actual.id)) =
+            firstMatchingOccurrence required used left := by
+        rfl
+      have candidateRight :
+          right.find? (fun actual =>
+            actual.artifact == required.artifact &&
+              !(used.contains actual.id)) =
+            firstMatchingOccurrence required used right := by
+        rfl
+      rw [candidateLeft, candidateRight, candidateEqual]
+      cases candidate : firstMatchingOccurrence required used left with
+      | none =>
+          simp [MatchOutcomeEquivalent, matchInputs, candidate]
+      | some actual =>
+          cases kindResult : artifactKind? program actual.artifact with
+          | none =>
+              simp [MatchOutcomeEquivalent, matchInputs, candidate, kindResult]
+          | some kind =>
+              have remainingSame :
+                  SameArtifactProjection
+                    (consumeMatched kind left actual)
+                    (consumeMatched kind right actual) :=
+                sameArtifactProjection_consumeMatched same kind actual
+              have recursive := ih
+                (left := consumeMatched kind left actual)
+                (right := consumeMatched kind right actual)
+                (used := actual.id :: used)
+                remainingSame
+              simp [MatchOutcomeEquivalent, matchInputs, candidate,
+                kindResult, recursive]
+
 end Tect.Universality
