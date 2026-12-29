@@ -12,6 +12,7 @@ use crate::invocation::{
     LogicalInvocationId,
 };
 use crate::models::*;
+use crate::state::StateKey;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tower_lsp::lsp_types::DiagnosticSeverity;
@@ -322,35 +323,6 @@ impl TokenPool {
                 .collect(),
         }
     }
-
-    fn semantic_fingerprint(&self, function_uid: u32) -> ExecutionFingerprint {
-        // Preserve pool order: matching selects the first occurrence of an
-        // artifact, and differing cardinalities can change expansion behavior.
-        let token_fingerprint = |category: u8, token: &Token| {
-            (
-                category,
-                token.kind.uid(),
-                match token.cardinality {
-                    Cardinality::Unitary => 0u8,
-                    Cardinality::Collection => 1u8,
-                },
-                self.constants_used.contains(&token.uid),
-            )
-        };
-        let tokens = self.variables.iter()
-            .map(|token| token_fingerprint(0, token))
-            .chain(self.errors.iter().map(|token| token_fingerprint(1, token)))
-            .chain(self.constants.iter().map(|token| token_fingerprint(2, token)))
-            .collect();
-        ExecutionFingerprint { function_uid, tokens }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct ExecutionFingerprint {
-    function_uid: u32,
-    /// (pool category, artifact UID, cardinality, constant-was-used)
-    tokens: Vec<(u8, u32, u8, bool)>,
 }
 
 /// Immutable inputs shared by every step of one simulation.
@@ -424,7 +396,7 @@ struct PendingExecution {
     pool: TokenPool,
     /// Exact execution states on this path only; the same state on a separate
     /// branch is not a cycle.
-    history: HashSet<ExecutionFingerprint>,
+    history: HashSet<StateKey>,
 }
 
 fn is_produced_by_any_function(structure: &ProgramStructure, token_name: &str) -> bool {
@@ -873,7 +845,7 @@ impl Flow {
                 break;
             }
 
-            let fingerprint = current.pool.semantic_fingerprint(current.function.uid);
+            let fingerprint = StateKey::new(&current.pool, current.function.uid);
             if current.history.contains(&fingerprint) {
                 reached_cycle = true;
                 self.pools.push(current.pool);

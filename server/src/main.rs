@@ -18,6 +18,7 @@ mod invocation;
 mod lsp;
 mod models;
 mod source_manager;
+mod state;
 
 #[cfg(test)]
 mod tests;
