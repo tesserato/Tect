@@ -479,10 +479,15 @@ theorem functionBranchCountNetArc_vectors_supported
       artifact ∉ programArtifactUniverse program →
         artifact ∉ branch.outputs.map Token.artifact := by
     intro artifact notInUniverse member
+    rcases List.mem_map.mp member with
+      ⟨token, tokenMember, tokenArtifactEqual⟩
+    have tokenInUniverse :=
+      functionOutputBranch_outputs_supported
+        program function functionMember branch branchMember
+        token tokenMember
     apply notInUniverse
-    exact functionOutputBranch_outputs_supported
-      program function functionMember branch branchMember
-      _ (List.mem_map.mp member |>.choose_spec.1)
+    rw [← tokenArtifactEqual]
+    exact tokenInUniverse
   constructor
   · intro artifact notInUniverse
     change artifactDemand artifact function.consumes = 0
