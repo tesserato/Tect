@@ -1,0 +1,304 @@
+import LambdaCalculus.ControlCapacityBoundary
+
+namespace Tect.Universality
+
+open Tect
+open Tect.Semantics
+
+/--
+The number of input occurrences of an artifact that are physically consumed
+by a function. Constant artifacts are read-only; variables and errors are
+removed from the pool.
+-/
+def artifactConsumableDemand
+    (program : Program) (requirements : List Token)
+    (artifact : ArtifactId) : Nat :=
+  match artifactKind? program artifact with
+  | some .constant => 0
+  | _ => artifactDemand artifact requirements
+
+private theorem artifactDemand_cons
+    (artifact : ArtifactId) (required : Token)
+    (remaining : List Token) :
+    artifactDemand artifact (required :: remaining) =
+      (if required.artifact == artifact then 1 else 0) +
+        artifactDemand artifact remaining := by
+  by_cases matches : required.artifact == artifact <;>
+    simp [artifactDemand, artifactOccurrenceCount, matches]
+
+private theorem find_some_mem
+    {α : Type} (predicate : α → Bool) (values : List α)
+    (actual : α) (found : values.find? predicate = some actual) :
+    actual ∈ values := by
+  induction values with
+  | nil =>
+      simp at found
+  | cons head tail inductionHypothesis =>
+      cases headMatches : predicate head with
+      | false =>
+          exact List.mem_cons_of_mem head
+            (inductionHypothesis (by simpa [List.find?, headMatches] using found))
+      | true =>
+          have actualIsHead : actual = head := by
+            simpa [List.find?, headMatches] using found
+          subst actual
+          simp
+
+private theorem find_some_satisfies
+    {α : Type} (predicate : α → Bool) (values : List α)
+    (actual : α) (found : values.find? predicate = some actual) :
+    predicate actual = true := by
+  induction values with
+  | nil =>
+      simp at found
+  | cons head tail inductionHypothesis =>
+      cases headMatches : predicate head with
+      | false =>
+          exact inductionHypothesis
+            (by simpa [List.find?, headMatches] using found)
+      | true =>
+          have actualIsHead : actual = head := by
+            simpa [List.find?, headMatches] using found
+          simpa [actualIsHead] using headMatches
+
+private theorem filter_erase_of_false
+    {α : Type} [BEq α] [LawfulBEq α]
+    (predicate : α → Bool) (values : List α) (actual : α)
+    (actualFiltered : predicate actual = false) :
+    (values.erase actual).filter predicate = values.filter predicate := by
+  induction values with
+  | nil =>
+      rfl
+  | cons head tail inductionHypothesis =>
+      by_cases equal : head == actual
+      · have headEqualsActual : head = actual :=
+          LawfulBEq.eq_of_beq equal
+        subst head
+        simp [List.erase, actualFiltered]
+      · by_cases included : predicate head = true
+        · simp [List.erase, equal, included, inductionHypothesis]
+        · have excluded : predicate head = false := by
+            cases result : predicate head <;> simp_all
+          simp [List.erase, equal, excluded, inductionHypothesis]
+
+private theorem filter_erase_of_true
+    {α : Type} [BEq α] [LawfulBEq α]
+    (predicate : α → Bool) (values : List α) (actual : α)
+    (actualFiltered : predicate actual = true) :
+    (values.erase actual).filter predicate =
+      (values.filter predicate).erase actual := by
+  induction values with
+  | nil =>
+      rfl
+  | cons head tail inductionHypothesis =>
+      by_cases equal : head == actual
+      · have headEqualsActual : head = actual :=
+          LawfulBEq.eq_of_beq equal
+        subst head
+        simp [List.erase, actualFiltered]
+      · by_cases included : predicate head = true
+        · simp [List.erase, equal, included, inductionHypothesis]
+        · have excluded : predicate head = false := by
+            cases result : predicate head <;> simp_all
+          simp [List.erase, equal, excluded, inductionHypothesis]
+
+private theorem list_length_erase_of_mem
+    {α : Type} [BEq α] [LawfulBEq α]
+    (values : List α) (actual : α) (member : actual ∈ values) :
+    (values.erase actual).length = values.length - 1 := by
+  induction values with
+  | nil =>
+      simp at member
+  | cons head tail inductionHypothesis =>
+      by_cases equal : head = actual
+      · subst head
+        simp [List.erase]
+      · have actualInTail : actual ∈ tail := by
+          rcases List.mem_cons.mp member with headCase | tailCase
+          · exact False.elim (equal headCase.symm)
+          · exact tailCase
+        have tailLength :=
+          inductionHypothesis actualInTail
+        have headNotEqual : (head == actual) = false := by
+          simp [equal]
+        simp [List.erase, headNotEqual, tailLength]
+        omega
+
+/--
+Erasing one occurrence decreases exactly its artifact's supply by one. This
+is a property of list erasure itself and does not require globally unique IDs.
+-/
+theorem artifactSupply_erase
+    (artifact : ArtifactId) (available : List Token) (actual : Token)
+    (actualMember : actual ∈ available) :
+    artifactSupply artifact (available.erase actual) =
+      artifactSupply artifact available -
+        (if actual.artifact == artifact then 1 else 0) := by
+  change
+    ((available.erase actual).filter
+      (fun token => token.artifact == artifact)).length =
+    (available.filter
+      (fun token => token.artifact == artifact)).length -
+        (if actual.artifact == artifact then 1 else 0)
+  by_cases matches : actual.artifact == artifact
+  · have filteredMember :
+        actual ∈ available.filter
+          (fun token => token.artifact == artifact) :=
+      List.mem_filter.mpr ⟨actualMember, matches⟩
+    rw [filter_erase_of_true
+      (fun token => token.artifact == artifact)
+      available actual matches]
+    rw [list_length_erase_of_mem _ _ filteredMember]
+    simp [matches]
+  · rw [filter_erase_of_false
+      (fun token => token.artifact == artifact)
+      available actual matches]
+    simp [matches]
+
+/--
+The effect of matching one occurrence on artifact supply. Constant reads
+preserve physical supply; variable and error matches erase one occurrence.
+-/
+theorem artifactSupply_consumeMatched
+    (artifact : ArtifactId) (kind : ArtifactKind)
+    (available : List Token) (actual : Token)
+    (actualMember : actual ∈ available) :
+    artifactSupply artifact (consumeMatched kind available actual) =
+      artifactSupply artifact available -
+        (if kind = .constant then 0
+         else if actual.artifact == artifact then 1 else 0) := by
+  cases kind with
+  | constant =>
+      simp [consumeMatched]
+  | variable =>
+      simpa [consumeMatched] using
+        artifactSupply_erase artifact available actual actualMember
+  | error =>
+      simpa [consumeMatched] using
+        artifactSupply_erase artifact available actual actualMember
+
+/--
+A successful multi-input match leaves precisely the original artifact
+supply minus the occurrences physically consumed by the contract. The
+statement is independent of selection order, occurrence IDs, and
+cardinality. It applies to the actual residual pool returned by matchInputs.
+-/
+theorem matchInputs_residual_artifact_supply
+    (program : Program) :
+    ∀ (requirements available : List Token) (used : List TokenId)
+      (outcome : List Token × Bool × List TokenId),
+      matchInputs program requirements available used = some outcome →
+      ∀ artifact,
+        artifactSupply artifact outcome.1 =
+          artifactSupply artifact available -
+            artifactConsumableDemand program requirements artifact := by
+  intro requirements
+  induction requirements with
+  | nil =>
+      intro available used outcome matched artifact
+      simp [matchInputs] at matched
+      cases matched
+      simp [artifactConsumableDemand, artifactDemand,
+        artifactOccurrenceCount]
+  | cons required remaining inductionHypothesis =>
+      intro available used outcome matched artifact
+      let predicate := fun actual : Token =>
+        actual.artifact == required.artifact &&
+          !(used.contains actual.id)
+      cases candidateResult : available.find? predicate with
+      | none =>
+          simp [matchInputs, predicate, candidateResult] at matched
+      | some actual =>
+          have actualMember :=
+            find_some_mem predicate available actual candidateResult
+          have actualMatches : actual.artifact == required.artifact = true := by
+            have predicatesTrue :=
+              find_some_satisfies predicate available actual candidateResult
+            simpa [predicate] using predicatesTrue.1
+          have actualArtifactEquality :
+              actual.artifact = required.artifact :=
+            LawfulBEq.eq_of_beq actualMatches
+          cases kindResult : artifactKind? program actual.artifact with
+          | none =>
+              simp [matchInputs, predicate, candidateResult, kindResult]
+                at matched
+          | some kind =>
+              let remainingPool :=
+                consumeMatched kind available actual
+              cases recursiveResult :
+                  matchInputs program remaining
+                    remainingPool (actual.id :: used) with
+              | none =>
+                  simp [matchInputs, predicate, candidateResult,
+                    kindResult, remainingPool, recursiveResult] at matched
+              | some recursiveOutcome =>
+                  have outerEquality :
+                      (recursiveOutcome.1,
+                        (required.cardinality == .unitary &&
+                          actual.cardinality == .collection) ||
+                          recursiveOutcome.2.1,
+                        (if kind == .constant then
+                          actual.id :: recursiveOutcome.2.2
+                         else recursiveOutcome.2.2)) = outcome := by
+                    simpa [matchInputs, predicate, candidateResult,
+                      kindResult, remainingPool, recursiveResult] using matched
+                  have remainingEquality :
+                      recursiveOutcome.1 = outcome.1 :=
+                    congrArg Prod.fst outerEquality
+                  have recursiveSupply :=
+                    inductionHypothesis remainingPool
+                      (actual.id :: used) recursiveOutcome recursiveResult
+                  have consumedSupply :
+                      artifactSupply artifact remainingPool =
+                        artifactSupply artifact available -
+                          (if kind = .constant then 0
+                           else if actual.artifact == artifact then 1 else 0) :=
+                    artifactSupply_consumeMatched
+                      artifact kind available actual actualMember
+                  have kindForRequired :
+                      artifactKind? program required.artifact = some kind := by
+                    calc
+                      artifactKind? program required.artifact =
+                          artifactKind? program actual.artifact := by
+                            rw [actualArtifactEquality]
+                      _ = some kind := kindResult
+                  rw [← remainingEquality]
+                  calc
+                    artifactSupply artifact recursiveOutcome.1 =
+                        artifactSupply artifact remainingPool -
+                          artifactConsumableDemand program remaining artifact :=
+                      recursiveSupply artifact
+                    _ =
+                        (artifactSupply artifact available -
+                          (if kind = .constant then 0
+                           else if actual.artifact == artifact then 1 else 0)) -
+                          artifactConsumableDemand program remaining artifact := by
+                            rw [consumedSupply]
+                    _ =
+                        artifactSupply artifact available -
+                          artifactConsumableDemand program
+                            (required :: remaining) artifact := by
+                              by_cases artifactIsRequired :
+                                  required.artifact = artifact
+                              · subst artifact
+                                rw [actualArtifactEquality]
+                                cases kind <;>
+                                  simp [artifactConsumableDemand,
+                                    kindForRequired, artifactDemand_cons] <;>
+                                  omega
+                              · have actualIsDifferent :
+                                    actual.artifact ≠ artifact := by
+                                  intro equality
+                                  apply artifactIsRequired
+                                  exact actualArtifactEquality.trans equality
+                                have actualNotMatched :
+                                    (actual.artifact == artifact) = false := by
+                                  simp [actualIsDifferent]
+                                have requiredNotMatched :
+                                    (required.artifact == artifact) = false := by
+                                  simp [artifactIsRequired]
+                                simp [artifactConsumableDemand,
+                                  artifactDemand_cons,
+                                  actualNotMatched, requiredNotMatched]
+
+end Tect.Universality
