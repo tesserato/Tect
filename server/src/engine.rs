@@ -363,13 +363,7 @@ fn function_diagnostic(
     severity: DiagnosticSeverity,
 ) -> DiagnosticWithContext {
     let span = structure.symbol_table.get(&function_uid).map(|meta| meta.definition_span);
-    DiagnosticWithContext {
-        file_id: span.map(|span| span.file_id).unwrap_or(0),
-        span,
-        message,
-        severity,
-        tags: vec![],
-    }
+    DiagnosticWithContext::new(span.map_or(0, |span| span.file_id), span, message, severity)
 }
 
 /// The error for a function whose inputs are not all available.
@@ -392,10 +386,7 @@ fn blocked_error(
         names.join(", ")
     );
     if explain_unproduced {
-        let never_produced: Vec<String> = names.iter()
-            .filter(|name| !is_produced_by_any_function(structure, name))
-            .map(|name| format!("'{}'", name))
-            .collect();
+        let never_produced = explain_unproduced_names(structure, &names);
         if !never_produced.is_empty() {
             message.push_str(&format!(
                 ". {} never produced by any function",
@@ -403,7 +394,29 @@ fn blocked_error(
             ));
         }
     }
+    let help = if explain_unproduced_names(structure, &names).is_empty() {
+        format!(
+            "'{}' is produced elsewhere but is not available on this path; \
+             check that the branch which should lead here outputs it.",
+            names.join("', '")
+        )
+    } else {
+        format!(
+            "Nothing outputs {}. Add a function that produces it, or make it an input of 'main'.",
+            explain_unproduced_names(structure, &names).join(", ")
+        )
+    };
     function_diagnostic(structure, function.uid, message, DiagnosticSeverity::ERROR)
+        .with_code(DiagnosticCode::Blocked)
+        .with_help(help)
+}
+
+/// The quoted names among `names` that no function produces.
+fn explain_unproduced_names(structure: &ProgramStructure, names: &[String]) -> Vec<String> {
+    names.iter()
+        .filter(|name| !is_produced_by_any_function(structure, name))
+        .map(|name| format!("'{}'", name))
+        .collect()
 }
 
 struct PendingExecution {
@@ -693,37 +706,40 @@ impl Flow {
         let Some(entry_name) = structure.entrypoint.as_deref() else {
             self.status = FlowStatus::Blocked;
             if structure.diagnostics.iter().all(|d| d.severity != DiagnosticSeverity::ERROR) {
-                self.diagnostics.push(DiagnosticWithContext {
-                    file_id: 0,
-                    span: None,
-                    message: "The root architecture must define a function named 'main'."
-                        .to_string(),
-                    severity: DiagnosticSeverity::ERROR,
-                    tags: vec![],
-                });
+                self.diagnostics.push(
+                    DiagnosticWithContext::new(
+                        0,
+                        None,
+                        "The root architecture must define a function named 'main'.",
+                        DiagnosticSeverity::ERROR,
+                    )
+                    .with_code(DiagnosticCode::NoMain)
+                    .with_help(
+                        "Add `function main <inputs>` listing the data your program receives, \
+                         and the outputs it produces first.",
+                    ),
+                );
             }
             return self.finish_graph();
         };
         let Some(entry) = structure.catalog.get(entry_name).cloned() else {
             self.status = FlowStatus::Blocked;
-            self.diagnostics.push(DiagnosticWithContext {
-                file_id: 0,
-                span: None,
-                message: format!("The root entry point '{}' does not resolve to a function.", entry_name),
-                severity: DiagnosticSeverity::ERROR,
-                tags: vec![],
-            });
+            self.diagnostics.push(DiagnosticWithContext::new(
+                0,
+                None,
+                format!("The root entry point '{}' does not resolve to a function.", entry_name),
+                DiagnosticSeverity::ERROR,
+            ));
             return self.finish_graph();
         };
         let Some(entry_node) = nodes_by_uid.get(&entry.uid).cloned() else {
             self.status = FlowStatus::Blocked;
-            self.diagnostics.push(DiagnosticWithContext {
-                file_id: 0,
-                span: None,
-                message: format!("The root entry point '{}' has no graph node.", entry_name),
-                severity: DiagnosticSeverity::ERROR,
-                tags: vec![],
-            });
+            self.diagnostics.push(DiagnosticWithContext::new(
+                0,
+                None,
+                format!("The root entry point '{}' has no graph node.", entry_name),
+                DiagnosticSeverity::ERROR,
+            ));
             return self.finish_graph();
         };
 
@@ -839,6 +855,11 @@ impl Flow {
                     function.name
                 ),
                 DiagnosticSeverity::WARNING,
+            )
+            .with_code(DiagnosticCode::Loop)
+            .with_help(
+                "If the repetition is intended (a retry, a conversation), nothing to do. \
+                 Otherwise make one of the outputs in the loop lead somewhere else.",
             ));
         }
 
@@ -859,6 +880,11 @@ impl Flow {
                     reason
                 ),
                 DiagnosticSeverity::WARNING,
+            )
+            .with_code(DiagnosticCode::Incomplete)
+            .with_help(
+                "The design branches or expands more than the analysis budget allows; \
+                 results for what was explored are still valid.",
             ));
         } else if self.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::ERROR) {
             self.status = FlowStatus::Blocked;
@@ -890,16 +916,22 @@ impl Flow {
                     });
                     if reported_errors.insert((error.kind.uid(), origin.function.uid)) {
                         if let Some(meta) = structure.symbol_table.get(&origin.function.uid) {
-                            self.diagnostics.push(DiagnosticWithContext {
-                                file_id: meta.definition_span.file_id,
-                                span: Some(meta.definition_span),
-                                message: format!(
-                                    "Unhandled Error: '{}' is produced by '{}' but never consumed (rescued).",
-                                    error.kind.name(), origin.function.name
-                                ),
-                                severity: DiagnosticSeverity::WARNING,
-                                tags: vec![],
-                            });
+                            self.diagnostics.push(
+                                DiagnosticWithContext::new(
+                                    meta.definition_span.file_id,
+                                    Some(meta.definition_span),
+                                    format!(
+                                        "Unhandled Error: '{}' is produced by '{}' but never consumed (rescued).",
+                                        error.kind.name(), origin.function.name
+                                    ),
+                                    DiagnosticSeverity::WARNING,
+                                )
+                                .with_code(DiagnosticCode::UnhandledError)
+                                .with_help(format!(
+                                    "Add a function that takes '{}' as an input to handle it.",
+                                    error.kind.name()
+                                )),
+                            );
                         }
                     }
                 }

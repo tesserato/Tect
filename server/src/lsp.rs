@@ -651,7 +651,12 @@ impl Backend {
                         let lsp_diag = Diagnostic {
                             range,
                             severity: Some(diag_ctx.severity),
-                            message: diag_ctx.message.clone(),
+                            message: match &diag_ctx.help {
+                                Some(help) => format!("{}\n{}", diag_ctx.message, help),
+                                None => diag_ctx.message.clone(),
+                            },
+                            code: diag_ctx.code
+                                .map(|code| NumberOrString::String(code.as_str().to_string())),
                             source: Some("tect".into()),
                             tags: if diag_ctx.tags.is_empty() {
                                 None

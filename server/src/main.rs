@@ -402,6 +402,9 @@ fn handle_check(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> 
             format!("[{}]", location_str).dimmed(),
             diag.message
         );
+        if let Some(help) = &diag.help {
+            println!("  {} {}", "help:".cyan(), help);
+        }
     }
 
     println!();

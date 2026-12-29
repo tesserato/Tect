@@ -1011,3 +1011,78 @@ function Use Result, Extra
     assert!(cost.unresolved_functions.is_empty());
 }
 
+fn diagnostic_with_code(
+    workspace: &crate::analyzer::Workspace,
+    flow: &Flow,
+    code: crate::models::DiagnosticCode,
+) -> crate::models::DiagnosticWithContext {
+    workspace.structure.diagnostics.iter()
+        .chain(&flow.diagnostics)
+        .find(|diagnostic| diagnostic.code == Some(code))
+        .cloned()
+        .unwrap_or_else(|| panic!("no {code:?} diagnostic"))
+}
+
+#[test]
+fn a_blocked_function_says_what_to_add_when_nothing_produces_its_input() {
+    let (workspace, flow) = simulate("help-blocked", "\
+variable Input
+variable Settings
+variable Done
+function main Input
+    > Input next Needs
+function Needs Settings
+    > Done
+");
+    let diagnostic = diagnostic_with_code(&workspace, &flow, crate::models::DiagnosticCode::Blocked);
+    let help = diagnostic.help.expect("blocked functions come with advice");
+    assert!(help.contains("Nothing outputs 'Settings'"), "{help}");
+    assert!(help.contains("input of 'main'"), "{help}");
+}
+
+#[test]
+fn a_blocked_function_points_at_the_branch_when_the_input_is_produced_elsewhere() {
+    let (workspace, flow) = simulate("help-blocked-elsewhere", "\
+variable Input
+variable Settings
+variable Done
+function main Input
+    > Input next Needs
+function Needs Settings
+    > Done
+function Configure Done
+    > Settings
+");
+    let diagnostic = diagnostic_with_code(&workspace, &flow, crate::models::DiagnosticCode::Blocked);
+    let help = diagnostic.help.expect("blocked functions come with advice");
+    assert!(help.contains("produced elsewhere"), "{help}");
+}
+
+#[test]
+fn an_unhandled_error_and_an_unused_symbol_come_with_advice() {
+    let (workspace, flow) = simulate("help-unhandled", "\
+error Oops
+variable Spare
+function main
+    > Oops
+");
+    let unhandled = diagnostic_with_code(&workspace, &flow, crate::models::DiagnosticCode::UnhandledError);
+    assert!(unhandled.help.unwrap().contains("takes 'Oops' as an input"));
+    let unused = diagnostic_with_code(&workspace, &flow, crate::models::DiagnosticCode::UnusedSymbol);
+    assert!(unused.message.contains("Spare"));
+    assert!(unused.help.unwrap().contains("remove it"));
+}
+
+#[test]
+fn a_loop_comes_with_advice_and_a_code() {
+    let (workspace, flow) = simulate("help-loop", "\
+variable Token
+function main
+    > Token next Spin
+function Spin Token
+    > Token next Spin
+");
+    let diagnostic = diagnostic_with_code(&workspace, &flow, crate::models::DiagnosticCode::Loop);
+    assert!(diagnostic.help.unwrap().contains("intended"));
+}
+

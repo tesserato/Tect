@@ -70,6 +70,74 @@ pub struct DiagnosticWithContext {
     pub severity: DiagnosticSeverity,
     /// Additional tags (e.g., Unnecessary, Deprecated).
     pub tags: Vec<DiagnosticTag>,
+    /// Stable identifier of the kind of diagnostic, for tooling and documentation.
+    pub code: Option<DiagnosticCode>,
+    /// What to do about it, phrased as advice to the person designing.
+    pub help: Option<String>,
+}
+
+impl DiagnosticWithContext {
+    pub fn new(
+        file_id: FileId,
+        span: Option<Span>,
+        message: impl Into<String>,
+        severity: DiagnosticSeverity,
+    ) -> Self {
+        Self {
+            file_id,
+            span,
+            message: message.into(),
+            severity,
+            tags: Vec::new(),
+            code: None,
+            help: None,
+        }
+    }
+
+    pub fn with_code(mut self, code: DiagnosticCode) -> Self {
+        self.code = Some(code);
+        self
+    }
+
+    pub fn with_help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
+        self
+    }
+
+    pub fn with_tags(mut self, tags: Vec<DiagnosticTag>) -> Self {
+        self.tags = tags;
+        self
+    }
+}
+
+/// The kinds of diagnostic that point at something missing or unfinished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DiagnosticCode {
+    /// The architecture has no entry point.
+    NoMain,
+    /// A function cannot run because an input is not available.
+    Blocked,
+    /// An error is produced and nothing consumes it.
+    UnhandledError,
+    /// A symbol is defined and never used.
+    UnusedSymbol,
+    /// Execution returns to a state it already visited.
+    Loop,
+    /// The analysis stopped at a budget before settling.
+    Incomplete,
+}
+
+impl DiagnosticCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NoMain => "no-main",
+            Self::Blocked => "blocked",
+            Self::UnhandledError => "unhandled-error",
+            Self::UnusedSymbol => "unused-symbol",
+            Self::Loop => "loop",
+            Self::Incomplete => "incomplete",
+        }
+    }
 }
 
 // --- Core Logic ---

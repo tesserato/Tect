@@ -402,13 +402,20 @@ impl Workspace {
     fn check_unused_symbols(&mut self) {
         for meta in self.structure.symbol_table.values() {
             if meta.occurrences.len() == 1 {
-                self.structure.diagnostics.push(DiagnosticWithContext {
-                    file_id: meta.definition_span.file_id,
-                    span: Some(meta.definition_span),
-                    message: format!("Unused symbol: '{}'", meta.name),
-                    severity: DiagnosticSeverity::WARNING,
-                    tags: vec![DiagnosticTag::UNNECESSARY],
-                });
+                self.structure.diagnostics.push(
+                    DiagnosticWithContext::new(
+                        meta.definition_span.file_id,
+                        Some(meta.definition_span),
+                        format!("Unused symbol: '{}'", meta.name),
+                        DiagnosticSeverity::WARNING,
+                    )
+                    .with_code(DiagnosticCode::UnusedSymbol)
+                    .with_help(format!(
+                        "Use '{}' in a function's inputs or outputs, or remove it.",
+                        meta.name
+                    ))
+                    .with_tags(vec![DiagnosticTag::UNNECESSARY]),
+                );
             }
         }
     }
@@ -442,13 +449,12 @@ impl Workspace {
     }
 
     fn report_error(&mut self, file_id: FileId, span: Option<Span>, msg: String) {
-        self.structure.diagnostics.push(DiagnosticWithContext {
+        self.structure.diagnostics.push(DiagnosticWithContext::new(
             file_id,
             span,
-            message: msg,
-            severity: DiagnosticSeverity::ERROR,
-            tags: vec![],
-        });
+            msg,
+            DiagnosticSeverity::ERROR,
+        ));
     }
 
     // --- Definition Logic ---
