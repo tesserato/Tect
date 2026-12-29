@@ -229,4 +229,79 @@ theorem countNet_dispatch_step_identifies_destination
         targetIdEquality, candidateEligible.1, candidateEligible.2,
         targetSupplyEquality⟩
 
+/--
+Converse macrostep simulation: every two-arc phase-net path from a resolved
+invocation phase through a dispatch phase to another invocation phase is
+exactly a ready-to-ready successor of the count-only graph executor.
+-/
+theorem countNet_two_step_reflects_count_ready_successor
+    (program : Program) (functionId : FunctionId)
+    (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (idsUnique : ProgramFunctionIdsUnique program)
+    (lookup : program.findFunction functionId = some function)
+    (supply : ArtifactSupplyVector)
+    (targetId : FunctionId) (targetSupply : ArtifactSupplyVector)
+    (intermediate : CountNetConfiguration)
+    (firstStep : CountNetStep program
+      { phase := .invoke functionId, supply := supply } intermediate)
+    (secondStep : CountNetStep program intermediate
+      { phase := .invoke targetId, supply := targetSupply}) :
+    ({ control := ControlState.ready targetId,
+       supply := targetSupply } : CountConfiguration) ∈
+      countStepConfiguration program
+        { control := .ready functionId, supply := supply } := by
+  obtain ⟨branch, branchMember, intermediatePhase,
+    intermediateSupply, functionEligible⟩ :=
+    countNet_invocation_step_identifies_branch
+      program functionId function functionMember idsUnique lookup
+      supply intermediate firstStep
+  let postSupply := countAfterBranchOutputs
+    (countAfterFunctionInputs program function supply) branch.outputs
+  have alignedSecondStep :
+      CountNetStep program
+        { phase := .dispatch branch, supply := postSupply }
+        { phase := .invoke targetId, supply := targetSupply } := by
+    simpa [postSupply, intermediatePhase, intermediateSupply] using secondStep
+  rcases countNet_dispatch_step_identifies_destination
+      program branch targetId postSupply targetSupply alignedSecondStep with
+    explicitCase | inferredCase
+  · rcases explicitCase with
+      ⟨explicitTarget, nextTarget, targetIdEquality, targetSupplyEquality⟩
+    have readyMember :
+        ControlState.ready targetId ∈
+          countContinueFromBranch program postSupply branch := by
+      have explicitReady :
+          ControlState.ready explicitTarget ∈
+            countContinueFromBranch program postSupply branch := by
+        simp [countContinueFromBranch, nextTarget]
+      simpa [targetIdEquality] using explicitReady
+    exact countStepConfiguration_mem_of_successful_branch
+      program functionId function lookup supply branch branchMember
+      functionEligible targetId targetSupply postSupply
+      targetSupplyEquality readyMember
+  · rcases inferredCase with
+      ⟨candidate, noExplicitTarget, candidateMember, candidateIdEquality,
+        dependency, candidateEligible, targetSupplyEquality⟩
+    have candidateEnabled :
+        (inferredDispatchCountNetArc program branch candidate).Enabled
+          postSupply :=
+      (inferredDispatchCountNetArc_enabled_iff
+        program branch candidate postSupply).mpr
+        ⟨dependency, candidateEligible⟩
+    have candidateReady :
+        ControlState.ready candidate.id ∈
+          countContinueFromBranch program postSupply branch :=
+      (countContinue_ready_iff_enabled_dispatch_arc
+        program branch postSupply noExplicitTarget candidate.id).mpr
+        ⟨candidate, candidateMember, rfl, candidateEnabled⟩
+    have readyMember :
+        ControlState.ready targetId ∈
+          countContinueFromBranch program postSupply branch := by
+      simpa [candidateIdEquality] using candidateReady
+    exact countStepConfiguration_mem_of_successful_branch
+      program functionId function lookup supply branch branchMember
+      functionEligible targetId targetSupply postSupply
+      targetSupplyEquality readyMember
+
 end Tect.Universality
