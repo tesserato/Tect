@@ -96,4 +96,67 @@ private theorem countStepConfiguration_mem_of_successful_branch
     rfl
   simpa [countStepConfiguration, lookup, execution] using flatMapMember
 
+/--
+The first arc of a two-arc path from an invocation phase identifies the
+resolved function, a declared output branch, its positive eligibility, and
+the exact post-invocation artifact supply.
+-/
+theorem countNet_invocation_step_identifies_branch
+    (program : Program) (functionId : FunctionId)
+    (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (idsUnique : ProgramFunctionIdsUnique program)
+    (lookup : program.findFunction functionId = some function)
+    (supply : ArtifactSupplyVector)
+    (intermediate : CountNetConfiguration)
+    (step : CountNetStep program
+      { phase := .invoke functionId, supply := supply } intermediate) :
+    ∃ branch, branch ∈ functionOutputBranches function ∧
+      intermediate.phase = .dispatch branch ∧
+      intermediate.supply =
+        countAfterBranchOutputs
+          (countAfterFunctionInputs program function supply)
+          branch.outputs ∧
+      countCanExecute program supply function = true := by
+  obtain ⟨arc, arcMember, sourceEquality, targetEquality, enabled⟩ :=
+    CountNetStep.exists_arc program step
+  obtain ⟨owner, branch, ownerMember, ownerId, branchMember, arcEquality⟩ :=
+    countNetCatalog_invoke_source_shape
+      program functionId arc arcMember sourceEquality
+  have ownerEqualsFunction :=
+    function_eq_of_id_eq_of_members
+      program.functions idsUnique owner function ownerMember
+      functionMember ownerId
+  cases ownerEqualsFunction
+  have invocationEnabled :
+      (functionBranchCountNetArc program function branch).Enabled supply := by
+    simpa [arcEquality] using enabled
+  have eligible :=
+    (functionBranchCountNetArc_enabled_iff
+      program function branch supply).mp invocationEnabled
+  have invocationFiring :=
+    functionBranchCountNetArc_fire_eq
+      program function branch supply invocationEnabled.2
+  have phaseEquality : intermediate.phase = .dispatch branch := by
+    calc
+      intermediate.phase =
+          (CountNetArc.fire arc supply).phase :=
+        congrArg CountNetConfiguration.phase targetEquality
+      _ = .dispatch branch := by
+        simp [CountNetArc.fire, arcEquality, functionBranchCountNetArc]
+  have supplyEquality :
+      intermediate.supply =
+        countAfterBranchOutputs
+          (countAfterFunctionInputs program function supply)
+          branch.outputs := by
+    calc
+      intermediate.supply =
+          (CountNetArc.fire arc supply).supply :=
+        congrArg CountNetConfiguration.supply targetEquality
+      _ = countAfterBranchOutputs
+          (countAfterFunctionInputs program function supply)
+          branch.outputs := by
+            simp [CountNetArc.fire, arcEquality, invocationFiring]
+  exact ⟨branch, branchMember, phaseEquality, supplyEquality, eligible⟩
+
 end Tect.Universality
