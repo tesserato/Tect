@@ -145,4 +145,39 @@ theorem canExecute_monotone_under_appending
     program function.consumes state.available [] additional
   simpa [canExecute] using eligible
 
+
+/--
+A function that is eligible in a state remains eligible after an occurrence
+of any artifact is added. In particular, adding an occurrence cannot turn a
+successful positive contract into a failed one.
+-/
+theorem canExecute_cannot_be_disabled_by_adding_artifact
+    (program : Program) (state : State) (function : FunctionDefinition)
+    (additional : Token)
+    (eligible : canExecute program state function = true) :
+    canExecute program
+      { state with available := state.available ++ [additional] } function
+        = true := by
+  exact canExecute_monotone_under_appending
+    program state function [additional] eligible
+
+/--
+A positive input contract cannot implement an exact artifact-absence guard.
+When the tested artifact is absent, any successful contract remains
+successful after a token of that artifact is appended; an absence guard
+would instead have to become disabled.
+-/
+theorem canExecute_cannot_implement_artifact_absence_guard
+    (program : Program) (state : State) (function : FunctionDefinition)
+    (artifact : ArtifactId) (token : Token)
+    (artifactAbsent : ∀ existing ∈ state.available,
+      existing.artifact ≠ artifact)
+    (tokenHasArtifact : token.artifact = artifact)
+    (enabledWhenAbsent : canExecute program state function = true) :
+    canExecute program
+      { state with available := state.available ++ [token] } function
+        = true := by
+  exact canExecute_cannot_be_disabled_by_adding_artifact
+    program state function token enabledWhenAbsent
+
 end Tect.Universality
