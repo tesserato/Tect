@@ -128,3 +128,8 @@ requires a concrete representation and a beta-step simulation theorem.
   identical per-artifact projections and therefore identical finite-depth
   execution observations. This rules out adjacency as a usable binding
   relation, not every possible closure representation.
+
+- `LambdaCalculus/SubstitutionLaws.lean`: proves that capture-avoiding
+  substitution introduces no free variable outside the original term and
+  replacement. The capture-renaming case explicitly accounts for the fresh
+  binder being removed from the resulting free-variable set.

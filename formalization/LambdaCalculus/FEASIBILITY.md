@@ -478,3 +478,13 @@ environment slots with closure values. It does not rule out representations
 that encode bindings within one artifact sequence, nor does it provide a
 complete closure representation or beta-step simulator. Those remain open
 constructive obligations.
+
+## Substitution free-variable preservation
+
+`SubstitutionLaws.lean` proves a general free-variable containment theorem
+for the implemented capture-avoiding substitution: every free variable in
+the result is already free in either the input term or the replacement.
+The proof handles shadowing, unused substitution targets, non-capturing
+binders, and the fresh-binder alpha-renaming branch. This is a useful
+metatheoretic invariant, but it is not yet the full substitution-composition
+or alpha-equivalence compatibility theorem.

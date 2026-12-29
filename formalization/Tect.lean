@@ -17,3 +17,4 @@ import LambdaCalculus.TokenFreshnessBoundary
 import LambdaCalculus.TokenCapacityBoundary
 import LambdaCalculus.PositiveGuardBoundary
 import LambdaCalculus.ClosureEncodingBoundary
+import LambdaCalculus.SubstitutionLaws
