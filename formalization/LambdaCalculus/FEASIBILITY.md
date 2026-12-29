@@ -128,6 +128,19 @@ triggers expansion. The matcher also selects the first eligible occurrence
 of the required artifact. Reversing two occurrences of that artifact can
 therefore change the expansion flag when their cardinalities differ.
 
+The `SameArtifactProjection` relation compares pools by their ordered
+subsequence for each artifact, deliberately ignoring interleaving between
+different artifact types. The theorem
+`matchInputs_artifact_interleaving_invariant` proves that this is a
+sufficient equivalence for the complete matcher: equivalent pools agree on
+success/failure, the expansion flag, and consumed-constant occurrence IDs;
+their residual pools retain the same per-artifact projections.
+
+Consequently, cross-artifact interleaving is not observable by input matching.
+Order within an artifact's own subsequence is observable, because the matcher
+selects its first unused occurrence. This is a more precise description than
+saying simply that token-list order matters.
+
 Several further theorems make the observable information precise:
 
 - `matchInputs_runtime_id_renaming_equivariant`: any injective renaming of
@@ -203,6 +216,9 @@ The current results identify five concrete properties:
    A complete graph transition is equivariant under uniform additive shifts
    when the available pool, consumed-constant IDs, and fresh-ID cursor are
    shifted together.
+7. Cross-artifact interleaving does not affect the complete matcher when
+   per-artifact ordered subsequences are preserved; within-artifact order can
+   affect first-match selection and expansion.
 
 No unrestricted impossibility theorem is claimed. The current results
 establish neither computational universality of Tect nor the impossibility of
@@ -233,12 +249,12 @@ The results rule out using the *absolute numeric value* of a runtime
 occurrence ID as a discriminator inside input matching, but show that
 equality/distinctness of occurrence IDs matters. They also show that the
 absolute origin of runtime IDs does not affect a complete graph transition
-when the fresh-ID cursor is shifted with them. List order among occurrences
-of the same artifact can affect which cardinality is selected; an unrelated
-artifact can be inserted without affecting a contract that does not mention
-it. Thus any encoding analysis must account for at least artifact identity,
-per-artifact occurrence order, cardinality, and occurrence-ID equality
-relationships, in addition to static graph topology. In particular, the remaining question
+when the fresh-ID cursor is shifted with them. Cross-artifact interleaving is
+unobservable to the matcher when the per-artifact ordered subsequences are
+preserved. Order within one artifact's subsequence can affect which occurrence
+is selected and which cardinality is observed. Thus any encoding analysis must
+account for artifact identity, per-artifact order, cardinality, and
+occurrence-ID equality relationships, in addition to static graph topology. In particular, the remaining question
 is whether these structures can encode dynamically nested term structure and
 environment lookup, rather than only fixed graph structure and bounded
 occurrence requirements.
