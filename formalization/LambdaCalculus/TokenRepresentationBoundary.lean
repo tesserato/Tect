@@ -716,4 +716,58 @@ theorem matchInputs_artifact_interleaving_invariant
               simp [MatchOutcomeEquivalent, matchInputs, candidate,
                 kindResult, recursive]
 
+
+/--
+Matcher outcome equivalence necessarily preserves success versus failure.
+The other fields of a successful result may be compared separately.
+-/
+private theorem matchOutcomeEquivalent_isSome_eq
+    {left right : Option (List Token × Bool × List TokenId)}
+    (equivalent : MatchOutcomeEquivalent left right) :
+    left.isSome = right.isSome := by
+  cases left <;> cases right <;>
+    simp [MatchOutcomeEquivalent] at equivalent ⊢
+
+/--
+Function eligibility is invariant under cross-artifact interleaving when
+the ordered subsequence of every artifact is preserved. This lifts the
+matcher theorem to the predicate used by inferred continuation selection.
+-/
+theorem canExecute_artifact_interleaving_invariant
+    (program : Program) (left right : State)
+    (function : FunctionDefinition)
+    (same : SameArtifactProjection left.available right.available) :
+    canExecute program left function =
+      canExecute program right function := by
+  unfold canExecute
+  exact matchOutcomeEquivalent_isSome_eq
+    (matchInputs_artifact_interleaving_invariant
+      program function.consumes left.available right.available [] same)
+
+/--
+The control targets selected by an output branch are invariant under
+cross-artifact interleaving. Explicit targets are trivially unaffected;
+inferred targets depend on eligibility, which is determined by the
+per-artifact ordered subsequences.
+-/
+theorem continueFromBranch_controls_artifact_interleaving_invariant
+    (program : Program) (left right : State) (branch : OutputBranch)
+    (same : SameArtifactProjection left.available right.available) :
+    (continueFromBranch program left branch).map
+        (fun configuration => configuration.control) =
+      (continueFromBranch program right branch).map
+        (fun configuration => configuration.control) := by
+  cases next : branch.next with
+  | some target =>
+      rfl
+  | none =>
+      have eligibility :
+          ∀ candidate ∈ program.functions,
+            canExecute program left candidate =
+              canExecute program right candidate := by
+        intro candidate _
+        exact canExecute_artifact_interleaving_invariant
+          program left right candidate same
+      simp [continueFromBranch, next, eligibility]
+
 end Tect.Universality
