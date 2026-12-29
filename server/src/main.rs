@@ -158,6 +158,16 @@ enum Commands {
         /// `tect:` tags. Repeat for several directories.
         #[arg(long = "links", value_name = "DIR")]
         links: Vec<PathBuf>,
+
+        /// With --links, also ask a language server whether each tag sits above a
+        /// symbol of the right kind, e.g. --lsp rust-analyzer
+        #[arg(long, value_name = "COMMAND", requires = "links")]
+        lsp: Option<String>,
+
+        /// Workspace the language server starts in (default: the first --links
+        /// directory). For rust-analyzer, the directory with Cargo.toml.
+        #[arg(long, value_name = "DIR", requires = "lsp")]
+        lsp_root: Option<PathBuf>,
     },
 
     /// Report how function applications grow with collection sizes.
@@ -258,8 +268,8 @@ async fn main() -> Result<()> {
         Commands::Build { input, output, collection_sizes } =>
             handle_build(input, output, collection_sizes, merge_policy),
         Commands::Fmt { input, output } => handle_fmt(input, output),
-        Commands::Check { input, deny_warnings, links } =>
-            handle_check(input, deny_warnings, links, merge_policy),
+        Commands::Check { input, deny_warnings, links, lsp, lsp_root } =>
+            handle_check(input, deny_warnings, LinkOptions { dirs: links, lsp, lsp_root }, merge_policy),
         Commands::Cost { input } => handle_cost(input, merge_policy),
         Commands::Cases { input } => handle_cases(input, merge_policy),
         Commands::Gen { input, lang, out, plugin, options, dry_run } =>
@@ -506,19 +516,31 @@ fn link_reports(findings: Vec<links::check::LinkFinding>) -> Vec<Report> {
         .collect()
 }
 
+/// What `tect check` was asked about the code.
+struct LinkOptions {
+    dirs: Vec<PathBuf>,
+    lsp: Option<String>,
+    lsp_root: Option<PathBuf>,
+}
+
 fn handle_check(
     input: PathBuf,
     deny_warnings: bool,
-    link_dirs: Vec<PathBuf>,
+    link_options: LinkOptions,
     merge_policy: state::MergePolicy,
 ) -> Result<()> {
     let (mut workspace, has_fatal) = analyze_and_simulate(&input, merge_policy)?;
 
     let mut reports = design_reports(&mut workspace);
-    if !link_dirs.is_empty() && !has_fatal {
+    if !link_options.dirs.is_empty() && !has_fatal {
         let design = links::check::Design::from_structure(&workspace.structure);
-        let tags = links::scan::scan(&link_dirs)?;
-        reports.extend(link_reports(links::check::check(&design, &tags)));
+        let tags = links::scan::scan(&link_options.dirs)?;
+        let mut findings = links::check::check(&design, &tags);
+        if let Some(command) = &link_options.lsp {
+            let root = link_options.lsp_root.clone().unwrap_or_else(|| link_options.dirs[0].clone());
+            findings.extend(links::lsp::verify(command, &root, &tags)?);
+        }
+        reports.extend(link_reports(findings));
     }
 
     if reports.is_empty() {

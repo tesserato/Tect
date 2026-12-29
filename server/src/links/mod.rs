@@ -6,5 +6,8 @@
 pub mod accept;
 pub mod check;
 pub mod contract;
+pub mod lsp;
+pub mod rpc;
 pub mod scan;
+pub mod symbols;
 pub mod tag;

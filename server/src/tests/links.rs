@@ -265,6 +265,18 @@ fn the_check_and_links_commands_parse() {
         Some(Commands::Check { links, .. }) => assert_eq!(links, [PathBuf::from("src"), PathBuf::from("lib")]),
         _ => panic!("expected check"),
     }
+    assert!(Cli::try_parse_from(["tect", "check", "d.tect", "--lsp", "rust-analyzer"]).is_err());
+    assert!(Cli::try_parse_from(["tect", "check", "d.tect", "--links", "src", "--lsp-root", "."]).is_err());
+    let cli = Cli::try_parse_from([
+        "tect", "check", "d.tect", "--links", "src", "--lsp", "rust-analyzer", "--lsp-root", "crate",
+    ])
+    .unwrap();
+    match cli.command {
+        Some(Commands::Check { lsp, lsp_root, .. }) => {
+            assert_eq!((lsp.as_deref(), lsp_root), (Some("rust-analyzer"), Some(PathBuf::from("crate"))));
+        }
+        _ => panic!("expected check"),
+    }
     let cli = Cli::try_parse_from(["tect", "links", "d.tect", "src", "lib"]).unwrap();
     assert!(matches!(cli.command, Some(Commands::Links { accept: false, dry_run: false, .. })));
     let cli = Cli::try_parse_from(["tect", "links", "d.tect", "src", "--accept", "--dry-run"]).unwrap();

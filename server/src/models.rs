@@ -166,6 +166,10 @@ pub enum DiagnosticCode {
     LinkDuplicate,
     /// The contract changed after a tag was written.
     LinkOutdated,
+    /// Nothing the language server knows follows a tag.
+    LinkNoSymbol,
+    /// A tag sits above a symbol of the wrong kind.
+    LinkWrongKind,
 }
 
 impl DiagnosticCode {
@@ -186,6 +190,8 @@ impl DiagnosticCode {
             Self::LinkOrphan => "link-orphan",
             Self::LinkDuplicate => "link-duplicate",
             Self::LinkOutdated => "link-outdated",
+            Self::LinkNoSymbol => "link-no-symbol",
+            Self::LinkWrongKind => "link-wrong-kind",
         }
     }
 }
