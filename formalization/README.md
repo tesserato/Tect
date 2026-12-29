@@ -184,5 +184,7 @@ execution frontier, for every program.
 
 - `LambdaCalculus/TokenCountBoundary.lean`: introduces per-artifact supply
   and demand counts and proves the single-input capacity characterization.
-  The count ignores occurrence IDs and cardinality; the multi-input
-  characterization remains an explicit next obligation.
+  The count ignores occurrence IDs and cardinality. A further theorem shows
+  that multi-input match success is invariant under arbitrary reassignment of
+  contract cardinalities; a full multi-input capacity characterization still
+  needs an occurrence-ID uniqueness condition.

@@ -81,4 +81,61 @@ theorem single_requirement_capacity_ignores_contract_metadata
   simp [single_requirement_match_iff_count_capacity,
     artifactDemand, artifactOccurrenceCount]
 
+
+/--
+Reassigning the cardinality of any required token cannot change whether a
+multi-input contract matches. Required-token cardinality contributes to the
+expansion flag, but not to candidate selection or match success.
+-/
+private def reassignContractCardinality
+    (cardinalityForId : TokenId → Cardinality) (token : Token) : Token :=
+  { token with cardinality := cardinalityForId token.id }
+
+theorem matchInputs_success_ignores_contract_cardinality_reassignment
+    (program : Program) (requirements : List Token)
+    (available : List Token) (used : List TokenId)
+    (cardinalityForId : TokenId → Cardinality) :
+    (matchInputs program requirements available used).isSome =
+      (matchInputs program
+        (requirements.map (reassignContractCardinality cardinalityForId))
+        available used).isSome := by
+  induction requirements generalizing available used with
+  | nil =>
+      rfl
+  | cons required remaining inductionHypothesis =>
+      cases candidate : available.find? (fun actual =>
+          actual.artifact == required.artifact &&
+            !(used.contains actual.id)) with
+      | none =>
+          simp [matchInputs, candidate, reassignContractCardinality]
+      | some actual =>
+          cases kind : artifactKind? program actual.artifact with
+          | none =>
+              simp [matchInputs, candidate, kind,
+                reassignContractCardinality]
+          | some artifactKind =>
+              have recursive :=
+                inductionHypothesis
+                  (available := consumeMatched artifactKind available actual)
+                  (used := actual.id :: used)
+              simpa [matchInputs, candidate, kind,
+                reassignContractCardinality] using recursive
+
+/--
+Artifact demand for an entire contract is independent of every requirement's
+occurrence ID and cardinality. Only the artifact sequence contributes to the
+count.
+-/
+theorem artifact_demand_ignores_contract_metadata
+    (artifact : ArtifactId) (requirements : List Token)
+    (rename : TokenId → TokenId)
+    (cardinalityForId : TokenId → Cardinality) :
+    artifactDemand artifact
+        (requirements.map (fun token =>
+          { token with
+            id := rename token.id
+            cardinality := cardinalityForId token.id })) =
+      artifactDemand artifact requirements := by
+  simp [artifactDemand, artifactOccurrenceCount]
+
 end Tect.Universality

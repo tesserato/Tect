@@ -121,7 +121,7 @@ a declaration. The matcher does not inspect the candidate runtime token's
 occurrence ID or cardinality when deciding this single-input eligibility
 question.
 
-This does not mean occurrence IDs and cardinalities are globally irrelevant.
+For an arbitrary multi-input contract, reassigning the cardinality of any required token also preserves success or failure: contract cardinality changes the expansion flag, not candidate selection or eligibility. Artifact-demand counts likewise ignore contract occurrence IDs and cardinality. This does not mean occurrence IDs and cardinalities are globally irrelevant.
 For multiple requirements, used occurrence IDs enforce distinct matches.
 For a unitary requirement matched against a collection token, cardinality
 triggers expansion. The matcher also selects the first eligible occurrence
