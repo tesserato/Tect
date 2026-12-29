@@ -5,6 +5,7 @@ import Tect.Properties.Execution
 import Tect.Refinement.RustEngine
 import TuringMachine.CounterMachine
 import TuringMachine.CounterMachineEncoding
+import ComputationalUniversality.GuardedTransitions
 import LambdaCalculus.LambdaCalculus
 import LambdaCalculus.GraphExecutionBoundary
 import LambdaCalculus.GuardDispatchBoundary
