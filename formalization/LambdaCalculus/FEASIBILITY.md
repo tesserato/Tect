@@ -412,39 +412,39 @@ absolute origin of runtime IDs does not affect a complete graph transition
 when the fresh-ID cursor is shifted with them. Cross-artifact interleaving is
 unobservable to the matcher when the per-artifact ordered subsequences are
 preserved. Order within one artifact's subsequence can affect which occurrence
-is selected and which cardinality is observed. Thus any encoding analysis must
-account for artifact identity, per-artifact order, cardinality, and
-occurrence-ID equality relationships, in addition to static graph topology. In particular, the remaining question
-is whether these structures can encode dynamically nested term structure and
-environment lookup, rather than only fixed graph structure and bounded
-occurrence requirements.
+is selected and which cardinality is observed. Any encoding analysis must
+therefore account for artifact identity, per-artifact order, cardinality,
+occurrence-ID equality relationships, and static graph topology.
 
-Any negative conclusion must characterize the encoding class precisely. The
-rena## Current result and next boundary
+The operational count model is now characterized through complete finite
+paths. Under the runtime identity invariant, concrete bounded frontiers are
+paired with their count-only projections. For well-formed programs, finite
+ready-to-ready graph paths and finite phase-net paths between invocation
+phases correspond in both directions. The phase net has finite static places
+and control phases, unbounded artifact counts, and monotone executable
+transitions. Its completed and blocked classifications are terminal outcomes,
+not transitions that implement a negative test.
 
-The current Tect operational semantics has now been characterized through
-finite execution:
+The Church zero-test result excludes the explicitly defined
+OrderedCountChurchZeroTestFaithful class: zero and one are arbitrary
+count-vector markings, zero is component-wise below one, the initial phase
+and distinct true/false result phases are fixed, and each result is observed
+by finite reachability. This covers unary and affine additive encodings, but
+not incomparable zero/one markings or different observation models.
+Site-only closure tokens and cross-artifact adjacency layouts are also
+excluded. These are restricted impossibility results, not a general
+impossibility theorem.
 
-- Concrete bounded execution frontiers and their count-only projections are
-  paired by `runFuel_refines_countRunFuel`.
-- One ready-to-ready graph step corresponds exactly to two phase-net arcs.
-- The correspondence extends in both directions to arbitrary finite paths
-  between invocation phases for well-formed programs.
-- The fixed finite place/control universe and monotonicity results apply to
-  the entire phase-net path model.
-- The ordered count-vector Church zero-test encoding class with distinct
-  fixed Boolean result phases is formally excluded. This does not cover
-  encodings with incomparable zero/one markings, richer state relations,
-  or a different observation model.
-
-The next boundary is representational: determine whether Tect's existing
-artifact identities, within-artifact occurrence order, multiplicity, and
-static graph structure can encode dynamically nested lambda terms and their
-captured environments while supporting correct application and substitution.
-The current closure counterexamples exclude particular association strategies,
+The remaining question is representational: whether the existing artifact
+identities, within-artifact occurrence order, multiplicity, and static graph
+structure can encode dynamically nested lambda terms and captured
+environments while supporting correct application and substitution. The
+current closure counterexamples exclude particular association strategies,
 not all possible ones.
 
-ming theorem alone is not an impossibility proof.
+Any negative conclusion must characterize its encoding class precisely.
+The renaming theorem, monotonicity results, and closure counterexamples alone
+do not establish unrestricted impossibility.
 
 ## Acceptance boundary
 
