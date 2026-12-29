@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "plugin-api",
     "server",
     "xtask",
 ]

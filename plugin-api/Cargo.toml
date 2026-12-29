@@ -1,0 +1,12 @@
+[package]
+name = "tect-plugin"
+version = "0.0.8"
+edition = "2021"
+authors = ["Tesserato <tesserato@hotmail.com>"]
+description = "Message types of the Tect code generation plugin protocol"
+license = "MIT"
+repository = "https://github.com/tesserato/Tect"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
