@@ -59,6 +59,27 @@ All are warnings; `--deny-warnings` makes them fail a CI run.
 | `link-duplicate` | The same symbol is tagged twice. The first tag counts. |
 | `link-outdated` | The contract changed after the tag was written. |
 
+## Asking a language server
+
+Names are matched by the tags alone. To also check that each tag sits above the right kind
+of code, let the language's own server say what is there:
+
+```
+tect check system.tect --links src --lsp rust-analyzer --lsp-root .
+```
+
+Tect starts the server once, opens each file that has tags, and reads its symbols.
+`--lsp-root` is the workspace the server starts in (default: the first `--links`
+directory); for rust-analyzer, the directory with `Cargo.toml`. Any server that supports
+`textDocument/documentSymbol` works, with no plugin.
+
+| Code | Meaning |
+|---|---|
+| `link-no-symbol` | Nothing the server knows follows the tag. |
+| `link-wrong-kind` | The symbol below the tag is of another kind: a `function` tag needs a function or method, an `artifact` tag a class, struct, enum, interface or constant, a `group` tag a module, namespace or package. |
+
+Only blank lines, comments, attributes and decorators may sit between the tag and its symbol.
+
 ## Workflows
 
 Existing code: add tags where the functions live, run `tect links` to see what is
