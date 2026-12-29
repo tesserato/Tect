@@ -458,7 +458,7 @@ function Combine Paragraph
 
 #[test]
 fn collection_valued_input_binds_the_whole_collection_without_expansion() {
-    let source = "\\
+    let source = "\
 variable Article
 variable Archive
 function main
@@ -491,7 +491,7 @@ function Store [Article]
 
 #[test]
 fn invocation_enumeration_budget_marks_analysis_incomplete() {
-    let source = "\\
+    let source = "\
 variable Article
 variable Annotation
 variable Result
@@ -531,7 +531,7 @@ function Combine Article, Annotation
 
 #[test]
 fn nested_expansion_uses_the_collection_created_by_the_prior_expansion() {
-    let source = "\\
+    let source = "\
 variable Article
 variable HTML
 variable Summary
