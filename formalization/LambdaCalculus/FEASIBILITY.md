@@ -277,22 +277,46 @@ semantics, rather than only to isolated matcher calls.
   static output branches. Every finite-fuel count-only execution remains
   supported by that finite universe.
 
-This is a finite-place, monotone vector-transition characterization of the
-current abstract execution semantics, subject to the runtime identity
-invariant. It also proves a scoped obstruction: count-based eligibility
-cannot implement an exact zero-test, and an already-enabled inferred
-continuation cannot be disabled by adding artifact occurrences. The
-`completed` fallback is a terminal classification when no destination is
-enabled; it is not an executable negative-guard branch.
+The resulting model has a finite control universe and a finite artifact-place
+universe for every fixed program:
+
+- `FinitePlaceBoundary.lean` proves that every concrete finite-fuel frontier
+  contains only token artifact IDs from the program's initial inputs and
+  static outputs. This uses the count-model correspondence and the runtime
+  unique-ID invariant.
+- `FiniteControlBoundary.lean` proves that every reachable ready or blocked
+  function ID belongs to a finite list consisting of the entry point, declared
+  function IDs, and explicit static continuation targets. It combines the
+  control and artifact bounds for both concrete and count-only frontiers.
+- `PetriTransitionBoundary.lean` now enumerates the finite static catalogue
+  of function/branch input-output vector transitions. Every such transition
+  has a fixed input vector and output vector; constant requirements are
+  returned as read weights, while variable and error requirements are
+  consumed.
+
+The ordinary function/branch enabling predicates are monotone in artifact
+supply, and firing a fixed transition preserves component-wise ordering.
+An already-enabled ready continuation cannot be disabled by adding artifact
+occurrences. Consequently, count-based function eligibility cannot implement
+an exact zero-test.
+
+There is one important boundary to that statement. When a branch has no
+explicit target and no inferred destination is eligible, Tect emits the
+terminal `completed` control state. This is a no-successor/deadlock
+observation, not a transition to another executable function. The result is
+formalized by `countContinue_completed_iff_no_eligible_destination`, and
+completed configurations are stable. Thus the model has a terminal
+no-successor observation in addition to its monotone executable transitions;
+we do not claim that completion itself is a monotone predicate.
 
 The abstraction intentionally forgets token order, concrete occurrence IDs,
 cardinality, and expansion metadata. The bisimulation shows that those fields
-cannot affect control or future artifact-count states when the identity
-invariant holds. This substantially narrows the possible encoding mechanisms.
-It is not yet a general impossibility theorem: a representation of arbitrary
-lambda terms in finite-place counts has not been ruled out by a formal
-simulation argument, and no Petri-net decidability argument has been imported
-or proved here.
+cannot affect control or future artifact-count states when the runtime
+identity invariant holds. This sharply narrows possible encoding mechanisms,
+but it is not a general impossibility theorem. We have not proved that every
+possible representation of arbitrary lambda terms must factor through this
+count abstraction in a way that rules out faithful simulation, and we have
+not imported or proved a Petri-net decidability theorem.
 
 ## Remaining proof obligations
 
@@ -560,9 +584,10 @@ constructive obligations.
 for the implemented capture-avoiding substitution: every free variable in
 the result is already free in either the input term or the replacement.
 The proof handles shadowing, unused substitution targets, non-capturing
-binders, and the fresh-binder alpha-renaming branch. This is a useful
-metatheoretic invariant, but it is not yet the full substitution-composition
-or alpha-equivalence compatibility theorem.
+binders, and the fresh-binder alpha-renaming branch. This module isolates the free-variable invariant. Substitution composition
+and unrestricted alpha-equivalence compatibility are established separately
+in `SubstitutionCompositionAlpha.lean` and
+`SubstitutionAlphaSourceCompatibility.lean`.
 
 ## Beta-reduction name containment
 
@@ -689,9 +714,10 @@ provided neither replacement can be captured by a binder in the source term.
 The proof uses the application and abstraction congruence results and avoids
 binder renaming by making the freshness condition explicit.
 
-This establishes compatibility in the replacement argument. A general
-source-term compatibility theorem, allowing alpha-renamed binders and
-arbitrary capture-avoiding fresh-name choices, remains open.
+This is the earlier restricted replacement-side result. The subsequent
+`SubstitutionAlphaSourceCompatibility.lean` development proves unrestricted
+compatibility for alpha-equivalent source terms, replacement terms, and both
+arguments simultaneously, without binder-freshness side conditions.
 
 ## Substitution compatibility with source-side alpha-renaming
 

@@ -95,16 +95,27 @@ impossibility result.
   updates as fixed input/output count vectors and proves monotonicity and the
   absence of exact zero-tests at the eligibility level.
 - `LambdaCalculus/FinitePlaceBoundary.lean`: proves that a fixed program's
-  count-only executions remain within a finite artifact universe determined
-  by initial inputs and static outputs.
+  concrete and count-only executions remain within the finite artifact
+  universe determined by initial inputs and static outputs.
+- `LambdaCalculus/FiniteControlBoundary.lean`: proves that all reachable
+  ready/blocked control IDs belong to a finite program-derived universe, and
+  combines the control and artifact bounds for concrete and count-only
+  execution frontiers.
+- `LambdaCalculus/PetriTransitionBoundary.lean`: includes a finite static
+  catalogue of function/branch input-output vector transitions and proves
+  monotonicity of executable transitions and the absence of exact zero-tests
+  at function eligibility.
 
-The operational results characterize the current semantics as a finite-place,
-monotone count-transition system, under unique runtime occurrence IDs and a
-fresh allocation cursor. Constants act as read-and-return weights; variable
-and error inputs are consumed. Token order, IDs, and cardinality do not affect
-future control or artifact counts under the established bisimulation. This
-rules out direct zero-test guards, but is not yet a general impossibility
-theorem for every lambda-term representation.
+For a fixed program, the resulting abstraction has finitely many control
+locations and finitely many artifact places, with unbounded natural-number
+counts. Ordinary executable function/branch transitions are monotone.
+Constants act as read-and-return weights; variable and error inputs are
+consumed. Token order, concrete IDs, and cardinality do not affect future
+control or artifact counts under the established bisimulation. An inferred
+branch with no eligible destination produces a terminal `completed`
+observation; this is a no-successor classification, not a transition to a
+further function. The operational characterization still does not establish
+a general impossibility theorem for every lambda-term representation.
 
 ## Turing-machine track
 
@@ -175,13 +186,11 @@ requires a concrete representation and a beta-step simulation theorem.
   reduction cannot increase the set of free variables. The root contraction
   case follows from the exact free-variable equation for substitution.
 
-- `LambdaCalculus/BetaAlphaCompatibility.lean`: proves
-  `betaContract_respects_alpha_equivalent_redex`. Any two root beta redexes
-  with alpha-equivalent abstractions and arguments have alpha-equivalent
-  contracta, without freshness restrictions on the arguments. A regression
-  theorem covers the case where only one presentation triggers capture-
-  avoiding renaming. Lifting this result through the compatible application
-  and abstraction constructors of `Beta` remains open.
+- `LambdaCalculus/BetaAlphaCompatibility.lean`: proves full one-step
+  alpha-invariance of compatible beta reduction and its finite multi-step
+  extension. The proof covers root contractions, both application positions,
+  and reductions beneath abstractions, including asymmetric capture-avoidance
+  and enclosing-binder regression cases.
 
 - `matchInputs_append_preserves_result` in
   `LambdaCalculus/TokenMonotonicityBoundary.lean` proves that appending a
