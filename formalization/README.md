@@ -99,3 +99,12 @@ a consumer as expanded and carries that metadata to its outputs; it does not
 execute a separate consumer invocation for every member of an abstract
 collection. That operational expansion remains a separate implementation
 obligation.
+
+
+## Additional lambda-calculus properties
+
+The lambda-calculus study now includes checked substitution identity and
+no-op laws, fresh-name correctness, de Bruijn-based alpha-equivalence, fresh
+binder renaming, and free-variable preservation under alpha-equivalence.
+The matcher boundary also includes a token-extension monotonicity theorem:
+adding tokens cannot disable an already eligible function.

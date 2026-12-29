@@ -277,3 +277,26 @@ this work.
 - [GraphExecutionBoundary.lean](GraphExecutionBoundary.lean) records branch and continuation properties of Tect.
 - [GuardDispatchBoundary.lean](GuardDispatchBoundary.lean) proves the dual-rail guard examples.
 - [TokenMatchingBoundary.lean](TokenMatchingBoundary.lean), [TokenMultiplicityBoundary.lean](TokenMultiplicityBoundary.lean), and [TokenRepresentationBoundary.lean](TokenRepresentationBoundary.lean) capture positive matching, occurrence identity, token order, and representation boundaries.
+
+
+## Additional checked properties
+
+The substitution development now proves:
+
+- The substitution identity law for every term.
+- A fresh-name theorem showing that a generated binder name is absent from
+  the body, replacement, substituted name, and original binder.
+- The exact no-op law: substitution leaves a term structurally unchanged when
+  the target variable is not free in that term.
+- Alpha-equivalence by de Bruijn normalization, including equivalence
+  properties, fresh-binder renaming, and preservation of ordered free-variable
+  lists.
+
+The matcher development additionally proves that successful positive input
+matching remains successful when any suffix of tokens is appended. Therefore
+inferred function eligibility is monotone under token-pool extension. Ordinary
+positive matching cannot implement a zero-test that becomes disabled when a
+token of the tested artifact is added.
+
+These results do not prove a complete lambda evaluator or an unrestricted
+impossibility result for indirect encodings.
