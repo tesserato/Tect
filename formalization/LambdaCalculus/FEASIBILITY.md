@@ -229,8 +229,9 @@ every indirect encoding.
 1. Prove the remaining general substitution properties: composition and
    preservation of free variables; prove the full capture-avoidance
    construction.
-2. Prove beta reduction is independent of binder naming and establish that
-   capture-avoiding substitution respects alpha-equivalence.
+2. Lift alpha-invariance of root beta contraction through compatible
+   application and abstraction reduction contexts. The root-redex case is
+   proved; the full one-step compatibility theorem remains open.
 3. Define a concrete representation of arbitrary lambda terms, including
    closures and environments, using existing Tect program and token structures.
 4. Formalize and prove the guard/multiplicity invariants required by the

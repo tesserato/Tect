@@ -138,6 +138,14 @@ requires a concrete representation and a beta-step simulation theorem.
   reduction cannot increase the set of free variables. The root contraction
   case follows from the exact free-variable equation for substitution.
 
+- `LambdaCalculus/BetaAlphaCompatibility.lean`: proves
+  `betaContract_respects_alpha_equivalent_redex`. Any two root beta redexes
+  with alpha-equivalent abstractions and arguments have alpha-equivalent
+  contracta, without freshness restrictions on the arguments. The proof
+  handles differing binder names and distinct fresh-name choices made by
+  capture-avoiding substitution. Lifting this result through the compatible
+  application and abstraction constructors of `Beta` remains open.
+
 - `matchInputs_append_preserves_result` in
   `LambdaCalculus/TokenMonotonicityBoundary.lean` proves that appending a
   suffix preserves the complete successful match result, including the
