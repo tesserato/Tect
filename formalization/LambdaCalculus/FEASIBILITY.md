@@ -488,3 +488,12 @@ The proof handles shadowing, unused substitution targets, non-capturing
 binders, and the fresh-binder alpha-renaming branch. This is a useful
 metatheoretic invariant, but it is not yet the full substitution-composition
 or alpha-equivalence compatibility theorem.
+
+## Beta-reduction name containment
+
+`BetaProperties.lean` lifts substitution's free-variable containment
+result through compatible beta reduction. Every free variable in a reduct
+must occur somewhere in the source term's syntax, including as a binder
+name. The theorem is a conservative name-generation invariant; it does not
+yet prove the stronger theorem that beta reduction preserves or decreases
+the exact set of free variables.

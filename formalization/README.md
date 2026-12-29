@@ -133,3 +133,8 @@ requires a concrete representation and a beta-step simulation theorem.
   substitution introduces no free variable outside the original term and
   replacement. The capture-renaming case explicitly accounts for the fresh
   binder being removed from the resulting free-variable set.
+
+- `LambdaCalculus/BetaProperties.lean`: proves that compatible beta
+  reduction cannot introduce a free variable name absent from the source
+  term's syntax. This is intentionally weaker than preservation of the
+  source's free-variable set.
