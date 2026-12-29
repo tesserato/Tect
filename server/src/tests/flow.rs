@@ -1219,3 +1219,16 @@ function Orphan Other
         *code == crate::models::DiagnosticCode::Unreachable && message.contains("'Work'")), "{found:?}");
 }
 
+#[test]
+fn an_imported_definition_that_the_root_does_not_use_is_not_reported() {
+    let workspace = analyze_files("unused-in-import", &[
+        ("shared.tect", "variable Shared\nvariable Spare\n"),
+        ("root.tect", "import \"shared.tect\"\nvariable Own\nvariable Idle\nfunction main\n    > Shared, Own\n"),
+    ], "root.tect");
+    let unused: Vec<_> = workspace.structure.diagnostics.iter()
+        .filter(|diagnostic| diagnostic.code == Some(crate::models::DiagnosticCode::UnusedSymbol))
+        .map(|diagnostic| diagnostic.message.clone())
+        .collect();
+    assert_eq!(unused, ["Unused symbol: 'Idle'"]);
+}
+

@@ -192,7 +192,7 @@ impl Workspace {
         }
 
         // 4. Validation (Unused Symbols)
-        self.check_unused_symbols();
+        self.check_unused_symbols(root_id);
     }
 
     /// Scans a file for import statements to build the dependency graph.
@@ -399,13 +399,18 @@ impl Workspace {
         }
     }
 
-    fn check_unused_symbols(&mut self) {
+    /// Reports symbols the root file defines and nothing uses. Imported files are
+    /// shared vocabulary, so what they leave unused is not the importer's concern.
+    fn check_unused_symbols(&mut self, root_id: FileId) {
         // Functions are never named by their callers; the flow analysis reports the
         // ones that cannot run.
         let function_uids: std::collections::HashSet<u32> =
             self.structure.catalog.values().map(|function| function.uid).collect();
         for (uid, meta) in &self.structure.symbol_table {
-            if meta.occurrences.len() == 1 && !function_uids.contains(uid) {
+            if meta.occurrences.len() == 1
+                && meta.definition_span.file_id == root_id
+                && !function_uids.contains(uid)
+            {
                 self.structure.diagnostics.push(
                     DiagnosticWithContext::new(
                         meta.definition_span.file_id,
