@@ -48,6 +48,10 @@ private theorem countStepConfiguration_mem_of_successful_branch
     (functionEligible :
       countCanExecute program supply function = true)
     (targetId : FunctionId) (targetSupply postSupply : ArtifactSupplyVector)
+    (postSupplyEqual : postSupply =
+      countAfterBranchOutputs
+        (countAfterFunctionInputs program function supply)
+        branch.outputs)
     (targetSupplyEqual : targetSupply = postSupply)
     (readyMember :
       ControlState.ready targetId ∈
@@ -70,7 +74,9 @@ private theorem countStepConfiguration_mem_of_successful_branch
             (countAfterFunctionInputs program function supply)
             outputBranch.outputs, outputBranch) := by
     apply List.mem_map.mpr
-    exact ⟨branch, branchMember, rfl⟩
+    refine ⟨branch, branchMember, ?_⟩
+    exact congrArg (fun marking => (marking, branch))
+      postSupplyEqual.symm
   have flatMapMember :
       ({ control := ControlState.ready targetId,
          supply := targetSupply } : CountConfiguration) ∈
