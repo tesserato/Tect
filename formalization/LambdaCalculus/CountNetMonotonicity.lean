@@ -267,7 +267,7 @@ def initialCountNetConfiguration (program : Program) : CountNetConfiguration :=
 
 theorem initialCountNetConfiguration_supported
     (program : Program) :
-    initialCountNetConfiguration program.phase ∈
+    (initialCountNetConfiguration program).phase ∈
       programCountNetPhaseUniverse program := by
   simp [initialCountNetConfiguration, programCountNetPhaseUniverse]
 
