@@ -103,6 +103,13 @@ Diagnostics for something missing or unfinished carry a stable code
 and a `help:` line saying what to add. `tect check --deny-warnings` also fails
 on warnings, for CI.
 
+### Use cases
+
+`tect cases system.tect` lists the ways the program can end: one shortest path
+to every output branch that nothing follows, successes first, failures marked.
+It is linear in the size of the design, so it stays fast on large ones. The same
+list is in the `use_cases` field of the JSON export.
+
 ### Cost report
 
 `tect cost system.tect` reports how many times functions are applied as the

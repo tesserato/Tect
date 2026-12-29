@@ -1088,3 +1088,31 @@ function Spin Token
     assert!(diagnostic.help.unwrap().contains("intended"));
 }
 
+#[test]
+fn use_cases_list_each_way_the_program_ends_with_failures_marked() {
+    let workspace = analyze_files("use-cases", &[("root.tect", "\
+variable Input
+variable Parsed
+variable Report
+error BadInput
+function main Input
+    > Input
+function Parse Input
+    > Parsed
+    | BadInput
+function Publish Parsed
+    > Report
+")], "root.tect");
+    let mut flow = Flow::new(true);
+    let graph = flow.simulate(&workspace.structure);
+    let summary: Vec<_> = graph.use_cases.iter()
+        .map(|case| (case.steps.join(">"), case.outputs.join(","), case.is_failure))
+        .collect();
+    assert_eq!(summary, [
+        ("main>Parse".to_string(), "BadInput".to_string(), true),
+        ("main>Parse>Publish".to_string(), "Report".to_string(), false),
+    ]);
+    let text = crate::models::GraphUseCase::render_list(&graph.use_cases);
+    assert!(text.starts_with("1. Publish — ends with Report"), "{text}");
+}
+

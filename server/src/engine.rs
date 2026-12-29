@@ -12,6 +12,7 @@ use crate::invocation::{
     LogicalInvocationId,
 };
 use crate::cost::{self, Cost, CostGraph, Polynomial, Symbol};
+use crate::usecases;
 use crate::expansion::{estimate_collection_expansions, ExpansionEstimate, SizeVariable};
 use crate::models::*;
 use crate::state::{MergeKey, MergePolicy, StateKey};
@@ -500,6 +501,7 @@ pub struct Flow {
     /// Functions that follow each executed output branch, as explored.
     function_branches: BTreeMap<(u32, usize), BTreeSet<u32>>,
     cost: Option<GraphCost>,
+    use_cases: Vec<GraphUseCase>,
     /// Complexity counters collected during the most recent simulation.
     pub metrics: FlowMetrics,
     /// Expansion groups derived during abstract path analysis.
@@ -526,6 +528,7 @@ impl Flow {
             merge_policy: MergePolicy::default(),
             function_branches: BTreeMap::new(),
             cost: None,
+            use_cases: Vec::new(),
             metrics: FlowMetrics::default(),
             expansion_groups: Vec::new(),
             logical_invocations: Vec::new(),
@@ -579,6 +582,7 @@ impl Flow {
         self.pools.clear();
         self.function_branches.clear();
         self.cost = None;
+        self.use_cases.clear();
         self.diagnostics.clear();
         self.status = FlowStatus::Complete;
         self.metrics = FlowMetrics::default();
@@ -945,10 +949,31 @@ impl Flow {
             self.nodes.push(fatal_node);
         }
         self.cost = Some(self.cost_report(structure, entry.uid));
+        self.use_cases = self.use_case_list(structure, entry.uid);
         self.finish_graph()
     }
 
     /// Bounds the applications of functions, per program and per output branch.
+    fn use_case_list(&self, structure: &ProgramStructure, entry_uid: u32) -> Vec<GraphUseCase> {
+        let functions: HashMap<u32, &Arc<Function>> = structure.catalog.values()
+            .map(|function| (function.uid, function))
+            .collect();
+        usecases::shortest_paths(&self.function_branches, entry_uid).into_iter()
+            .filter_map(|path| {
+                let last = functions.get(path.functions.last()?)?;
+                let produced = last.produces.get(path.branch_index)?;
+                Some(GraphUseCase {
+                    steps: path.functions.iter()
+                        .filter_map(|uid| functions.get(uid).map(|function| function.name.clone()))
+                        .collect(),
+                    final_branch_index: path.branch_index,
+                    outputs: produced.iter().map(|token| token.kind.name().to_string()).collect(),
+                    is_failure: produced.iter().any(|token| matches!(token.kind, Kind::Error(_))),
+                })
+            })
+            .collect()
+    }
+
     fn cost_report(&self, structure: &ProgramStructure, entry_uid: u32) -> GraphCost {
         let mut unresolved_functions = Vec::new();
         let applications = structure.catalog.values().map(|function| {
@@ -1340,6 +1365,7 @@ impl Flow {
             logical_invocations: self.logical_invocations.clone(),
             expansion_groups: self.expansion_groups.clone(),
             cost: self.cost.clone(),
+            use_cases: self.use_cases.clone(),
             complexity: Some(GraphComplexity {
                 static_function_nodes: self.metrics.static_nodes,
                 static_dependency_edges: self.metrics.static_edges,

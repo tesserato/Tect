@@ -21,6 +21,7 @@ mod lsp;
 mod models;
 mod source_manager;
 mod state;
+mod usecases;
 
 #[cfg(test)]
 mod tests;
@@ -148,6 +149,13 @@ enum Commands {
         input: PathBuf,
     },
 
+    /// List the ways the program can end, each with a shortest path to it.
+    Cases {
+        /// Input .tect file
+        #[arg(value_name = "INPUT")]
+        input: PathBuf,
+    },
+
     /// Start the Language Server (LSP).
     ///
     /// Used by editor integrations (VS Code, Neovim, etc.)
@@ -181,6 +189,7 @@ async fn main() -> Result<()> {
         Commands::Check { input, deny_warnings } =>
             handle_check(input, deny_warnings, merge_policy),
         Commands::Cost { input } => handle_cost(input, merge_policy),
+        Commands::Cases { input } => handle_cases(input, merge_policy),
         Commands::Serve => handle_serve().await,
     }
 }
@@ -310,6 +319,28 @@ fn handle_fmt(input: PathBuf, output: Option<PathBuf>) -> Result<()> {
             std::process::exit(1);
         }
     }
+}
+
+fn handle_cases(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
+    let content = fs::read_to_string(&input).context("Failed to read input file")?;
+    let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
+    let root_uri =
+        Url::from_file_path(abs_path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
+
+    let mut workspace = analyzer::Workspace::new();
+    workspace.analyze(root_uri, Some(content));
+
+    let mut flow = engine::Flow::new(true).with_merge_policy(merge_policy);
+    let graph = flow.simulate(&workspace.structure);
+    if graph.use_cases.is_empty() {
+        eprintln!(
+            "{} No use cases: the entry point could not be analyzed. Run `tect check` first.",
+            "Failure:".red().bold()
+        );
+        std::process::exit(1);
+    }
+    print!("{}", models::GraphUseCase::render_list(&graph.use_cases));
+    Ok(())
 }
 
 fn handle_cost(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {

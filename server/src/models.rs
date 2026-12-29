@@ -574,6 +574,9 @@ pub struct Graph {
     /// Growth of function applications with collection sizes, when the entry point ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<GraphCost>,
+    /// One shortest path to each way the program can end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub use_cases: Vec<GraphUseCase>,
 }
 
 /// A collection size that the cost bounds are expressed in.
@@ -585,6 +588,39 @@ pub struct GraphSizeVariable {
     pub producer_uid: u32,
     pub branch_index: usize,
     pub artifact_uid: u32,
+}
+
+/// One way the program can end, with a shortest path that reaches it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GraphUseCase {
+    /// Functions from the entry point to the one that ends the run.
+    pub steps: Vec<String>,
+    pub final_branch_index: usize,
+    /// What the final branch outputs.
+    pub outputs: Vec<String>,
+    /// True when the final branch outputs an error.
+    pub is_failure: bool,
+}
+
+impl GraphUseCase {
+    /// A plain-text list, success paths first.
+    pub fn render_list(cases: &[GraphUseCase]) -> String {
+        let mut ordered: Vec<&GraphUseCase> = cases.iter().collect();
+        ordered.sort_by_key(|case| (case.is_failure, case.steps.len()));
+        let mut text = String::new();
+        for (index, case) in ordered.iter().enumerate() {
+            let outcome = if case.outputs.is_empty() { "nothing".to_string() } else { case.outputs.join(", ") };
+            text.push_str(&format!(
+                "{}. {} — ends with {}{}\n   {}\n",
+                index + 1,
+                case.steps.last().map(String::as_str).unwrap_or(""),
+                outcome,
+                if case.is_failure { " (failure)" } else { "" },
+                case.steps.join(" -> "),
+            ));
+        }
+        text
+    }
 }
 
 /// A bound on function applications.
