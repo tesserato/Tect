@@ -3,7 +3,7 @@ use clap::{Parser as ClapParser, Subcommand};
 use colored::Colorize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tower_lsp::lsp_types::{DiagnosticSeverity, Url};
 use tower_lsp::{LspService, Server};
@@ -249,14 +249,8 @@ fn handle_build(
     collection_sizes: Vec<String>,
     merge_policy: state::MergePolicy,
 ) -> Result<()> {
-    let content = fs::read_to_string(&input).context("Failed to read input file")?;
-    let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
-    let root_uri =
-        Url::from_file_path(abs_path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
-
     // 1. Analyze: Parse and resolve the project structure
-    let mut workspace = analyzer::Workspace::new();
-    workspace.analyze(root_uri, Some(content));
+    let workspace = analyze_input(&input)?;
 
     // 2. Simulate: Run the flow engine to determine graph edges and complexity
     let cardinalities = parse_collection_sizes(&collection_sizes, &workspace.structure)?;
@@ -322,14 +316,19 @@ fn handle_fmt(input: PathBuf, output: Option<PathBuf>) -> Result<()> {
     }
 }
 
-fn handle_cases(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
-    let content = fs::read_to_string(&input).context("Failed to read input file")?;
-    let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
+/// Reads and analyzes the design in `input`, following its imports.
+fn analyze_input(input: &Path) -> Result<analyzer::Workspace> {
+    let content = fs::read_to_string(input).context("Failed to read input file")?;
+    let abs_path = fs::canonicalize(input).unwrap_or_else(|_| input.to_path_buf());
     let root_uri =
         Url::from_file_path(abs_path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
-
     let mut workspace = analyzer::Workspace::new();
     workspace.analyze(root_uri, Some(content));
+    Ok(workspace)
+}
+
+fn handle_cases(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
+    let workspace = analyze_input(&input)?;
 
     let mut flow = engine::Flow::new(true).with_merge_policy(merge_policy);
     let graph = flow.simulate(&workspace.structure);
@@ -345,13 +344,7 @@ fn handle_cases(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> 
 }
 
 fn handle_cost(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
-    let content = fs::read_to_string(&input).context("Failed to read input file")?;
-    let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
-    let root_uri =
-        Url::from_file_path(abs_path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
-
-    let mut workspace = analyzer::Workspace::new();
-    workspace.analyze(root_uri, Some(content));
+    let workspace = analyze_input(&input)?;
 
     let mut flow = engine::Flow::new(true).with_merge_policy(merge_policy);
     let graph = flow.simulate(&workspace.structure);
@@ -375,13 +368,7 @@ fn handle_check(
     deny_warnings: bool,
     merge_policy: state::MergePolicy,
 ) -> Result<()> {
-    let content = fs::read_to_string(&input).context("Failed to read input file")?;
-    let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
-    let root_uri =
-        Url::from_file_path(abs_path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
-
-    let mut workspace = analyzer::Workspace::new();
-    workspace.analyze(root_uri, Some(content));
+    let mut workspace = analyze_input(&input)?;
 
     // Run engine only if no fatal parsing errors to avoid cascading noise
     let has_fatal = workspace
