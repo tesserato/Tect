@@ -221,4 +221,81 @@ theorem freshSubstitutionName_is_fresh
       allNames body ++ allNames replacement ++ [name, parameter] := by
   exact freshName_is_fresh _
 
+
+/-- Lambda terms with bound-variable names removed. -/
+inductive AlphaTerm where
+  | bound (index : Nat)
+  | free (name : Nat)
+  | lam (body : AlphaTerm)
+  | app (function argument : AlphaTerm)
+  deriving DecidableEq, Repr
+
+/--
+Find the nearest enclosing binder for a name. The result is its de Bruijn
+index, counting from the innermost binder.
+-/
+def boundIndex? (name : Nat) : List Nat → Option Nat
+  | [] => none
+  | parameter :: enclosing =>
+      if name == parameter then
+        some 0
+      else
+        (boundIndex? name enclosing).map Nat.succ
+
+/-- Convert a named term to its alpha-normal representation. -/
+def alphaNormalize (environment : List Nat) : LambdaTerm → AlphaTerm
+  | .var name =>
+      match boundIndex? name environment with
+      | some index => .bound index
+      | none => .free name
+  | .lam parameter body =>
+      .lam (alphaNormalize (parameter :: environment) body)
+  | .app function argument =>
+      .app (alphaNormalize environment function)
+        (alphaNormalize environment argument)
+
+/-- Two named terms are alpha-equivalent when their bound-name-free forms agree. -/
+def AlphaEquivalent (left right : LambdaTerm) : Prop :=
+  alphaNormalize [] left = alphaNormalize [] right
+
+/-- Alpha-equivalence ignores a consistent change to a lambda binder name. -/
+theorem alpha_equivalent_renamed_identity :
+    AlphaEquivalent (.lam 0 (.var 0)) (.lam 42 (.var 42)) := by
+  rfl
+
+/-- Alpha-equivalence also respects renamed binders beneath nested abstractions. -/
+theorem alpha_equivalent_renamed_nested_binders :
+    AlphaEquivalent
+      (.lam 0 (.lam 1 (.app (.var 0) (.var 1))))
+      (.lam 42 (.lam 99 (.app (.var 42) (.var 99)))) := by
+  rfl
+
+/--
+Alpha-normalization distinguishes a variable bound by an outer abstraction
+from one bound by the immediately enclosing abstraction.
+-/
+theorem alpha_normalization_distinguishes_shadowing :
+    alphaNormalize [] (.lam 0 (.lam 1 (.var 0))) ≠
+      alphaNormalize [] (.lam 0 (.lam 1 (.var 1))) := by
+  decide
+
+/-- Alpha-equivalence is reflexive. -/
+theorem AlphaEquivalent.refl (term : LambdaTerm) :
+    AlphaEquivalent term term := by
+  rfl
+
+/-- Alpha-equivalence is symmetric. -/
+theorem AlphaEquivalent.symm
+    {left right : LambdaTerm} (equivalent : AlphaEquivalent left right) :
+    AlphaEquivalent right left :=
+  equivalent.symm
+
+/-- Alpha-equivalence is transitive. -/
+theorem AlphaEquivalent.trans
+    {first second third : LambdaTerm}
+    (firstSecond : AlphaEquivalent first second)
+    (secondThird : AlphaEquivalent second third) :
+    AlphaEquivalent first third :=
+  firstSecond.trans secondThird
+
 end Tect.Universality
