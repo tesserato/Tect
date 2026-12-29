@@ -168,4 +168,64 @@ theorem countCanExecute_not_exact_zero_test
         program function lower upper supplyOrder enabled)
     artifact
 
+/--
+Adding available artifact occurrences cannot disable an already-enabled
+inferred continuation. The theorem concerns ready destinations; the special
+completed marker is used only when there are no eligible destinations.
+-/
+theorem countContinue_ready_member_monotone
+    (program : Program) (branch : OutputBranch)
+    (lower upper : ArtifactSupplyVector)
+    (supplyOrder : ArtifactSupplyLE lower upper)
+    (functionId : FunctionId)
+    (enabled :
+      ControlState.ready functionId ∈
+        countContinueFromBranch program lower branch) :
+    ControlState.ready functionId ∈
+      countContinueFromBranch program upper branch := by
+  cases next : branch.next with
+  | some target =>
+      simp [countContinueFromBranch, next] at enabled ⊢
+  | none =>
+      let lowerDestinations := program.functions.filter (fun candidate =>
+        hasDataDependency branch candidate &&
+          countCanExecute program lower candidate)
+      let upperDestinations := program.functions.filter (fun candidate =>
+        hasDataDependency branch candidate &&
+          countCanExecute program upper candidate)
+      by_cases lowerEmpty : lowerDestinations = []
+      · simp [countContinueFromBranch, next, lowerDestinations,
+          lowerEmpty] at enabled
+      · have mappedMember :
+            ControlState.ready functionId ∈
+              lowerDestinations.map (fun candidate =>
+                ControlState.ready candidate.id) := by
+          simpa [countContinueFromBranch, next, lowerDestinations,
+            lowerEmpty] using enabled
+        rcases List.mem_map.mp mappedMember with
+          ⟨candidate, candidateMember, candidateControlEqual⟩
+        have candidateFiltered :=
+          List.mem_filter.mp candidateMember
+        have candidatePredicates :=
+          Bool.and_eq_true.mp candidateFiltered.2
+        have candidateEnabledUpper :=
+          countCanExecute_monotone program candidate lower upper
+            supplyOrder candidatePredicates.2
+        have candidateUpperMember :
+            candidate ∈ upperDestinations := by
+          apply List.mem_filter.mpr
+          refine ⟨candidateFiltered.1, ?_⟩
+          simp [upperDestinations, candidatePredicates.1,
+            candidateEnabledUpper]
+        have upperNonempty : upperDestinations ≠ [] :=
+          List.ne_nil_of_mem candidateUpperMember
+        have upperMappedMember :
+            ControlState.ready functionId ∈
+              upperDestinations.map (fun candidate =>
+                ControlState.ready candidate.id) := by
+          apply List.mem_map.mpr
+          exact ⟨candidate, candidateUpperMember, candidateControlEqual⟩
+        simpa [countContinueFromBranch, next, upperDestinations,
+          upperNonempty] using upperMappedMember
+
 end Tect.Universality
