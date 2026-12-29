@@ -548,4 +548,48 @@ theorem explicitDispatchCountNetArc_vectors_supported
   constructor <;> intro artifact notInUniverse <;>
     simp [explicitDispatchCountNetArc]
 
+/--
+Every transition in the complete static catalogue has its input and output
+vectors supported by the same finite program artifact universe.
+-/
+theorem programCountNetArcCatalog_vectors_supported
+    (program : Program) (arc : CountNetArc)
+    (member : arc ∈ programCountNetArcCatalog program) :
+    ArtifactSupplySupported arc.transition.input
+        (programArtifactUniverse program) ∧
+      ArtifactSupplySupported arc.transition.output
+        (programArtifactUniverse program) := by
+  unfold programCountNetArcCatalog at member
+  rcases List.mem_flatMap.mp member with
+    ⟨function, functionMember, innerMember⟩
+  rcases List.mem_append.mp innerMember with invocationMember | branchDispatchMember
+  · rcases List.mem_map.mp invocationMember with
+      ⟨branch, branchMember, arcEquality⟩
+    cases arcEquality
+    exact functionBranchCountNetArc_vectors_supported
+      program function functionMember branch branchMember
+  · rcases List.mem_flatMap.mp branchDispatchMember with
+      ⟨branch, branchMember, dispatchMember⟩
+    rcases List.mem_append.mp dispatchMember with
+      explicitMember | inferredMember
+    · cases next : branch.next with
+      | none =>
+          simp [explicitDispatchCountNetArcs, next] at explicitMember
+      | some target =>
+          have arcEquality :
+              arc = explicitDispatchCountNetArc branch target := by
+            simpa [explicitDispatchCountNetArcs, next] using explicitMember
+          cases arcEquality
+          exact explicitDispatchCountNetArc_vectors_supported
+            program branch target
+    · cases next : branch.next with
+      | some target =>
+          simp [inferredDispatchCountNetArcs, next] at inferredMember
+      | none =>
+          rcases List.mem_map.mp inferredMember with
+            ⟨candidate, candidateMember, arcEquality⟩
+          cases arcEquality
+          exact inferredDispatchCountNetArc_vectors_supported
+            program branch candidate candidateMember
+
 end Tect.Universality
