@@ -16,9 +16,11 @@ that model, not about a hypothetical extension.
 free-variable and name collection, capture-avoiding substitution, and
 compatible beta reduction (including reduction beneath abstractions and in
 either side of an application). The examples cover identity, constant
-functions, higher-order application, capture avoidance, and shadowing.
-These examples do not establish general substitution metatheory, confluence,
-normalization, or computational universality.
+functions, higher-order application, capture avoidance, and shadowing. A
+general theorem also establishes the substitution identity law: substituting
+a variable for itself leaves every term unchanged. The development still
+does not establish the full substitution metatheory, confluence, normalization,
+or computational universality.
 
 ## Relevant Tect semantics
 
@@ -99,7 +101,9 @@ special constant reuse rule.
 ## Token representation and observational limits
 
 The `TokenRepresentationBoundary.lean` theorems establish that changing
-contract occurrence IDs cannot change matching for any input contract. The
+contract occurrence IDs cannot change matching for any input contract, and
+that matching is equivariant under any injective relabelling of runtime IDs
+when the pool and used-ID set are relabelled consistently. The
 matcher reads each requirement's artifact and cardinality, but never its
 declared occurrence ID.
 
@@ -112,10 +116,20 @@ question.
 This does not mean occurrence IDs and cardinalities are globally irrelevant.
 For multiple requirements, used occurrence IDs enforce distinct matches.
 For a unitary requirement matched against a collection token, cardinality
-triggers expansion. Those mechanisms are resource/control metadata, however,
-not a general data channel: the matcher has no operation that compares an
-occurrence ID with a numeric value encoded in a lambda term, nor does it
-compare two arbitrary occurrence IDs for equality as a term-level operation.
+triggers expansion.
+
+The new `matchInputs_runtime_id_renaming_equivariant` theorem strengthens the
+boundary: any injective renaming of runtime occurrence IDs, applied consistently
+to the available pool and per-match used-ID set, leaves matching unchanged
+modulo the same renaming of the residual pool and constant-use result. Thus
+the matcher cannot observe the absolute numeric labels of occurrence IDs;
+it observes only their equality/distinctness relationships during one match.
+
+This is deliberately not a theorem about the complete execution relation.
+Fresh output allocation uses `nextTokenIdAfter`, which computes a numeric
+maximum and then allocates successive IDs. An arbitrary injective renaming
+need not preserve that numeric operation. The theorem therefore isolates the
+matching layer rather than overstates full execution invariance.
 
 The result is not an impossibility theorem for graph encodings. Static graph
 topology can encode finite structure, and repeated token occurrences can
@@ -169,8 +183,9 @@ every indirect encoding.
 
 ## Remaining proof obligations
 
-1. Prove general substitution properties: identity, freshness, composition,
-   and preservation of free variables.
+1. Prove the remaining general substitution properties: freshness,
+   composition, and preservation of free variables. The identity law is now
+   proved for all terms.
 2. Add alpha-equivalence and prove beta reduction is independent of binder
    naming.
 3. Define a concrete representation of arbitrary lambda terms, including
@@ -184,6 +199,19 @@ every indirect encoding.
    computation.
 8. If no encoding can be defined, formalize a restricted encoding class and
    prove impossibility for that class.
+
+## Current result and next boundary
+
+The results now rule out using the *absolute numeric value* of a runtime
+occurrence ID as a discriminator inside input matching. They do not rule out
+encodings that use list order, artifact categories, multiplicity, static graph
+topology, or a more elaborate invariant. In particular, the remaining question
+is whether these structures can encode dynamically nested term structure and
+environment lookup, rather than only fixed graph structure and bounded
+occurrence requirements.
+
+Any negative conclusion must characterize the encoding class precisely. The
+renaming theorem alone is not an impossibility proof.
 
 ## Acceptance boundary
 

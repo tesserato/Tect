@@ -53,10 +53,15 @@ The Lean project uses the standard library only.
   occurrence multiplicity, including the non-reuse of a constant occurrence
   within one input match.
 - `LambdaCalculus/TokenRepresentationBoundary.lean`: proved limits on token
-  metadata: contract occurrence IDs do not affect matching, while runtime
-  IDs/cardinalities do not affect single-input eligibility.
+  metadata: contract IDs do not affect matching; single-input eligibility
+  ignores runtime ID/cardinality; and the matcher is equivariant under
+  injective runtime-ID relabelling.
 - `LambdaCalculus/FEASIBILITY.md`: scope, findings, and open proof obligations
   for encoding lambda calculus using the existing Tect model.
+
+The lambda-calculus definition also proves the substitution identity law for
+all terms. These results are local semantic properties, not a complete
+substitution metatheory or an encoding of lambda evaluation.
 
 The feasibility document distinguishes local matcher properties from a full
 lambda evaluator. It does not claim that Tect is computationally universal or
