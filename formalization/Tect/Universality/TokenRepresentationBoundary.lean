@@ -24,7 +24,7 @@ theorem single_requirement_match_success_iff
       · simp [matchInputs, matches, artifactKind?, ih]
 
 /--
-Changing the contract occurrence ID cannot change whether a single
+Changing a contract occurrence ID cannot change whether a single
 requirement is satisfiable. Contract IDs are declaration-slot identifiers,
 not values matched against runtime occurrence IDs.
 -/
@@ -48,5 +48,23 @@ theorem single_requirement_ignores_runtime_metadata
         (available.map (fun token =>
           { token with id := token.id + 17, cardinality := .collection })) []).isSome := by
   simp [single_requirement_match_success_iff]
+
+/--
+For any input contract, changing the IDs written on its requirement tokens
+does not change matching. The matcher reads each requirement's artifact and
+cardinality, but never its declared occurrence ID.
+-/
+theorem contract_occurrence_ids_do_not_affect_matching
+    (program : Program) (requirements : List Token)
+    (available : List Token) (used : List TokenId) :
+    matchInputs program requirements available used =
+      matchInputs program
+        (requirements.map (fun token => { token with id := token.id + 1 }))
+        available used := by
+  induction requirements generalizing available used with
+  | nil =>
+      rfl
+  | cons required remaining ih =>
+      simp [matchInputs, ih]
 
 end Tect.Universality

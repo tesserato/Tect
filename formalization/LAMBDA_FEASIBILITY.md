@@ -98,12 +98,16 @@ special constant reuse rule.
 
 ## Token representation and observational limits
 
-The `TokenRepresentationBoundary.lean` theorems establish a narrow but
-useful limit. For a single input requirement, matching succeeds exactly when
-the pool contains at least one token with the required artifact and that
-artifact has a declaration. The matcher does not inspect the contract token's
-occurrence ID or the candidate runtime token's occurrence ID or cardinality
-when deciding this single-input eligibility question.
+The `TokenRepresentationBoundary.lean` theorems establish that changing
+contract occurrence IDs cannot change matching for any input contract. The
+matcher reads each requirement's artifact and cardinality, but never its
+declared occurrence ID.
+
+For a single input requirement, matching succeeds exactly when the pool
+contains at least one token with the required artifact and that artifact has
+a declaration. The matcher does not inspect the candidate runtime token's
+occurrence ID or cardinality when deciding this single-input eligibility
+question.
 
 This does not mean occurrence IDs and cardinalities are globally irrelevant.
 For multiple requirements, used occurrence IDs enforce distinct matches.
@@ -156,8 +160,8 @@ The current results identify five concrete properties:
 3. Input contracts do not directly express negative requirements.
 4. Token occurrence multiplicity and identity constrain how repeated
    requirements can be satisfied.
-5. A single input requirement cannot inspect token IDs or cardinality as
-   data-dependent values; it observes artifact presence and declaration.
+5. Contract occurrence IDs are ignored by matching; runtime token metadata
+   cannot affect eligibility for a single input requirement.
 
 No unrestricted impossibility theorem is claimed. The current results
 establish neither computational universality of Tect nor the impossibility of

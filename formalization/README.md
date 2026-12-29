@@ -45,9 +45,9 @@ The Lean project uses the standard library only.
 - `Tect/Universality/TokenMultiplicityBoundary.lean`: checked examples of
   occurrence multiplicity, including the non-reuse of a constant occurrence
   within one input match.
-- `Tect/Universality/TokenRepresentationBoundary.lean`: proved limit on what
-  a single input requirement can observe: runtime IDs and cardinalities do not
-  affect its eligibility.
+- `Tect/Universality/TokenRepresentationBoundary.lean`: proved limits on
+  token metadata: contract occurrence IDs never affect matching, while
+  runtime IDs/cardinalities do not affect single-input eligibility.
 - `LAMBDA_FEASIBILITY.md`: scope and findings of the attempt to encode
   lambda calculus using the existing Tect model.
 - `Tect.lean`: public import entry point.
@@ -108,13 +108,14 @@ must be absent”. Token multiplicity is also significant: one runtime
 occurrence cannot satisfy two repeated requirements, and even a constant
 occurrence cannot be reused within one match because its ID is marked used.
 
-The representation boundary proofs further show that, for a single required
-input, eligibility depends only on whether an available token has the required
-artifact and whether that artifact is declared. Contract occurrence IDs and
-runtime occurrence IDs/cardinalities do not act as data values in this
-one-input eligibility test. This does not generalize to arbitrary multi-input
-contracts: occurrence IDs enforce distinctness across requirements, and
-cardinality can trigger collection expansion.
+The representation boundary proofs establish that contract occurrence IDs
+never affect matching, for contracts of any size. For a single required input,
+eligibility depends only on whether the pool contains a token with the
+required artifact and whether that artifact is declared. Runtime occurrence
+IDs and cardinalities do not affect that single-input eligibility test. This
+does not generalize to arbitrary multi-input contracts: runtime occurrence
+IDs enforce distinctness across requirements, and cardinality can trigger
+collection expansion.
 
 These facts constrain possible encodings of environments and variable
 occurrences. Any representation based on token multiplicity must respect
