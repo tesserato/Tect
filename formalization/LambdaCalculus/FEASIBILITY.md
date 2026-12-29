@@ -494,9 +494,10 @@ or alpha-equivalence compatibility theorem.
 `BetaProperties.lean` lifts substitution's free-variable containment
 result through compatible beta reduction. Every free variable in a reduct
 must occur somewhere in the source term's syntax, including as a binder
-name. The theorem is a conservative name-generation invariant; it does not
-yet prove the stronger theorem that beta reduction preserves or decreases
-the exact set of free variables.
+name. The file now also proves `Beta.freeVariables_subset`: every free variable
+in a beta reduct was already free in the source term. The contraction case
+uses the exact substitution equation; the application and abstraction cases
+lift the result through compatible reduction contexts.
 
 ## Exact suffix-append behavior of matching
 

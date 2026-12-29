@@ -135,9 +135,8 @@ requires a concrete representation and a beta-step simulation theorem.
   substituted name) or occurs free in the replacement.
 
 - `LambdaCalculus/BetaProperties.lean`: proves that compatible beta
-  reduction cannot introduce a free variable name absent from the source
-  term's syntax. This is intentionally weaker than preservation of the
-  source's free-variable set.
+  reduction cannot increase the set of free variables. The root contraction
+  case follows from the exact free-variable equation for substitution.
 
 - `matchInputs_append_preserves_result` in
   `LambdaCalculus/TokenMonotonicityBoundary.lean` proves that appending a

@@ -89,4 +89,58 @@ theorem Beta.freeVariables_mem_source_allNames
       exact List.mem_cons_of_mem parameter
         (inductionHypothesis variable innerMember)
 
+/--
+Compatible beta reduction cannot introduce a free variable that was not
+already free in the source term. The root contraction case uses the exact
+free-variable equation for capture-avoiding substitution.
+-/
+theorem Beta.freeVariables_subset
+    {source target : LambdaTerm} (reduction : Beta source target)
+    (variable : Nat)
+    (member : variable ∈ freeVariables target) :
+    variable ∈ freeVariables source := by
+  induction reduction generalizing variable with
+  | contract =>
+      change variable ∈
+        freeVariables (.lam parameter body) ++ freeVariables argument at member
+      rcases (substitute_free_variables_iff
+          parameter argument body variable).mp member with
+        | inl ⟨bodyMember, variableNeParameter⟩ =>
+            have lambdaMember :
+                variable ∈ freeVariables (.lam parameter body) :=
+              List.mem_filter.mpr
+                ⟨by simpa using variableNeParameter, bodyMember⟩
+            exact List.mem_append.mpr (Or.inl lambdaMember)
+        | inr ⟨argumentMember, _⟩ =>
+            exact List.mem_append.mpr (Or.inr argumentMember)
+  | applicationFunction inner inductionHypothesis =>
+      change variable ∈
+        freeVariables function' ++ freeVariables argument at member
+      rcases List.mem_append.mp member with
+        functionMember | argumentMember
+      · change variable ∈ freeVariables function ++ freeVariables argument
+        exact List.mem_append.mpr
+          (Or.inl (inductionHypothesis variable functionMember))
+      · change variable ∈ freeVariables function ++ freeVariables argument
+        exact List.mem_append.mpr (Or.inr argumentMember)
+  | applicationArgument inner inductionHypothesis =>
+      change variable ∈
+        freeVariables function ++ freeVariables argument' at member
+      rcases List.mem_append.mp member with
+        functionMember | argumentMember
+      · change variable ∈ freeVariables function ++ freeVariables argument
+        exact List.mem_append.mpr (Or.inl functionMember)
+      · change variable ∈ freeVariables function ++ freeVariables argument
+        exact List.mem_append.mpr
+          (Or.inr (inductionHypothesis variable argumentMember))
+  | abstraction inner inductionHypothesis =>
+      have bodyMember :
+          variable ∈ (freeVariables body').filter
+            (fun name => name != parameter) := by
+        simpa [freeVariables] using member
+      rcases List.mem_filter.mp bodyMember with
+        ⟨notParameter, innerMember⟩
+      exact List.mem_filter.mpr
+        ⟨notParameter, inductionHypothesis variable innerMember⟩
+
 end Tect.Universality
