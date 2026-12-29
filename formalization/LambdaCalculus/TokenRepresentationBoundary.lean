@@ -914,4 +914,70 @@ theorem executeFunction_preserves_execution_projection
             leftAfterMatch, rightAfterMatch, outputBranches,
             SameOptionalBranchSuccessorProjection] using successorsEquivalent
 
+
+/-- Configuration states related by the execution projection. -/
+def SameConfigurationProjection
+    (left right : Configuration) : Prop :=
+  left.control = right.control ∧
+    SameExecutionProjection left.state right.state
+
+private theorem mapReadyConfigurations_same_projection
+    (functions : List FunctionDefinition)
+    (left right : State)
+    (same : SameExecutionProjection left right) :
+    List.Forall₂ SameConfigurationProjection
+      (functions.map fun function =>
+        ({ control := ControlState.ready function.id, state := left } : Configuration))
+      (functions.map fun function =>
+        ({ control := ControlState.ready function.id, state := right } : Configuration)) := by
+  induction functions with
+  | nil =>
+      simp
+  | cons function rest inductionHypothesis =>
+      simp only [List.map_cons]
+      constructor
+      · exact ⟨rfl, same⟩
+      · exact inductionHypothesis
+
+/--
+Continuation selection preserves the execution projection. Corresponding
+successor configurations have the same control target and equivalent
+per-artifact pools, even though their global token interleavings may differ.
+-/
+theorem continueFromBranch_preserves_configuration_projection
+    (program : Program) (left right : State) (branch : OutputBranch)
+    (same : SameExecutionProjection left right) :
+    List.Forall₂ SameConfigurationProjection
+      (continueFromBranch program left branch)
+      (continueFromBranch program right branch) := by
+  cases next : branch.next with
+  | some target =>
+      simp [continueFromBranch, next, SameConfigurationProjection,
+        SameExecutionProjection, same]
+  | none =>
+      let leftDestinations := program.functions.filter (fun candidate =>
+        hasDataDependency branch candidate &&
+          canExecute program left candidate)
+      let rightDestinations := program.functions.filter (fun candidate =>
+        hasDataDependency branch candidate &&
+          canExecute program right candidate)
+      have destinationsEqual : leftDestinations = rightDestinations := by
+        dsimp [leftDestinations, rightDestinations]
+        apply List.filter_congr
+        intro candidate _
+        rw [canExecute_artifact_interleaving_invariant
+          program left right candidate same.2]
+      by_cases empty : leftDestinations.isEmpty
+      · have rightEmpty : rightDestinations.isEmpty := by
+          simpa [destinationsEqual] using empty
+        simp [continueFromBranch, next, leftDestinations,
+          rightDestinations, empty, rightEmpty,
+          SameConfigurationProjection, SameExecutionProjection, same]
+      · have rightNonempty : ¬ rightDestinations.isEmpty := by
+          simpa [destinationsEqual] using empty
+        simp [continueFromBranch, next, leftDestinations,
+          rightDestinations, empty, rightNonempty]
+        exact mapReadyConfigurations_same_projection
+          leftDestinations left right same
+
 end Tect.Universality
