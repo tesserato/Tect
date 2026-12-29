@@ -94,4 +94,4 @@ Prints:
 
 Keep generated bodies obviously unfinished (`todo!()`, `panic("todo")`, `raise
 NotImplementedError`), since Tect never touches the code after it is written. The
-`tect-gen-rust` crate is about 250 lines, including tests.
+`tect-gen-rust` crate is a few hundred lines, tests included.
