@@ -443,11 +443,13 @@ preservation from a valid seed; it does not claim that every possible
 `State` is valid, nor that the Rust frontend/runtime has been refined to
 these invariants.
 
-This is the foundation for the next abstraction: under unique occurrence
-IDs, a match-local used-ID set prevents constant reuse while consumable
-occurrences are erased, so each requirement effectively spends one distinct
-occurrence of its artifact. A count-based characterization of matching
-must still be proved; it is not assumed here.
+This uniqueness invariant now supports a checked multi-input count
+characterization in `TokenCountBoundary.lean`. With globally unique runtime
+occurrence IDs, every selected requirement spends exactly one occurrence of
+its artifact, including constants that remain physically in the pool but are
+excluded from later matching by the used-ID set. The invariant is preserved
+from a valid entry seed, although arbitrary hand-constructed states are not
+required to satisfy it by `Program.WellFormed`.
 
 ## Exact artifact-absence guard obstruction
 
@@ -600,17 +602,35 @@ source compatibility result. A theorem for arbitrary alpha-equivalent source
 terms, without requiring the same single-binder-renaming presentation, is
 still outstanding.
 
-## Count-based matcher abstraction: single-input base case
+## Count-based matcher abstraction: multi-input characterization
 
-`TokenCountBoundary.lean` introduces `artifactOccurrenceCount`, together
-with supply and demand aliases. The checked theorem
-`single_requirement_match_iff_count_capacity` states that a single input
-requirement succeeds exactly when the available pool supplies at least one
-occurrence of its artifact and that artifact is declared.
+`TokenCountBoundary.lean` defines `artifactOccurrenceCount`,
+`artifactSupply`, and `artifactDemand`. It proves
+`artifact_supply_decrements_for_selected_unique_id`: when runtime occurrence
+IDs are globally unique, filtering a selected ID decreases exactly one
+artifact's supply count. This captures the matcher's constant rule: constants
+remain in the physical pool, but the used-ID set makes the selected
+occurrence unavailable to later requirements.
 
-The count is invariant under runtime occurrence-ID and cardinality
-reassignment, and the theorem also confirms that a single requirement's
-contract ID and cardinality do not affect its eligibility. This is only the
-base case of the count abstraction. A multi-requirement characterization must
-account for distinct occurrence IDs, constants that remain physically in the
-pool, and the matcher’s first-occurrence selection rule.
+The theorem `eligibleArtifactMatch_respects_artifact_supply` proves that,
+under globally unique IDs in both pools, equal per-artifact supply counts
+imply equal multi-input success/failure, independent of concrete IDs and
+token interleaving. The count-only model
+`countBasedArtifactMatch` is then shown equivalent to the concrete
+first-match matcher, and
+`countBasedArtifactMatch_iff_count_capacity` characterizes that model.
+
+The resulting theorem `matchInputs_success_iff_artifact_count_capacity`
+states that, for a pool with globally unique runtime IDs, an arbitrary
+multi-input contract matches exactly when every artifact's demand count is
+at most its supply count and every demanded artifact is declared. Requirement
+IDs and cardinalities do not enter these counts or the success condition.
+
+This is a success/failure characterization only. Within-artifact order can
+still affect which occurrence is selected, the expansion flag, and the
+residual match result when cardinalities differ. The unique-ID assumption is
+substantive: duplicate runtime IDs can cause filtering one selected ID to
+exclude multiple physical tokens, so per-artifact counts alone are then
+insufficient. The current formal well-formedness predicate does not impose
+uniqueness on every possible hand-built state; runtime preservation from a
+valid entry seed is proved separately.

@@ -182,11 +182,10 @@ execution frontier, for every program.
   capture-avoiding substitution preserves a fresh renaming of an enclosing
   binder, under explicit freshness assumptions for the target and replacement. It also proves that substitution for the binder itself commutes with a fresh binder renaming when the replacement is binder-safe, yielding alpha-equivalent root beta-contracta in that capture-free case.
 
-- `LambdaCalculus/TokenCountBoundary.lean`: introduces per-artifact supply
-  and demand counts and proves the single-input capacity characterization.
-  The count ignores occurrence IDs and cardinality. It also proves that
-  multi-input match success is invariant under arbitrary reassignment of
-  contract cardinalities, and that removing a selected runtime ID decreases
-  exactly one artifact's supply when runtime IDs are globally unique. A full
-  multi-input capacity characterization still needs to connect these local
-  decrement facts across the complete contract.
+- `LambdaCalculus/TokenCountBoundary.lean`: proves a multi-input
+  count-capacity characterization. Under globally unique runtime occurrence
+  IDs, match success is determined exactly by per-artifact demand versus
+  supply counts plus artifact declaration. It also proves the local
+  supply-decrement law, cardinality-metadata independence, and invariance of
+  success under changes to concrete IDs and token ordering that preserve
+  artifact counts. Within-artifact order can still affect expansion metadata.
