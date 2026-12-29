@@ -27,7 +27,7 @@ indices. The relation is proved reflexive, symmetric, and transitive. A
 general theorem proves that renaming a binder to a name absent from its body
 preserves alpha-equivalence, including beneath nested abstractions.
 
-The development still does not establish the full substitution metatheory,
+A further restricted result proves that substitution for an abstraction's binder commutes with a fresh renaming of that binder when the replacement is binder-safe for the body. Consequently, the corresponding root beta-contracta are alpha-equivalent in this capture-free case. The development still does not establish the full substitution metatheory,
 confluence, normalization, or computational universality.
 
 ## Relevant Tect semantics

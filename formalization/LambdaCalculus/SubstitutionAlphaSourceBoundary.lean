@@ -292,4 +292,200 @@ theorem substitute_preserves_fresh_binder_alpha_renaming
   exact alpha_equivalent_rename_fresh_binder
     oldName newName (substitute name replacement body) newNotResult
 
+
+/-- Free variables are always names occurring in the term's syntax. -/
+private theorem freeVariable_mem_allNames_local
+    (term : LambdaTerm) (variable : Nat)
+    (member : variable ∈ freeVariables term) :
+    variable ∈ allNames term := by
+  induction term with
+  | var name =>
+      simpa [freeVariables, allNames] using member
+  | lam parameter body inductionHypothesis =>
+      have filteredMember :
+          variable ∈ (freeVariables body).filter
+            (fun name => name != parameter) := by
+        simpa [freeVariables] using member
+      rcases List.mem_filter.mp filteredMember with
+        ⟨_, bodyMember⟩
+      exact List.mem_cons_of_mem parameter
+        (inductionHypothesis bodyMember)
+  | app function argument functionHypothesis argumentHypothesis =>
+      have appMember :
+          variable ∈ freeVariables function ++ freeVariables argument := by
+        simpa [freeVariables] using member
+      rcases List.mem_append.mp appMember with
+        functionMember | argumentMember
+      · exact List.mem_append.mpr
+          (Or.inl (functionHypothesis functionMember))
+      · exact List.mem_append.mpr
+          (Or.inr (argumentHypothesis argumentMember))
+
+/--
+Renaming a free occurrence of the old binder name to a fresh name makes that
+fresh name free in the renamed term.
+-/
+private theorem freeVariable_mem_renameBound_target
+    (oldName newName : Nat) (term : LambdaTerm)
+    (fresh : newName ∉ allNames term)
+    (member : oldName ∈ freeVariables term) :
+    newName ∈ freeVariables (renameBound oldName newName term) := by
+  induction term with
+  | var candidate =>
+      have candidateIsOld : candidate = oldName := by
+        simpa [freeVariables] using member
+      subst candidate
+      simp [renameBound, freeVariables]
+  | app function argument functionHypothesis argumentHypothesis =>
+      have appMember :
+          oldName ∈ freeVariables function ++ freeVariables argument := by
+        simpa [freeVariables] using member
+      rcases List.mem_append.mp appMember with
+        functionMember | argumentMember
+      · have functionFresh : newName ∉ allNames function := by
+          intro functionName
+          exact fresh (List.mem_append.mpr (Or.inl functionName))
+        exact List.mem_append.mpr
+          (Or.inl (functionHypothesis functionFresh functionMember))
+      · have argumentFresh : newName ∉ allNames argument := by
+          intro argumentName
+          exact fresh (List.mem_append.mpr (Or.inr argumentName))
+        exact List.mem_append.mpr
+          (Or.inr (argumentHypothesis argumentFresh argumentMember))
+  | lam parameter body inductionHypothesis =>
+      have filteredMember :
+          oldName ∈ (freeVariables body).filter
+            (fun name => name != parameter) := by
+        simpa [freeVariables] using member
+      rcases List.mem_filter.mp filteredMember with
+        ⟨_, bodyMember⟩
+      have bodyFresh : newName ∉ allNames body := by
+        intro bodyName
+        exact fresh (List.mem_cons_of_mem parameter bodyName)
+      have newNotParameter : newName ≠ parameter := by
+        intro equality
+        subst newName
+        exact fresh (by simp [allNames])
+      exact List.mem_filter.mpr
+        ⟨by simpa using newNotParameter,
+          inductionHypothesis bodyFresh bodyMember⟩
+
+/--
+Substituting for a binder's name commutes with consistently renaming that
+binder to a name absent from the source term. The replacement must be fresh
+for all binders in the term, so neither substitution needs capture-avoidance
+renaming. This is the capture-free source-compatibility case for the binder
+used by a root beta redex.
+-/
+theorem substitute_commutes_with_fresh_binder_renaming
+    (oldName newName : Nat) (replacement term : LambdaTerm)
+    (fresh : newName ∉ allNames term)
+    (replacementSafe : BinderSafeReplacement term replacement) :
+    substitute oldName replacement term =
+      substitute newName replacement
+        (renameBound oldName newName term) := by
+  induction term with
+  | var candidate =>
+      by_cases matchesOld : candidate = oldName
+      · subst candidate
+        have newNotOld : newName ≠ oldName := by
+          intro equality
+          subst newName
+          exact fresh (by simp [allNames])
+        simp [substitute, renameBound, newNotOld]
+      · have candidateNeNew : candidate ≠ newName := by
+          intro equality
+          subst candidate
+          exact fresh (by simp [allNames])
+        simp [substitute, renameBound, matchesOld, candidateNeNew]
+  | app function argument functionHypothesis argumentHypothesis =>
+      have functionFresh : newName ∉ allNames function := by
+        intro member
+        exact fresh (List.mem_append.mpr (Or.inl member))
+      have argumentFresh : newName ∉ allNames argument := by
+        intro member
+        exact fresh (List.mem_append.mpr (Or.inr member))
+      have functionSafe : BinderSafeReplacement function replacement := by
+        intro variable member
+        apply replacementSafe variable
+        exact List.mem_append.mpr (Or.inl member)
+      have argumentSafe : BinderSafeReplacement argument replacement := by
+        intro variable member
+        apply replacementSafe variable
+        exact List.mem_append.mpr (Or.inr member)
+      simp [substitute, renameBound,
+        functionHypothesis functionFresh functionSafe,
+        argumentHypothesis argumentFresh argumentSafe]
+  | lam parameter body inductionHypothesis =>
+      by_cases parameterIsOld : parameter = oldName
+      · subst parameter
+        have termNotFree : newName ∉ freeVariables (.lam oldName body) := by
+          intro member
+          exact fresh
+            (freeVariable_mem_allNames_local
+              (.lam oldName body) newName member)
+        have noOp :=
+          substitute_noop_when_variable_not_free
+            newName replacement (.lam oldName body) termNotFree
+        simp [substitute, renameBound, noOp]
+      · have bodyFresh : newName ∉ allNames body := by
+          intro member
+          exact fresh (List.mem_cons_of_mem parameter member)
+        have parameterNeNew : parameter ≠ newName := by
+          intro equality
+          subst parameter
+          exact fresh (by simp [allNames])
+        have bodySafe : BinderSafeReplacement body replacement := by
+          intro variable member
+          apply replacementSafe variable
+          exact List.mem_cons_of_mem parameter member
+        have parameterNotFree : parameter ∉ freeVariables replacement :=
+          replacementSafe parameter (by simp [allNames])
+        by_cases targetOccurs : oldName ∈ freeVariables body
+        · have renamedTargetOccurs :=
+            freeVariable_mem_renameBound_target
+              oldName newName body bodyFresh targetOccurs
+          have bodyResult :=
+            inductionHypothesis bodyFresh bodySafe
+          simpa [substitute, renameBound, parameterIsOld,
+            parameterNeNew, targetOccurs, renamedTargetOccurs,
+            parameterNotFree] using
+              congrArg (LambdaTerm.lam parameter) bodyResult
+        · have renamedBodyUnchanged :=
+            renameBound_eq_of_not_free oldName newName body targetOccurs
+          have newNotFreeBody : newName ∉ freeVariables body := by
+            intro member
+            exact fresh
+              (List.mem_cons_of_mem parameter
+                (freeVariable_mem_allNames_local body newName member))
+          have newNotFreeRenamed :
+              newName ∉ freeVariables (renameBound oldName newName body) := by
+            simpa [renamedBodyUnchanged] using newNotFreeBody
+          have originalNoOp :=
+            substitute_noop_when_variable_not_free
+              oldName replacement (.lam parameter body) (by
+                simp [freeVariables, parameterIsOld, targetOccurs])
+          have renamedNoOp :=
+            substitute_noop_when_variable_not_free
+              newName replacement
+              (.lam parameter (renameBound oldName newName body)) (by
+                simp [freeVariables, parameterNeNew, newNotFreeRenamed])
+          rw [originalNoOp, renamedNoOp, renamedBodyUnchanged]
+
+/--
+The reducts of a root beta redex and of its fresh outer-binder renaming are
+alpha-equivalent when the argument is binder-safe for the body.
+-/
+theorem beta_contract_reducts_respect_fresh_binder_renaming
+    (oldName newName : Nat) (body argument : LambdaTerm)
+    (fresh : newName ∉ allNames body)
+    (argumentSafe : BinderSafeReplacement body argument) :
+    AlphaEquivalent
+      (substitute oldName argument body)
+      (substitute newName argument
+        (renameBound oldName newName body)) := by
+  rw [substitute_commutes_with_fresh_binder_renaming
+    oldName newName argument body fresh argumentSafe]
+  exact AlphaEquivalent.refl _
+
 end Tect.Universality
