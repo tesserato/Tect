@@ -41,3 +41,4 @@ colored = "3.1"
 anyhow = "1.0"
 regex = "1.13"
 ignore = "0.4"
+tect-plugin = { path = "../plugin-api", version = "0.0.8" }

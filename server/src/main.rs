@@ -17,10 +17,12 @@ mod engine;
 mod expansion;
 mod export;
 mod formatter;
+mod fs_util;
 mod invocation;
 mod links;
 mod lsp;
 mod models;
+mod plugin;
 mod source_manager;
 mod state;
 mod usecases;
@@ -175,6 +177,37 @@ enum Commands {
         input: PathBuf,
     },
 
+    /// Generate code for the design through a language plugin.
+    ///
+    /// Runs `tect-gen-<LANG>` (from PATH, or --plugin) and writes one tagged
+    /// unit per function, artifact and group. Code already in the files is
+    /// never touched: missing units are appended, the rest is kept.
+    Gen {
+        /// Input .tect file
+        #[arg(value_name = "INPUT")]
+        input: PathBuf,
+
+        /// Language of the plugin, as in `tect-gen-<LANG>`
+        #[arg(long, value_name = "LANG")]
+        lang: String,
+
+        /// Directory to write into
+        #[arg(short, long, value_name = "DIR")]
+        out: PathBuf,
+
+        /// Use this plugin executable instead of searching PATH
+        #[arg(long, value_name = "PATH")]
+        plugin: Option<PathBuf>,
+
+        /// Pass NAME=VALUE to the plugin. Repeat for several options.
+        #[arg(long = "option", value_name = "NAME=VALUE")]
+        options: Vec<String>,
+
+        /// Show what would change without writing
+        #[arg(long)]
+        dry_run: bool,
+    },
+
     /// Show how the code in some directories links to the design.
     ///
     /// Code is linked by a comment above it, in any language:
@@ -229,6 +262,8 @@ async fn main() -> Result<()> {
             handle_check(input, deny_warnings, links, merge_policy),
         Commands::Cost { input } => handle_cost(input, merge_policy),
         Commands::Cases { input } => handle_cases(input, merge_policy),
+        Commands::Gen { input, lang, out, plugin, options, dry_run } =>
+            handle_gen(input, lang, out, plugin, options, dry_run, merge_policy),
         Commands::Links { args, accept: false, .. } => handle_links(args),
         Commands::Links { args, accept: true, dry_run } => handle_links_accept(args, dry_run),
         Commands::Serve => handle_serve().await,
@@ -411,6 +446,26 @@ struct Report {
     help: Option<String>,
 }
 
+/// Analyzes the design, then simulates it unless it does not parse (to avoid cascading
+/// noise). Returns the workspace with every diagnostic, and whether parsing failed.
+fn analyze_and_simulate(
+    input: &Path,
+    merge_policy: state::MergePolicy,
+) -> Result<(analyzer::Workspace, bool)> {
+    let mut workspace = analyze_input(input)?;
+    let has_fatal = workspace
+        .structure
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == DiagnosticSeverity::ERROR);
+    if !has_fatal {
+        let mut flow = engine::Flow::new(true).with_merge_policy(merge_policy);
+        let _graph = flow.simulate(&workspace.structure);
+        workspace.structure.diagnostics.extend(flow.diagnostics);
+    }
+    Ok((workspace, has_fatal))
+}
+
 fn design_reports(workspace: &mut analyzer::Workspace) -> Vec<Report> {
     let analyzer::Workspace { structure, source_manager, .. } = workspace;
     structure
@@ -457,20 +512,7 @@ fn handle_check(
     link_dirs: Vec<PathBuf>,
     merge_policy: state::MergePolicy,
 ) -> Result<()> {
-    let mut workspace = analyze_input(&input)?;
-
-    // Run engine only if no fatal parsing errors to avoid cascading noise
-    let has_fatal = workspace
-        .structure
-        .diagnostics
-        .iter()
-        .any(|d| d.severity == DiagnosticSeverity::ERROR);
-
-    if !has_fatal {
-        let mut flow = engine::Flow::new(true).with_merge_policy(merge_policy);
-        let _graph = flow.simulate(&workspace.structure);
-        workspace.structure.diagnostics.extend(flow.diagnostics);
-    }
+    let (mut workspace, has_fatal) = analyze_and_simulate(&input, merge_policy)?;
 
     let mut reports = design_reports(&mut workspace);
     if !link_dirs.is_empty() && !has_fatal {
@@ -542,6 +584,68 @@ fn load_links(args: &LinkArgs) -> Result<(links::check::Design, Vec<links::scan:
     let design = links::check::Design::from_structure(&workspace.structure);
     let tags = links::scan::scan(&args.dirs)?;
     Ok((design, tags))
+}
+
+fn parse_options(options: &[String]) -> Result<std::collections::BTreeMap<String, String>> {
+    options
+        .iter()
+        .map(|option| {
+            let (name, value) = option
+                .split_once('=')
+                .with_context(|| format!("option '{option}' must be NAME=VALUE"))?;
+            Ok((name.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+fn handle_gen(
+    input: PathBuf,
+    lang: String,
+    out: PathBuf,
+    plugin: Option<PathBuf>,
+    options: Vec<String>,
+    dry_run: bool,
+    merge_policy: state::MergePolicy,
+) -> Result<()> {
+    let options = parse_options(&options)?;
+    let (workspace, _) = analyze_and_simulate(&input, merge_policy)?;
+    if workspace.structure.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::ERROR) {
+        anyhow::bail!("The design has errors; run `tect check` first.");
+    }
+    let design = links::check::Design::from_structure(&workspace.structure);
+    let model = plugin::model::from_structure(&workspace.structure);
+    let executable = plugin::host::Executable::new(plugin::host::find_plugin(&lang, plugin.as_deref())?);
+
+    let plan = plugin::run::plan(&executable, model, options, &design, &out)?;
+    for message in &plan.diagnostics {
+        println!("{} {message}", "Plugin:".yellow().bold());
+    }
+    for file in &plan.files {
+        let woven = &file.woven;
+        let names = |symbols: &[plugin::weave::Symbol]| {
+            symbols.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ")
+        };
+        if woven.created {
+            println!("{:<10} {}  ({})", "created".green(), file.relative, names(&woven.added));
+        } else if file.changed() {
+            println!("{:<10} {}  (+ {})", "updated".green(), file.relative, names(&woven.added));
+        } else {
+            println!("{:<10} {}", "unchanged".dimmed(), file.relative);
+        }
+        for (_, name) in &woven.outdated {
+            println!(
+                "{} '{name}' in {} was written against an older contract; run `tect check --links` and review it.",
+                "Warning:".yellow().bold(),
+                file.relative
+            );
+        }
+    }
+    if dry_run {
+        println!("{} Nothing written.", "Dry run:".cyan().bold());
+    } else {
+        plugin::run::write(&plan)?;
+    }
+    Ok(())
 }
 
 fn handle_links(args: LinkArgs) -> Result<()> {

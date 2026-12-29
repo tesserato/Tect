@@ -7,3 +7,4 @@ mod formatter;
 mod general;
 mod links;
 mod parser;
+mod plugin;

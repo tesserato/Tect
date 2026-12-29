@@ -1,11 +1,11 @@
 //! Records the current contract in the tags of code that was reviewed.
 
 use super::check::Design;
+use crate::fs_util::write_atomically;
 use super::scan::{read_source, FileTag};
 use super::tag::{restamp, TagKind};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::PathBuf;
 
 /// One tag line to rewrite.
@@ -54,12 +54,4 @@ pub fn apply(changes: &[Restamp]) -> Result<()> {
         write_atomically(file, &lines.concat())?;
     }
     Ok(())
-}
-
-fn write_atomically(path: &PathBuf, text: &str) -> Result<()> {
-    let mut temporary = path.clone().into_os_string();
-    temporary.push(".tect-tmp");
-    let temporary = PathBuf::from(temporary);
-    fs::write(&temporary, text).with_context(|| format!("Failed to write {}", temporary.display()))?;
-    fs::rename(&temporary, path).with_context(|| format!("Failed to replace {}", path.display()))
 }
