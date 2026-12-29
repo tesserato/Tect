@@ -54,8 +54,9 @@ The Lean project uses the standard library only.
   within one input match.
 - `LambdaCalculus/TokenRepresentationBoundary.lean`: proved limits on token
   metadata: contract IDs do not affect matching; single-input eligibility
-  ignores runtime ID/cardinality; and the matcher is equivariant under
-  injective runtime-ID relabelling.
+  ignores runtime ID/cardinality; arbitrary injective runtime-ID relabelling
+  preserves matching; and complete graph transitions commute with uniform
+  additive shifts of runtime IDs and the fresh-ID cursor.
 - `LambdaCalculus/FEASIBILITY.md`: scope, findings, and open proof obligations
   for encoding lambda calculus using the existing Tect model.
 

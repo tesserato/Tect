@@ -125,11 +125,16 @@ modulo the same renaming of the residual pool and constant-use result. Thus
 the matcher cannot observe the absolute numeric labels of occurrence IDs;
 it observes only their equality/distinctness relationships during one match.
 
-This is deliberately not a theorem about the complete execution relation.
-Fresh output allocation uses `nextTokenIdAfter`, which computes a numeric
-maximum and then allocates successive IDs. An arbitrary injective renaming
-need not preserve that numeric operation. The theorem therefore isolates the
-matching layer rather than overstates full execution invariance.
+A second theorem, `stepConfiguration_additive_id_shift_equivariant`, extends
+the result to a complete graph transition. When every runtime occurrence ID,
+the state's consumed-constant IDs, and its fresh-ID cursor are shifted by the
+same fixed offset, function execution, branch production, continuation
+selection, and the resulting configuration are preserved modulo that shift.
+
+The two results have different scopes. Arbitrary injective renaming is proved
+for matching only. Full transition equivariance is proved for uniform additive
+shifts, because fresh output allocation uses numeric successor arithmetic.
+An arbitrary injective renaming need not preserve that operation.
 
 The result is not an impossibility theorem for graph encodings. Static graph
 topology can encode finite structure, and repeated token occurrences can
@@ -176,6 +181,10 @@ The current results identify five concrete properties:
    requirements can be satisfied.
 5. Contract occurrence IDs are ignored by matching; runtime token metadata
    cannot affect eligibility for a single input requirement.
+6. Matching is equivariant under arbitrary injective runtime-ID relabelling.
+   A complete graph transition is equivariant under uniform additive shifts
+   when the available pool, consumed-constant IDs, and fresh-ID cursor are
+   shifted together.
 
 No unrestricted impossibility theorem is claimed. The current results
 establish neither computational universality of Tect nor the impossibility of
@@ -202,10 +211,12 @@ every indirect encoding.
 
 ## Current result and next boundary
 
-The results now rule out using the *absolute numeric value* of a runtime
-occurrence ID as a discriminator inside input matching. They do not rule out
-encodings that use list order, artifact categories, multiplicity, static graph
-topology, or a more elaborate invariant. In particular, the remaining question
+The results rule out using the *absolute numeric value* of a runtime
+occurrence ID as a discriminator inside input matching. They also show that
+the absolute origin of runtime IDs does not affect a complete graph transition
+when the fresh-ID cursor is shifted with them. They do not rule out encodings
+that use list order, artifact categories, multiplicity, relative ID ordering,
+static graph topology, or a more elaborate invariant. In particular, the remaining question
 is whether these structures can encode dynamically nested term structure and
 environment lookup, rather than only fixed graph structure and bounded
 occurrence requirements.
