@@ -11,6 +11,7 @@ use crate::invocation::{
     ExpansionPlanningStatus, InputBinding, InvocationPlanner, LogicalInvocation,
     LogicalInvocationId,
 };
+use crate::cost::{EvalError, Polynomial, Symbol};
 use crate::models::*;
 use crate::state::{MergeKey, MergePolicy, StateKey};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -450,6 +451,9 @@ pub struct ExpansionEstimate {
     pub source_candidates: Vec<Vec<CollectionSource>>,
     pub cardinalities: Vec<Option<usize>>,
     pub has_repeated_artifact_dimensions: bool,
+    /// Applications of the consumer as a polynomial in collection sizes; `None`
+    /// when a dimension is ambiguous or repeated.
+    pub invocations: Option<Polynomial>,
     pub combinations: Option<usize>,
     pub resolution: ExpansionResolution,
 }
@@ -506,6 +510,19 @@ fn estimate_collection_expansions(
         );
         sources.dedup();
     }
+    // One size symbol per collection source, numbered in a stable order.
+    let mut all_sources: Vec<CollectionSource> =
+        sources_by_artifact.values().flatten().copied().collect();
+    all_sources.sort_by_key(|source|
+        (source.producer_uid, source.branch_index, source.artifact_uid)
+    );
+    let symbols: HashMap<CollectionSource, Symbol> = all_sources.iter()
+        .enumerate()
+        .map(|(index, source)| (*source, index as Symbol))
+        .collect();
+    let sizes: HashMap<Symbol, usize> = cardinalities.iter()
+        .filter_map(|(source, size)| symbols.get(source).map(|symbol| (*symbol, *size)))
+        .collect();
 
     functions.iter().filter_map(|consumer| {
         let mut input_artifact_uids = Vec::new();
@@ -543,22 +560,26 @@ fn estimate_collection_expansions(
             .collect();
         let has_ambiguous_sources = source_candidates.iter()
             .any(|candidates| candidates.len() != 1);
-        let known_cardinalities: Option<Vec<usize>> = resolved_cardinalities
-            .iter()
-            .copied()
-            .collect();
 
-        let (resolution, combinations) = if has_ambiguous_sources {
-            (ExpansionResolution::AmbiguousSources, None)
-        } else if has_repeated_artifact_dimensions {
-            (ExpansionResolution::RepeatedInput, None)
-        } else if let Some(sizes) = known_cardinalities {
-            match checked_cartesian_count(&sizes) {
-                Some(count) => (ExpansionResolution::Exact, Some(count)),
-                None => (ExpansionResolution::Overflow, None),
-            }
+        let invocations = if has_ambiguous_sources || has_repeated_artifact_dimensions {
+            None
         } else {
-            (ExpansionResolution::UnknownCardinality, None)
+            Some(source_candidates.iter().fold(Polynomial::one(), |product, candidates| {
+                product.mul(&Polynomial::symbol(symbols[&candidates[0]]))
+            }))
+        };
+        let (resolution, combinations) = match &invocations {
+            _ if has_ambiguous_sources => (ExpansionResolution::AmbiguousSources, None),
+            _ if has_repeated_artifact_dimensions => (ExpansionResolution::RepeatedInput, None),
+            Some(count) => match count.evaluate(&sizes) {
+                Ok(value) => match usize::try_from(value) {
+                    Ok(value) => (ExpansionResolution::Exact, Some(value)),
+                    Err(_) => (ExpansionResolution::Overflow, None),
+                },
+                Err(EvalError::UnknownSize) => (ExpansionResolution::UnknownCardinality, None),
+                Err(EvalError::Overflow) => (ExpansionResolution::Overflow, None),
+            },
+            None => (ExpansionResolution::UnknownCardinality, None),
         };
 
         Some(ExpansionEstimate {
@@ -567,6 +588,7 @@ fn estimate_collection_expansions(
             source_candidates,
             cardinalities: resolved_cardinalities,
             has_repeated_artifact_dimensions,
+            invocations,
             combinations,
             resolution,
         })
