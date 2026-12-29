@@ -187,19 +187,39 @@ private theorem alphaSubstitute_noop
         functionHypothesis functionNotFree,
         argumentHypothesis argumentNotFree]
 
-private theorem binderSafeReplacement_body_local
-    {parameter : Nat} {body replacement : LambdaTerm}
-    (safe : BinderSafeReplacement (.lam parameter body) replacement) :
-    BinderSafeReplacement body replacement := by
-  intro candidate member
-  apply safe candidate
-  exact List.mem_cons_of_mem parameter member
+private theorem freeVariables_mem_allNames_local
+    (term : LambdaTerm) (variable : Nat)
+    (member : variable ∈ freeVariables term) :
+    variable ∈ allNames term := by
+  induction term with
+  | var name =>
+      simpa [freeVariables, allNames] using member
+  | lam parameter body inductionHypothesis =>
+      have filteredMember :
+          variable ∈ (freeVariables body).filter
+            (fun name => name != parameter) := by
+        simpa [freeVariables] using member
+      rcases List.mem_filter.mp filteredMember with
+        ⟨_, bodyMember⟩
+      exact List.mem_cons_of_mem parameter
+        (inductionHypothesis bodyMember)
+  | app function argument functionHypothesis argumentHypothesis =>
+      have appMember :
+          variable ∈ freeVariables function ++ freeVariables argument := by
+        simpa [freeVariables] using member
+      rcases List.mem_append.mp appMember with
+        functionMember | argumentMember
+      · exact List.mem_append.mpr
+          (Or.inl (functionHypothesis functionMember))
+      · exact List.mem_append.mpr
+          (Or.inr (argumentHypothesis argumentMember))
 
 /--
 Alpha-normalizing named substitution is equivalent to substituting a free
-name in the normalized source. The environment is kept fresh for the
-replacement and must not bind the target name. Binder safety prevents the
-named substitution from taking its alpha-renaming branch.
+name in the normalized source. The external environment must not bind the
+target or any free variable of the replacement. Internal binders need no
+freshness assumption: substitution alpha-renames a conflicting binder, and
+the alpha-normal form makes that renaming invisible.
 -/
 private theorem alphaNormalize_substitute_under_environment
     (name : Nat) (replacement term : LambdaTerm)
@@ -207,8 +227,7 @@ private theorem alphaNormalize_substitute_under_environment
     (nameNotInEnvironment : name ∉ environment)
     (environmentFresh :
       ∀ binder, binder ∈ environment →
-        binder ∉ freeVariables replacement)
-    (replacementSafe : BinderSafeReplacement term replacement) :
+        binder ∉ freeVariables replacement) :
     alphaNormalize environment (substitute name replacement term) =
       alphaSubstitute name (alphaNormalize [] replacement)
         (alphaNormalize environment term) := by
@@ -231,19 +250,11 @@ private theorem alphaNormalize_substitute_under_environment
         | some index =>
             simp [substitute, alphaNormalize, alphaSubstitute, bound]
   | app function argument functionHypothesis argumentHypothesis =>
-      have functionSafe : BinderSafeReplacement function replacement := by
-        intro binder member
-        apply replacementSafe binder
-        exact List.mem_append.mpr (Or.inl member)
-      have argumentSafe : BinderSafeReplacement argument replacement := by
-        intro binder member
-        apply replacementSafe binder
-        exact List.mem_append.mpr (Or.inr member)
       simp only [substitute, alphaNormalize, alphaSubstitute]
       rw [functionHypothesis environment nameNotInEnvironment
-        environmentFresh functionSafe]
+        environmentFresh]
       rw [argumentHypothesis environment nameNotInEnvironment
-        environmentFresh argumentSafe]
+        environmentFresh]
   | lam parameter body inductionHypothesis =>
       by_cases shadows : parameter = name
       · have noFreeTarget :=
@@ -253,37 +264,104 @@ private theorem alphaNormalize_substitute_under_environment
           alphaSubstitute_noop name (alphaNormalize [] replacement)
             (alphaNormalize (parameter :: environment) body) noFreeTarget
         simp [substitute, shadows, alphaNormalize, alphaSubstitute, noOp]
-      · have parameterNeName : parameter ≠ name := by
-          intro equality
-          exact shadows equality.symm
-        have parameterNotFree :
-            parameter ∉ freeVariables replacement :=
-          replacementSafe parameter (by simp [allNames])
-        have bodySafe :=
-          binderSafeReplacement_body_local
-            (parameter := parameter) (body := body) replacementSafe
-        have extendedEnvironmentFresh :
-            ∀ binder, binder ∈ parameter :: environment →
-              binder ∉ freeVariables replacement := by
-          intro binder member
-          rcases List.mem_cons.mp member with
-            parameterMember | environmentMember
-          · cases parameterMember
-            exact parameterNotFree
-          · exact environmentFresh binder environmentMember
-        have targetNotExtended :
-            name ∉ parameter :: environment := by
-          intro member
-          rcases List.mem_cons.mp member with
-            parameterMember | environmentMember
-          · exact parameterNeName parameterMember
-          · exact nameNotInEnvironment environmentMember
-        by_cases targetOccurs : name ∈ freeVariables body
-        · have bodyResult :=
-            inductionHypothesis (parameter :: environment)
-              targetNotExtended extendedEnvironmentFresh bodySafe
-          simp [substitute, shadows, targetOccurs, parameterNotFree,
-            alphaNormalize, alphaSubstitute, bodyResult]
+      · by_cases targetOccurs : name ∈ freeVariables body
+        · by_cases captures : parameter ∈ freeVariables replacement
+          · let fresh := freshSubstitutionName name replacement parameter body
+            have freshNotNames := freshSubstitutionName_is_fresh
+              name replacement parameter body
+            have freshNotBody : fresh ∉ allNames body := by
+              intro member
+              apply freshNotNames
+              exact List.mem_append.mpr (Or.inl member)
+            have freshNotReplacementNames :
+                fresh ∉ allNames replacement := by
+              intro member
+              apply freshNotNames
+              exact List.mem_append.mpr
+                (Or.inr (List.mem_append.mpr (Or.inl member)))
+            have freshNotReplacementFree :
+                fresh ∉ freeVariables replacement := by
+              intro member
+              exact freshNotReplacementNames
+                (freeVariables_mem_allNames_local replacement fresh member)
+            have freshNeName : fresh ≠ name := by
+              intro equality
+              subst fresh
+              apply freshNotNames
+              simp
+            have extendedEnvironmentFresh :
+                ∀ binder, binder ∈ fresh :: environment →
+                  binder ∉ freeVariables replacement := by
+              intro binder member
+              rcases List.mem_cons.mp member with
+                freshMember | environmentMember
+              · cases freshMember
+                exact freshNotReplacementFree
+              · exact environmentFresh binder environmentMember
+            have targetNotExtended :
+                name ∉ fresh :: environment := by
+              intro member
+              rcases List.mem_cons.mp member with
+                freshMember | environmentMember
+              · exact freshNeName freshMember
+              · exact nameNotInEnvironment environmentMember
+            have bodyResult :=
+              inductionHypothesis (fresh :: environment)
+                targetNotExtended extendedEnvironmentFresh
+            have renamedBodyEquivalent :
+                alphaNormalize (parameter :: environment) body =
+                  alphaNormalize (fresh :: environment)
+                    (renameBound parameter fresh body) := by
+              have enclosingEquivalent :=
+                alpha_equivalent_rename_fresh_binder_under_environment
+                  parameter fresh body freshNotBody environment
+              simpa [alphaNormalize] using enclosingEquivalent
+            change
+              AlphaTerm.lam
+                  (alphaNormalize (fresh :: environment)
+                    (substitute name replacement
+                      (renameBound parameter fresh body))) =
+              AlphaTerm.lam
+                  (alphaSubstitute name (alphaNormalize [] replacement)
+                    (alphaNormalize (parameter :: environment) body))
+            apply congrArg AlphaTerm.lam
+            calc
+              alphaNormalize (fresh :: environment)
+                  (substitute name replacement
+                    (renameBound parameter fresh body)) =
+                alphaSubstitute name (alphaNormalize [] replacement)
+                  (alphaNormalize (fresh :: environment)
+                    (renameBound parameter fresh body)) :=
+                bodyResult
+              _ =
+                alphaSubstitute name (alphaNormalize [] replacement)
+                  (alphaNormalize (parameter :: environment) body) :=
+                congrArg
+                  (alphaSubstitute name (alphaNormalize [] replacement))
+                  renamedBodyEquivalent.symm
+          · have parameterNotFree :
+                parameter ∉ freeVariables replacement := captures
+            have extendedEnvironmentFresh :
+                ∀ binder, binder ∈ parameter :: environment →
+                  binder ∉ freeVariables replacement := by
+              intro binder member
+              rcases List.mem_cons.mp member with
+                parameterMember | environmentMember
+              · cases parameterMember
+                exact parameterNotFree
+              · exact environmentFresh binder environmentMember
+            have targetNotExtended :
+                name ∉ parameter :: environment := by
+              intro member
+              rcases List.mem_cons.mp member with
+                parameterMember | environmentMember
+              · exact shadows parameterMember.symm
+              · exact nameNotInEnvironment environmentMember
+            have bodyResult :=
+              inductionHypothesis (parameter :: environment)
+                targetNotExtended extendedEnvironmentFresh
+            simp [substitute, shadows, targetOccurs,
+              alphaNormalize, alphaSubstitute, bodyResult]
         · have noFreeTarget :=
             alphaNormalize_no_free_of_name_not_free
               name (parameter :: environment) body targetOccurs
@@ -294,16 +372,13 @@ private theorem alphaNormalize_substitute_under_environment
             alphaSubstitute, noOp]
 
 /--
-Substitution is compatible with alpha-equivalence of arbitrary source terms
-when the replacement is binder-safe for both sources. This source-side
-theorem no longer requires the alpha-equivalence to be presented as one
-particular fresh-binder renaming.
+Substitution is compatible with alpha-equivalence of arbitrary source terms.
+No presentation of the equivalence as a sequence of binder-renaming steps
+is required, and capture-avoidance choices remain internal to substitution.
 -/
 theorem substitute_respects_alpha_equivalent_source
     (name : Nat) (replacement left right : LambdaTerm)
-    (sourcesEquivalent : AlphaEquivalent left right)
-    (leftSafe : BinderSafeReplacement left replacement)
-    (rightSafe : BinderSafeReplacement right replacement) :
+    (sourcesEquivalent : AlphaEquivalent left right) :
     AlphaEquivalent
       (substitute name replacement left)
       (substitute name replacement right) := by
@@ -311,47 +386,54 @@ theorem substitute_respects_alpha_equivalent_source
     alphaNormalize [] (substitute name replacement left) =
       alphaNormalize [] (substitute name replacement right)
   rw [alphaNormalize_substitute_under_environment
-    name replacement left [] (by simp) (by simp) leftSafe]
+    name replacement left [] (by simp) (by simp)]
   rw [alphaNormalize_substitute_under_environment
-    name replacement right [] (by simp) (by simp) rightSafe]
+    name replacement right [] (by simp) (by simp)]
   exact congrArg
     (alphaSubstitute name (alphaNormalize [] replacement))
     sourcesEquivalent
 
+/--
+Capture-avoiding substitution respects alpha-equivalence of its replacement
+for every source term, including terms whose binders require capture avoidance.
+-/
+theorem substitute_respects_alpha_equivalent_replacement_unrestricted
+    (name : Nat) (term firstReplacement secondReplacement : LambdaTerm)
+    (replacementsEquivalent :
+      AlphaEquivalent firstReplacement secondReplacement) :
+    AlphaEquivalent
+      (substitute name firstReplacement term)
+      (substitute name secondReplacement term) := by
+  change
+    alphaNormalize [] (substitute name firstReplacement term) =
+      alphaNormalize [] (substitute name secondReplacement term)
+  rw [alphaNormalize_substitute_under_environment
+    name firstReplacement term [] (by simp) (by simp)]
+  rw [alphaNormalize_substitute_under_environment
+    name secondReplacement term [] (by simp) (by simp)]
+  exact congrArg
+    (fun replacement =>
+      alphaSubstitute name replacement (alphaNormalize [] term))
+    replacementsEquivalent
 
 /--
 Substitution is jointly compatible with alpha-equivalence of both its source
-and replacement when the replacements are binder-safe for the corresponding
-sources. Alpha-equivalent replacements have the same free-variable list, so
-the safety conditions can be transferred across the replacement equivalence.
+and replacement. This covers arbitrary capture-avoiding substitutions: the
+fresh names chosen on either side need not agree.
 -/
 theorem substitute_respects_alpha_equivalent_source_and_replacement
     (name : Nat)
     (leftReplacement rightReplacement left right : LambdaTerm)
     (sourcesEquivalent : AlphaEquivalent left right)
     (replacementsEquivalent :
-      AlphaEquivalent leftReplacement rightReplacement)
-    (leftSafe :
-      BinderSafeReplacement left leftReplacement)
-    (rightSafe :
-      BinderSafeReplacement right rightReplacement) :
+      AlphaEquivalent leftReplacement rightReplacement) :
     AlphaEquivalent
       (substitute name leftReplacement left)
       (substitute name rightReplacement right) := by
-  have rightSafeForLeftReplacement :
-      BinderSafeReplacement right leftReplacement := by
-    intro binder member
-    apply rightSafe binder
-    rw [← replacementsEquivalent.freeVariables_eq]
-    exact member
-  have sourceCompatibility :=
-    substitute_respects_alpha_equivalent_source
-      name leftReplacement left right sourcesEquivalent
-      leftSafe rightSafeForLeftReplacement
-  have replacementCompatibility :=
-    substitute_respects_alpha_equivalent_replacement
-      name right leftReplacement rightReplacement
-      replacementsEquivalent rightSafeForLeftReplacement rightSafe
-  exact AlphaEquivalent.trans sourceCompatibility replacementCompatibility
+  exact AlphaEquivalent.trans
+    (substitute_respects_alpha_equivalent_source
+      name leftReplacement left right sourcesEquivalent)
+    (substitute_respects_alpha_equivalent_replacement_unrestricted
+      name right leftReplacement rightReplacement replacementsEquivalent)
 
 end Tect.Universality

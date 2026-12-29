@@ -181,7 +181,7 @@ execution frontier, for every program.
 - `LambdaCalculus/SubstitutionAlphaSourceBoundary.lean`: proves that
   capture-avoiding substitution preserves a fresh renaming of an enclosing
   binder, under explicit freshness assumptions for the target and replacement. It also proves that substitution for the binder itself commutes with a fresh binder renaming when the replacement is binder-safe, yielding alpha-equivalent root beta-contracta in that capture-free case.
-- `LambdaCalculus/SubstitutionAlphaSourceCompatibility.lean`: proves source-side and joint source/replacement alpha-equivalence compatibility for arbitrary alpha-equivalent terms when each replacement is binder-safe for its corresponding source. The freshness restriction remains explicit.
+- `LambdaCalculus/SubstitutionAlphaSourceCompatibility.lean`: proves source-side, replacement-side, and joint source/replacement alpha-equivalence compatibility for arbitrary terms, without binder-safety side conditions. It relates named capture-avoiding substitution to substitution over de Bruijn-normalized terms.
 
 - `LambdaCalculus/TokenCountBoundary.lean`: proves a multi-input
   count-capacity characterization. Under globally unique runtime occurrence
