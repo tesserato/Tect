@@ -39,6 +39,51 @@ def encodeCounterInstruction (label : FunctionId) :
       , positiveDecrementTransition label positiveTarget
           (counterArtifact counter) ]
 
+/-- The encoded instruction has exactly the source machine's branch choice. -/
+theorem encodeCounterInstruction_step_correct
+    (label : FunctionId) (instruction : Instruction)
+    (state : Configuration) (labelMatches : state.pc = label) :
+    guardedSuccessors (encodeCounterInstruction label instruction)
+        (encodeCounterConfiguration state) =
+      match step (fun _ => instruction) state with
+      | none => []
+      | some next => [encodeCounterConfiguration next] := by
+  cases instruction with
+  | halt =>
+      simp [encodeCounterInstruction, guardedSuccessors, step,
+        labelMatches]
+  | increment counter target =>
+      cases counter <;>
+        simp [encodeCounterInstruction, guardedSuccessors,
+          GuardedTransition.enabled, guardsEnabled,
+          GuardedTransition.fire, resourcesAvailable,
+          artifactMultiplicity, encodeCounterConfiguration,
+          encodeCounterMarking, counterArtifact, step, jump,
+          writeCounter, counterValue, labelMatches]
+  | decrementOrJump counter zeroTarget positiveTarget =>
+      by_cases isZero : counterValue state counter = 0
+      · cases counter <;>
+          simp [encodeCounterInstruction, guardedSuccessors,
+            GuardedTransition.enabled, guardsEnabled,
+            ArtifactGuard.enabled, GuardedTransition.fire,
+            resourcesAvailable, artifactMultiplicity,
+            encodeCounterConfiguration, encodeCounterMarking,
+            counterArtifact, zeroTestTransition,
+            positiveDecrementTransition, step, jump,
+            writeCounter, counterValue, labelMatches, isZero]
+      · have isPositive : 0 < counterValue state counter := by omega
+        cases counter <;>
+          simp [encodeCounterInstruction, guardedSuccessors,
+            GuardedTransition.enabled, guardsEnabled,
+            ArtifactGuard.enabled, GuardedTransition.fire,
+            resourcesAvailable, artifactMultiplicity,
+            encodeCounterConfiguration, encodeCounterMarking,
+            counterArtifact, zeroTestTransition,
+            positiveDecrementTransition, step, jump,
+            writeCounter, counterValue, labelMatches,
+            isZero, isPositive]
+
+
 /-- A finite instruction table with implicit halting outside its code. -/
 structure FiniteCounterMachine where
   code : List (Nat × Instruction)
@@ -240,50 +285,6 @@ theorem finiteCounterMachine_step_correct
       | some next => [encodeCounterConfiguration next] := by
   simpa [encodeFiniteCounterMachine, finiteMachineStep] using
     encodeFiniteCode_step_correct machine.code machine.labelsUnique state
-
-/-- The encoded instruction has exactly the source machine's branch choice. -/
-theorem encodeCounterInstruction_step_correct
-    (label : FunctionId) (instruction : Instruction)
-    (state : Configuration) (labelMatches : state.pc = label) :
-    guardedSuccessors (encodeCounterInstruction label instruction)
-        (encodeCounterConfiguration state) =
-      match step (fun _ => instruction) state with
-      | none => []
-      | some next => [encodeCounterConfiguration next] := by
-  cases instruction with
-  | halt =>
-      simp [encodeCounterInstruction, guardedSuccessors, step,
-        labelMatches]
-  | increment counter target =>
-      cases counter <;>
-        simp [encodeCounterInstruction, guardedSuccessors,
-          GuardedTransition.enabled, guardsEnabled,
-          GuardedTransition.fire, resourcesAvailable,
-          artifactMultiplicity, encodeCounterConfiguration,
-          encodeCounterMarking, counterArtifact, step, jump,
-          writeCounter, counterValue, labelMatches]
-  | decrementOrJump counter zeroTarget positiveTarget =>
-      by_cases isZero : counterValue state counter = 0
-      · cases counter <;>
-          simp [encodeCounterInstruction, guardedSuccessors,
-            GuardedTransition.enabled, guardsEnabled,
-            ArtifactGuard.enabled, GuardedTransition.fire,
-            resourcesAvailable, artifactMultiplicity,
-            encodeCounterConfiguration, encodeCounterMarking,
-            counterArtifact, zeroTestTransition,
-            positiveDecrementTransition, step, jump,
-            writeCounter, counterValue, labelMatches, isZero]
-      · have isPositive : 0 < counterValue state counter := by omega
-        cases counter <;>
-          simp [encodeCounterInstruction, guardedSuccessors,
-            GuardedTransition.enabled, guardsEnabled,
-            ArtifactGuard.enabled, GuardedTransition.fire,
-            resourcesAvailable, artifactMultiplicity,
-            encodeCounterConfiguration, encodeCounterMarking,
-            counterArtifact, zeroTestTransition,
-            positiveDecrementTransition, step, jump,
-            writeCounter, counterValue, labelMatches,
-            isZero, isPositive]
 
 /--
 Interpreting the instruction selected by a finite table is exactly one
