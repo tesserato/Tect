@@ -78,7 +78,7 @@ private theorem consumeMatched_append
       simp [consumeMatched, erase_append_preserves_suffix
         prefix suffix actual member]
 
-/**
+/- 
 A successful match commutes with appending a suffix to the available pool.
 
 The same prefix occurrences are selected, the same expansion decision and
