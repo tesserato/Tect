@@ -770,4 +770,148 @@ theorem continueFromBranch_controls_artifact_interleaving_invariant
           program left right candidate same
       simp [continueFromBranch, next, eligibility]
 
+
+/--
+Two execution states have the same control-relevant pool projection when
+their fresh-ID cursors agree and each artifact has the same ordered token
+subsequence. The global interleaving and accumulated constant-use metadata
+are deliberately excluded.
+-/
+def SameExecutionProjection (left right : State) : Prop :=
+  left.nextTokenId = right.nextTokenId ∧
+    SameArtifactProjection left.available right.available
+
+/-- Pairwise projection equivalence for corresponding output-branch states. -/
+def SameBranchSuccessorProjection
+    (left right : List (State × OutputBranch)) : Prop :=
+  List.Forall₂
+    (fun leftSuccessor rightSuccessor =>
+      leftSuccessor.2 = rightSuccessor.2 ∧
+        SameExecutionProjection leftSuccessor.1 rightSuccessor.1)
+    left right
+
+/-- Optional branch-successor results agree on success and corresponding projections. -/
+def SameOptionalBranchSuccessorProjection
+    (left right : Option (List (State × OutputBranch))) : Prop :=
+  match left, right with
+  | none, none => True
+  | some leftSuccessors, some rightSuccessors =>
+      SameBranchSuccessorProjection leftSuccessors rightSuccessors
+  | _, _ => False
+
+private theorem produce_preserves_execution_projection
+    {left right : State}
+    (same : SameExecutionProjection left right)
+    (expanded : Bool) (outputs : List Token) :
+    SameExecutionProjection
+      (produce left expanded outputs)
+      (produce right expanded outputs) := by
+  rcases same with ⟨nextEqual, availableEqual⟩
+  cases left with
+  | mk leftAvailable leftUsed leftNext =>
+    cases right with
+    | mk rightAvailable rightUsed rightNext =>
+      dsimp at nextEqual
+      subst rightNext
+      constructor
+      · rfl
+      · intro artifact
+        have poolsEqual := availableEqual artifact
+        change
+          (leftAvailable ++
+            adjustedOutputs expanded (freshenOutputs leftNext outputs)).filter
+              (fun token => token.artifact == artifact) =
+          (rightAvailable ++
+            adjustedOutputs expanded (freshenOutputs leftNext outputs)).filter
+              (fun token => token.artifact == artifact)
+        simp only [List.filter_append]
+        rw [poolsEqual]
+
+private theorem branchSuccessors_preserves_execution_projection
+    {left right : State}
+    (same : SameExecutionProjection left right)
+    (expanded : Bool) (branches : List OutputBranch) :
+    SameBranchSuccessorProjection
+      (branchSuccessors left expanded branches)
+      (branchSuccessors right expanded branches) := by
+  induction branches with
+  | nil =>
+      simp [SameBranchSuccessorProjection, branchSuccessors]
+  | cons branch rest inductionHypothesis =>
+      simp only [branchSuccessors, List.map_cons]
+      constructor
+      · exact ⟨rfl, produce_preserves_execution_projection
+          same expanded branch.outputs⟩
+      · exact inductionHypothesis
+
+/--
+Executing a function preserves the per-artifact pool projection across
+states that differ only by cross-artifact interleaving. The output branch
+states correspond in order, and each pair retains the same fresh-ID cursor
+and per-artifact ordered token subsequences.
+
+This relation intentionally ignores `usedConstants`: the execution matcher
+starts each invocation with an empty per-match used-ID set, so that accumulated
+field does not affect later eligibility.
+-/
+theorem executeFunction_preserves_execution_projection
+    (program : Program) (left right : State)
+    (function : FunctionDefinition)
+    (same : SameExecutionProjection left right) :
+    SameOptionalBranchSuccessorProjection
+      (executeFunction program left function)
+      (executeFunction program right function) := by
+  have matchingEquivalent :=
+    matchInputs_artifact_interleaving_invariant
+      program function.consumes left.available right.available [] same.2
+  cases leftMatch : matchInputs program function.consumes left.available [] with
+  | none =>
+      cases rightMatch :
+          matchInputs program function.consumes right.available [] with
+      | none =>
+          simp [executeFunction, leftMatch, rightMatch,
+            SameOptionalBranchSuccessorProjection]
+      | some rightResult =>
+          have successEqual :=
+            matchOutcomeEquivalent_isSome_eq matchingEquivalent
+          simp [leftMatch, rightMatch] at successEqual
+  | some leftResult =>
+      cases rightMatch :
+          matchInputs program function.consumes right.available [] with
+      | none =>
+          have successEqual :=
+            matchOutcomeEquivalent_isSome_eq matchingEquivalent
+          simp [leftMatch, rightMatch] at successEqual
+      | some rightResult =>
+          have fields :
+              leftResult.1.2 = rightResult.1.2 ∧
+                leftResult.2 = rightResult.2 ∧
+                SameArtifactProjection leftResult.1.1 rightResult.1.1 := by
+            simpa [leftMatch, rightMatch, MatchOutcomeEquivalent]
+              using matchingEquivalent
+          rcases fields with
+            ⟨expansionEqual, constantsEqual, availableEqual⟩
+          let leftAfterMatch : State :=
+            { available := leftResult.1.1
+              usedConstants := leftResult.2 ++ left.usedConstants
+              nextTokenId := left.nextTokenId }
+          let rightAfterMatch : State :=
+            { available := rightResult.1.1
+              usedConstants := rightResult.2 ++ right.usedConstants
+              nextTokenId := right.nextTokenId }
+          have statesEquivalent : SameExecutionProjection
+              leftAfterMatch rightAfterMatch :=
+            ⟨same.1, availableEqual⟩
+          let outputBranches :=
+            if function.produces.isEmpty then
+              [{ outputs := [], next := none }]
+            else
+              function.produces
+          have successorsEquivalent :=
+            branchSuccessors_preserves_execution_projection
+              statesEquivalent expansionEqual outputBranches
+          simpa [executeFunction, leftMatch, rightMatch,
+            leftAfterMatch, rightAfterMatch, outputBranches,
+            SameOptionalBranchSuccessorProjection] using successorsEquivalent
+
 end Tect.Universality
