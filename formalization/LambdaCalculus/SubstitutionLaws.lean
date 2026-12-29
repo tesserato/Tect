@@ -75,25 +75,28 @@ private theorem freeVariables_renameBound_subset
         · exact Or.inr isNew
 
 /--
-Capture-avoiding substitution cannot introduce a free variable that occurs
-in neither the original term nor the replacement.
-
-In the alpha-renaming branch, the temporary fresh binder name is removed by
-the enclosing abstraction; the two helper lemmas make that fact explicit.
+Every free variable after capture-avoiding substitution either remains free
+in the original term and is different from the substituted name, or occurs
+free in the replacement. This is the standard free-variable containment
+law for substitution.
 -/
 theorem substitute_free_variables_subset
     (name : Nat) (replacement term : LambdaTerm) (variable : Nat)
     (member :
       variable ∈ freeVariables (substitute name replacement term)) :
-    variable ∈ freeVariables term ∨
+    (variable ∈ freeVariables term ∧ variable ≠ name) ∨
       variable ∈ freeVariables replacement := by
   induction term generalizing name replacement variable with
   | var current =>
       by_cases matches : current = name
       · subst current
         exact Or.inr (by simpa [substitute, freeVariables] using member)
-      · exact Or.inl (by
-          simpa [substitute, freeVariables, matches] using member)
+      · apply Or.inl
+        constructor
+        · simpa [substitute, freeVariables, matches] using member
+        · intro equality
+          subst variable
+          exact matches rfl
   | app function argument ihFunction ihArgument =>
       have appMember :
           variable ∈
@@ -103,17 +106,30 @@ theorem substitute_free_variables_subset
       rcases List.mem_append.mp appMember with
         functionMember | argumentMember
       · rcases ihFunction name replacement variable functionMember with
-          inFunction | inReplacement
-        · exact Or.inl (List.mem_append.mpr (Or.inl inFunction))
+          ⟨inFunction, variableNeName⟩ | inReplacement
+        · exact Or.inl
+            ⟨List.mem_append.mpr (Or.inl inFunction), variableNeName⟩
         · exact Or.inr inReplacement
       · rcases ihArgument name replacement variable argumentMember with
-          inArgument | inReplacement
-        · exact Or.inl (List.mem_append.mpr (Or.inr inArgument))
+          ⟨inArgument, variableNeName⟩ | inReplacement
+        · exact Or.inl
+            ⟨List.mem_append.mpr (Or.inr inArgument), variableNeName⟩
         · exact Or.inr inReplacement
   | lam parameter body ihBody =>
       by_cases shadows : parameter = name
-      · exact Or.inl (by
-          simpa [substitute, shadows] using member)
+      · apply Or.inl
+        constructor
+        · simpa [substitute, shadows] using member
+        · intro equality
+          subst variable
+          have filteredMember :
+              name ∈ (freeVariables body).filter
+                (fun candidate => candidate != parameter) := by
+            simpa [substitute, shadows, freeVariables] using member
+          have notParameter := (List.mem_filter.mp filteredMember).1
+          have different : name ≠ parameter := by
+            simpa using notParameter
+          exact different shadows
       · by_cases targetOccurs : name ∈ freeVariables body
         · by_cases captures : parameter ∈ freeVariables replacement
           · let fresh :=
@@ -122,10 +138,6 @@ theorem substitute_free_variables_subset
               freshSubstitutionName_is_fresh
                 name replacement parameter body
             have freshNeParameter : fresh ≠ parameter := by
-              intro equality
-              apply freshNotNames
-              simp [fresh, equality]
-            have freshNeName : fresh ≠ name := by
               intro equality
               apply freshNotNames
               simp [fresh, equality]
@@ -142,7 +154,7 @@ theorem substitute_free_variables_subset
             have variableNeFresh : variable ≠ fresh := by
               simpa using notFresh
             rcases ihBody name replacement variable renamedMember with
-              inRenamed | inReplacement
+              ⟨inRenamed, variableNeName⟩ | inReplacement
             · rcases freeVariables_renameBound_subset
                   parameter fresh (Ne.symm freshNeParameter)
                   body variable inRenamed with
@@ -154,8 +166,9 @@ theorem substitute_free_variables_subset
                         parameter fresh (Ne.symm freshNeParameter)
                         body inRenamed
                     exact Or.inl
-                      (List.mem_filter.mpr
-                        ⟨by simpa using variableNeParameter, inBody⟩)
+                      ⟨List.mem_filter.mpr
+                          ⟨by simpa using variableNeParameter, inBody⟩,
+                        variableNeName⟩
                 | isFresh =>
                     exact False.elim (variableNeFresh isFresh)
             · exact Or.inr inReplacement
@@ -168,11 +181,23 @@ theorem substitute_free_variables_subset
             rcases List.mem_filter.mp outerMember with
               ⟨notParameter, bodyMember⟩
             rcases ihBody name replacement variable bodyMember with
-              inBody | inReplacement
+              ⟨inBody, variableNeName⟩ | inReplacement
             · exact Or.inl
-                (List.mem_filter.mpr ⟨notParameter, inBody⟩)
+                ⟨List.mem_filter.mpr ⟨notParameter, inBody⟩,
+                  variableNeName⟩
             · exact Or.inr inReplacement
-        · exact Or.inl (by
-            simpa [substitute, shadows, targetOccurs] using member)
+        · apply Or.inl
+          constructor
+          · simpa [substitute, shadows, targetOccurs] using member
+          · intro equality
+            subst variable
+            exact targetOccurs
+              (by
+                have filteredMember :
+                    name ∈ (freeVariables body).filter
+                      (fun candidate => candidate != parameter) := by
+                  simpa [substitute, shadows, targetOccurs, freeVariables]
+                    using member
+                exact (List.mem_filter.mp filteredMember).2)
 
 end Tect.Universality

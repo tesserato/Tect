@@ -129,10 +129,10 @@ requires a concrete representation and a beta-step simulation theorem.
   execution observations. This rules out adjacency as a usable binding
   relation, not every possible closure representation.
 
-- `LambdaCalculus/SubstitutionLaws.lean`: proves that capture-avoiding
-  substitution introduces no free variable outside the original term and
-  replacement. The capture-renaming case explicitly accounts for the fresh
-  binder being removed from the resulting free-variable set.
+- `LambdaCalculus/SubstitutionLaws.lean`: proves the standard free-variable
+  containment law for capture-avoiding substitution: every free variable in
+  the result either remains free in the original term (and is not the
+  substituted name) or occurs free in the replacement.
 
 - `LambdaCalculus/BetaProperties.lean`: proves that compatible beta
   reduction cannot introduce a free variable name absent from the source

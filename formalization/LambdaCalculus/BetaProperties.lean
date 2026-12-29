@@ -44,7 +44,7 @@ theorem Beta.freeVariables_mem_source_allNames
   | contract =>
       rcases substitute_free_variables_subset
           parameter argument body variable member with
-        inBody | inArgument
+        ⟨inBody, _⟩ | inArgument
       · change variable ∈
           (parameter :: allNames body) ++ allNames argument
         exact List.mem_append.mpr
