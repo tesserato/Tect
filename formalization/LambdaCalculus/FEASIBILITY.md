@@ -502,6 +502,29 @@ in a beta reduct was already free in the source term. The contraction case
 uses the exact substitution equation; the application and abstraction cases
 lift the result through compatible reduction contexts.
 
+## Alpha-invariance of root beta contraction
+
+`BetaAlphaCompatibility.lean` proves
+`betaContract_respects_alpha_equivalent_redex`: if two root redexes have
+alpha-equivalent abstractions and alpha-equivalent arguments, their contracta
+are alpha-equivalent. The theorem imposes no binder-freshness restriction on
+either argument.
+
+The proof relates named substitution to substitution over alpha-normalized
+terms. It chooses a common fresh name for the two outer binders, normalizes
+the renamed bodies under the common binder, and then applies the unrestricted
+substitution-compatibility theorem. This handles cases where one representation
+requires an internal capture-avoiding rename and the other does not.
+`betaContract_alpha_equivalent_capture_example` is a checked regression
+example for that asymmetric case.
+
+This proves alpha-invariance for root contractions. The compatible `Beta`
+relation also permits reductions beneath abstractions and in either side of
+applications; lifting root-contraction invariance through those contexts is
+still open. In particular, this is not yet a theorem that every one-step
+reduction from an arbitrary alpha-equivalent source has a matching reduction
+from the other source.
+
 ## Exact suffix-append behavior of matching
 
 The matcher boundary now includes `matchInputs_append_preserves_result`.
