@@ -213,6 +213,21 @@ impl TokenPool {
         self.collection_provenance.get(&occurrence_id)
     }
 
+    /// Tests whether one artifact has at least one currently available occurrence.
+    fn has_artifact(&self, artifact_uid: u32) -> bool {
+        self.variables.iter().any(|token| token.kind.uid() == artifact_uid)
+            || self.errors.iter().any(|token| token.kind.uid() == artifact_uid)
+            || self.constants.iter().any(|token| token.kind.uid() == artifact_uid)
+    }
+
+    /// Evaluates all branch guards against one source-pool snapshot.
+    fn guards_enabled(&self, guards: &[ArtifactGuard]) -> bool {
+        guards.iter().all(|guard| match guard {
+            ArtifactGuard::Absent(artifact_uid) => !self.has_artifact(*artifact_uid),
+            ArtifactGuard::Present(artifact_uid) => self.has_artifact(*artifact_uid),
+        })
+    }
+
     /// Atomically matches all required inputs, using distinct token occurrences.
     pub fn try_to_consume(&mut self, requirements: Vec<Token>, destination: Arc<Node>) -> Consumed {
         // Build one occurrence index per artifact category and kind. This
@@ -800,6 +815,9 @@ impl Flow {
             let Some(node) = nodes_by_uid.get(&current.function.uid).cloned() else {
                 continue;
             };
+            // Guard predicates observe the source pool, before any function
+            // or branch-local consumption is committed.
+            let branch_guard_pool = current.pool.clone();
             let mut consumed_pool = current.pool;
 
             let (consumed_edges, expansion_group, matched_inputs) = match consumed_pool.try_to_consume(
@@ -879,8 +897,22 @@ impl Flow {
                 continue;
             }
 
+            let mut executed_guarded_branch = false;
             for (branch_index, outputs) in current.function.produces.iter().enumerate() {
+                if let Some(guards) = current.function.branch_guards.get(&branch_index) {
+                    if !branch_guard_pool.guards_enabled(guards) {
+                        continue;
+                    }
+                }
+
                 let mut branch_pool = consumed_pool.clone();
+                if let Some(requirements) = current.function.branch_consumes.get(&branch_index) {
+                    match branch_pool.try_to_consume(requirements.clone(), node.clone()) {
+                        Consumed::AllTokens { edges, .. } => self.edges.extend(edges),
+                        Consumed::SomeTokens(_) => continue,
+                    }
+                }
+                executed_guarded_branch = true;
                 if branch_pool.produce(
                     outputs.clone(),
                     node.clone(),
@@ -975,6 +1007,13 @@ impl Flow {
                 } else {
                     self.pools.push(branch_pool);
                 }
+            }
+
+            // If all guarded alternatives were disabled (or their additional
+            // resources were unavailable), retain the unchanged source pool as
+            // a terminal path. No partially applied transition is observable.
+            if !executed_guarded_branch {
+                self.pools.push(branch_guard_pool);
             }
         }
 
