@@ -425,4 +425,132 @@ theorem matchInputs_preserves_pool_identity_invariant
                   subst remaining
                   exact recursiveInvariant
 
+
+/--
+Every branch successor produced by a successful function execution preserves
+runtime identity invariants, assuming the input state's pool satisfies them.
+The match may consume variables/errors, but cannot create or duplicate IDs.
+-/
+theorem executeFunction_preserves_runtime_identity_invariant
+    (program : Program) (state : State)
+    (function : FunctionDefinition)
+    (invariant : RuntimeIdentityInvariant state)
+    (successors : List (State × OutputBranch))
+    (execution :
+      executeFunction program state function = some successors) :
+    ∀ successor ∈ successors,
+      RuntimeIdentityInvariant successor.1 := by
+  unfold executeFunction at execution
+  cases matched :
+      matchInputs program function.consumes state.available [] with
+  | none =>
+      simp [matched] at execution
+  | some result =>
+      rcases result with ⟨remaining, expanded, constants⟩
+      have matchedInvariant :=
+        matchInputs_preserves_pool_identity_invariant
+          program function.consumes state.available [] state.nextTokenId
+          invariant.1 invariant.2 expanded constants remaining matched
+      let nextState : State :=
+        { available := remaining
+          usedConstants := constants ++ state.usedConstants
+          nextTokenId := state.nextTokenId }
+      have nextInvariant : RuntimeIdentityInvariant nextState := by
+        exact ⟨matchedInvariant.1, matchedInvariant.2⟩
+      have executionEquality :
+          branchSuccessors nextState expanded
+            (if function.produces.isEmpty then
+              [{ outputs := [], next := none }]
+             else
+              function.produces) = successors := by
+        simpa [matched, nextState] using execution
+      subst successors
+      intro successor member
+      exact branchSuccessors_preserve_runtime_identity_invariant
+        nextState expanded
+        (if function.produces.isEmpty then
+          [{ outputs := [], next := none }]
+         else
+          function.produces)
+        nextInvariant successor member
+
+/-- Continuation selection never changes the runtime state it receives. -/
+private theorem continueFromBranch_preserves_state
+    (program : Program) (state : State) (branch : OutputBranch)
+    (configuration : Configuration)
+    (member :
+      configuration ∈ continueFromBranch program state branch) :
+    configuration.state = state := by
+  cases next : branch.next with
+  | some target =>
+      simp [continueFromBranch, next] at member
+      simpa using member
+  | none =>
+      simp [continueFromBranch, next] at member
+      split at member
+      · simp at member
+        subst configuration
+        rfl
+      · rcases List.mem_map.mp member with
+          ⟨candidate, candidateMember, configurationEquality⟩
+        cases configurationEquality
+        rfl
+
+/-- Continuation selection preserves any invariant on its input runtime state. -/
+theorem continueFromBranch_preserves_runtime_identity_invariant
+    (program : Program) (state : State) (branch : OutputBranch)
+    (invariant : RuntimeIdentityInvariant state)
+    (configuration : Configuration)
+    (member :
+      configuration ∈ continueFromBranch program state branch) :
+    RuntimeIdentityInvariant configuration.state := by
+  rw [continueFromBranch_preserves_state
+    program state branch configuration member]
+  exact invariant
+
+/--
+Every successor of a graph transition preserves runtime identity invariants,
+provided the state initially satisfies them. Together with the initial-state
+and production lemmas, this establishes the invariant for all reachable
+abstract execution paths under a unique entry-token-ID assumption.
+-/
+theorem stepConfiguration_preserves_runtime_identity_invariant
+    (program : Program) (configuration : Configuration)
+    (invariant : RuntimeIdentityInvariant configuration.state)
+    (successor : Configuration)
+    (member :
+      successor ∈ stepConfiguration program configuration) :
+    RuntimeIdentityInvariant successor.state := by
+  cases configuration with
+  | mk control state =>
+      cases control with
+      | completed =>
+          simpa [stepConfiguration] using invariant
+      | blocked functionId =>
+          simpa [stepConfiguration] using invariant
+      | ready functionId =>
+          cases lookup : program.findFunction functionId with
+          | none =>
+              simpa [stepConfiguration, lookup] using invariant
+          | some function =>
+              cases execution :
+                  executeFunction program state function with
+              | none =>
+                  simpa [stepConfiguration, lookup, execution] using invariant
+              | some successors =>
+                  have memberExpanded :
+                      successor ∈ successors.flatMap
+                        (fun pair =>
+                          continueFromBranch program pair.1 pair.2) := by
+                    simpa [stepConfiguration, lookup, execution] using member
+                  rcases List.mem_flatMap.mp memberExpanded with
+                    ⟨pair, pairMember, continuationMember⟩
+                  have producedInvariant :=
+                    executeFunction_preserves_runtime_identity_invariant
+                      program state function invariant successors execution
+                      pair pairMember
+                  exact continueFromBranch_preserves_runtime_identity_invariant
+                    program pair.1 pair.2 producedInvariant
+                    successor continuationMember
+
 end Tect.Universality
