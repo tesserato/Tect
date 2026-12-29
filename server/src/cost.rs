@@ -196,8 +196,8 @@ pub struct CostReport {
 
 /// Costs everything reachable from `entry`.
 ///
-/// Alternatives are bounded by their maximum and sequences add. A function that
-/// can reach a loop has no bound.
+/// Alternative output branches are bounded by their maximum; sequences, and the functions
+/// that follow one branch, add. A function that can reach a loop has no bound.
 pub fn analyze(graph: &CostGraph, entry: u32) -> CostReport {
     let successors = |function: u32| -> BTreeSet<u32> {
         graph.branches.range((function, 0)..=(function, usize::MAX))
@@ -290,10 +290,13 @@ pub fn analyze(graph: &CostGraph, entry: u32) -> CostReport {
     CostReport { program: cost_of[&entry].clone(), branches }
 }
 
+/// Everything that can follow one output branch. The functions that follow a branch all run,
+/// so their costs add. (A function that several of them lead to is counted once per path, which
+/// can only overstate.)
 fn branch_cost(graph: &CostGraph, key: (u32, usize), cost_of: &HashMap<u32, Cost>) -> Cost {
     graph.branches.get(&key).into_iter().flatten()
         .map(|successor| cost_of[successor].clone())
-        .fold(Cost::Bounded(Polynomial::default()), max_costs)
+        .fold(Cost::Bounded(Polynomial::default()), add_costs)
 }
 
 /// The worst case over the output branches of `function`.

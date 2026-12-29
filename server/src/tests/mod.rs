@@ -4,6 +4,7 @@ mod common;
 mod engine;
 mod flow;
 mod formatter;
+mod cost_soundness;
 mod general;
 mod link_servers;
 mod links;

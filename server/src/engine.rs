@@ -1061,7 +1061,10 @@ impl Flow {
             .collect()
     }
 
-    fn cost_report(&self, structure: &ProgramStructure, entry_uid: u32) -> GraphCost {
+    /// What the cost analysis works on: each function's applications as a polynomial in the
+    /// collection sizes, and the functions that can follow each output branch. The second
+    /// value names the functions counted as one application because their inputs are ambiguous.
+    pub(crate) fn cost_graph(&self, structure: &ProgramStructure) -> (CostGraph, Vec<String>) {
         let mut unresolved_functions = Vec::new();
         let applications = structure.catalog.values().map(|function| {
             let invocations = self.metrics.expansion_estimates.iter()
@@ -1078,8 +1081,11 @@ impl Flow {
             (function.uid, polynomial)
         }).collect();
         unresolved_functions.sort();
+        (CostGraph { applications, branches: self.function_branches.clone() }, unresolved_functions)
+    }
 
-        let graph = CostGraph { applications, branches: self.function_branches.clone() };
+    fn cost_report(&self, structure: &ProgramStructure, entry_uid: u32) -> GraphCost {
+        let (graph, unresolved_functions) = self.cost_graph(structure);
         let report = cost::analyze(&graph, entry_uid);
 
         let names: HashMap<Symbol, &str> = self.metrics.size_variables.iter()
