@@ -69,6 +69,10 @@ The Lean project uses the standard library only.
   continuation control depend- `LambdaCalculus/CountNetMacroSimulation.lean`: proves that
   every ready-to-ready count-graph successor has a corresponding two-arc
   phase-net path, covering explicit and inferred dispatch.
+- `LambdaCalculus/CountNetDeadlockBoundary.lean`: proves that
+  completed, unresolved, and ineligible branches correspond to terminal
+  no-successor states in the phase-expanded net; the ineligible-function case
+  uses the unique-ID condition from `Program.WellFormed`.
 - `LambdaCalculus/ChurchZeroTestBoundary.lean`: proves Church zero/one
   zero-test reductions and rules out the restricted unary-single-place
   count encoding under fixed phase and other counts.
@@ -109,8 +113,10 @@ ready-to-ready graph macrostep is represented by an invocation/dispatch arc
 pair. Executable transitions are monotone; terminal `blocked` and
 `completed` outcomes are deadlock classifications, not computation phases
 that continue after a negative test. The Church zero-test and closure
-counterexamples rule out specific restricted representations, but not every
-possible lambda-term representation.
+counterexamples rule out specific restricted representations, and the
+phase-net relation distinguishes productive arcs from terminal
+no-successor outcomes. These results still do not rule out every possible
+lambda-term representation.
 
 ## Turing-machine track
 

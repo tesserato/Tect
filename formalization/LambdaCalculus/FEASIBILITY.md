@@ -295,6 +295,10 @@ then expanded into a phase-based vector-transition system.
   successor selected by the count-only graph executor is represented by
   exactly two phase-net arcs: one invocation and one dispatch. Both explicit
   next-target and inferred-destination branches are covered.
+- `CountNetDeadlockBoundary.lean` proves that completed branches
+  are dispatch deadlocks, unresolved lookups are invocation deadlocks, and
+  ineligible resolved functions are invocation deadlocks under the unique
+  function-ID condition supplied by `Program.WellFormed`.
 - `ChurchZeroTestBoundary.lean` proves that the lambda-calculus Church
   zero-test reduces Church zero to true and Church one to false. It then
   rules out a restricted phase-net encoding where the numeral is stored only
@@ -322,8 +326,10 @@ as `completed`. Both are stable terminal classifications. In the
 phase-expanded net, these are deadlocks rather than executable arcs: the
 `CountNetPhase` type contains only invocation and dispatch phases, and no
 transition continues computation from either terminal classification.
-The completed fallback is characterized by
-`countContinue_completed_iff_no_enabled_dispatch_arc`. This does not make
+`CountNetDeadlockBoundary.lean` proves that the completed fallback has no
+enabled dispatch arc, an unresolved function ID has no invocation arc, and
+an ineligible function with a unique ID has no enabled invocation arc. The
+unique-ID condition follows from `Program.WellFormed`. This does not make
 completion itself monotone; adding tokens can remove the completed outcome by
 enabling a dispatch destination.
 

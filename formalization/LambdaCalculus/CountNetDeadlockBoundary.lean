@@ -335,4 +335,33 @@ theorem countStepConfiguration_missing_is_terminal_net_deadlock
       countNet_missing_function_is_deadlocked
         program functionId missing supply⟩
 
+/-- Tect's structural well-formedness condition includes unique function IDs. -/
+theorem programFunctionIdsUnique_of_wellFormed
+    (program : Program) (wellFormed : Program.WellFormed program) :
+    ProgramFunctionIdsUnique program := by
+  exact wellFormed.2.2.1
+
+/--
+For a well-formed program, an ineligible resolved function produces a blocked
+count configuration and a genuinely deadlocked invocation phase.
+-/
+theorem countStepConfiguration_ineligible_wellFormed_is_terminal_net_deadlock
+    (program : Program) (functionId : FunctionId)
+    (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (wellFormed : Program.WellFormed program)
+    (supply : ArtifactSupplyVector)
+    (lookup : program.findFunction functionId = some function)
+    (ineligible : countCanExecute program supply function = false) :
+    countStepConfiguration program
+        { control := .ready functionId, supply := supply } =
+      [{ control := .blocked functionId, supply := supply }] ∧
+    ¬ ∃ target,
+      CountNetStep program
+        { phase := .invoke functionId, supply := supply } target :=
+  countStepConfiguration_ineligible_is_terminal_net_deadlock
+    program functionId function functionMember
+    (programFunctionIdsUnique_of_wellFormed program wellFormed)
+    supply lookup ineligible
+
 end Tect.Universality
