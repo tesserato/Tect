@@ -58,10 +58,181 @@ def finiteMachineStep (machine : FiniteCounterMachine)
       step (fun _ => instruction) state
 
 /-- Compile a finite instruction table into a finite guarded architecture. -/
+def encodeFiniteCode (code : List (Nat × Instruction)) :
+    List GuardedTransition :=
+  code.flatMap (fun entry =>
+    encodeCounterInstruction entry.1 entry.2)
+
+/-- The finite machine's static guarded-transition architecture. -/
 def encodeFiniteCounterMachine (machine : FiniteCounterMachine) :
     List GuardedTransition :=
-  machine.code.flatMap (fun entry =>
-    encodeCounterInstruction entry.1 entry.2)
+  encodeFiniteCode machine.code
+
+/-- Every compiled transition retains the label of its source instruction. -/
+private theorem encodeCounterInstruction_source
+    (label : Nat) (instruction : Instruction)
+    (transition : GuardedTransition)
+    (member : transition ∈ encodeCounterInstruction label instruction) :
+    transition.source = label := by
+  cases instruction with
+  | halt =>
+      simp [encodeCounterInstruction] at member
+  | increment counter target =>
+      simp [encodeCounterInstruction] at member
+      subst transition
+      rfl
+  | decrementOrJump counter zeroTarget positiveTarget =>
+      simp [encodeCounterInstruction, zeroTestTransition,
+        positiveDecrementTransition] at member
+      rcases member with first | second
+      · subst transition
+        rfl
+      · subst transition
+        rfl
+
+/-- A source label in a compiled code block belongs to the source table. -/
+private theorem encodeFiniteCode_source_mem
+    (code : List (Nat × Instruction))
+    (transition : GuardedTransition)
+    (member : transition ∈ encodeFiniteCode code) :
+    transition.source ∈ code.map Prod.fst := by
+  unfold encodeFiniteCode at member
+  rcases List.mem_flatMap.mp member with
+    ⟨entry, entryMember, transitionMember⟩
+  have sourceEq :=
+    encodeCounterInstruction_source entry.1 entry.2 transition
+      transitionMember
+  exact List.mem_map.mpr ⟨entry, entryMember, sourceEq.symm⟩
+
+/-- Concatenating architectures concatenates their one-step successor lists. -/
+theorem guardedSuccessors_append
+    (first second : List GuardedTransition)
+    (configuration : GuardedConfiguration) :
+    guardedSuccessors (first ++ second) configuration =
+      guardedSuccessors first configuration ++
+        guardedSuccessors second configuration := by
+  simp [guardedSuccessors, List.filterMap_append]
+
+/--
+If no transition has the current control location as its source, the
+architecture has no successor at this configuration.
+-/
+private theorem guardedSuccessors_nil_of_sources_away
+    (architecture : List GuardedTransition)
+    (configuration : GuardedConfiguration)
+    (sourcesAway :
+      ∀ transition, transition ∈ architecture →
+        transition.source ≠ configuration.control) :
+    guardedSuccessors architecture configuration = [] := by
+  induction architecture with
+  | nil =>
+      simp [guardedSuccessors]
+  | cons transition rest inductionHypothesis =>
+      have headAway := sourcesAway transition (by simp)
+      have restAway :
+          ∀ candidate, candidate ∈ rest →
+            candidate.source ≠ configuration.control := by
+        intro candidate member
+        exact sourcesAway candidate (by simp [member])
+      have headNotEqual :
+          (transition.source == configuration.control) = false := by
+        simp [headAway]
+      simp [guardedSuccessors, headNotEqual,
+        inductionHypothesis restAway]
+
+/-- Every transition compiled from an instruction has its declared source. -/
+private theorem encoded_instruction_sources_away
+    (label : Nat) (instruction : Instruction)
+    (configuration : GuardedConfiguration)
+    (labelMismatch : label ≠ configuration.control) :
+    ∀ transition, transition ∈ encodeCounterInstruction label instruction →
+      transition.source ≠ configuration.control := by
+  intro transition member sourceMatches
+  have sourceEq :=
+    encodeCounterInstruction_source label instruction transition member
+  exact labelMismatch (sourceEq.trans sourceMatches)
+
+/-- No transition in a later code suffix can jump backward to its prefix label. -/
+private theorem encoded_suffix_sources_away
+    (headLabel : Nat) (rest : List (Nat × Instruction))
+    (configuration : GuardedConfiguration)
+    (headNotRest : headLabel ∉ rest.map Prod.fst) :
+    ∀ transition, transition ∈ encodeFiniteCode rest →
+      transition.source ≠ configuration.control := by
+  intro transition member sourceMatches
+  have sourceMember := encodeFiniteCode_source_mem rest transition member
+  have headMember : headLabel ∈ rest.map Prod.fst := by
+    simpa [sourceMatches] using sourceMember
+  exact headNotRest headMember
+
+/--
+A finite instruction table and its statically compiled guarded architecture
+have exactly the same one-step behavior. Duplicate source labels are excluded
+because they would otherwise create multiple transition alternatives.
+-/
+theorem encodeFiniteCode_step_correct
+    (code : List (Nat × Instruction))
+    (labelsUnique : (code.map Prod.fst).Nodup)
+    (state : Configuration) :
+    guardedSuccessors (encodeFiniteCode code)
+        (encodeCounterConfiguration state) =
+      match lookupFiniteInstruction code state.pc with
+      | none => []
+      | some instruction =>
+          match step (fun _ => instruction) state with
+          | none => []
+          | some next => [encodeCounterConfiguration next] := by
+  induction code generalizing state with
+  | nil =>
+      simp [encodeFiniteCode, lookupFiniteInstruction, guardedSuccessors]
+  | cons entry rest inductionHypothesis =>
+      rcases List.nodup_cons.mp labelsUnique with
+        ⟨headNotRest, restUnique⟩
+      by_cases labelMatches : entry.1 = state.pc
+      · have lookupHead :
+            lookupFiniteInstruction (entry :: rest) state.pc =
+              some entry.2 := by
+          simp [lookupFiniteInstruction, labelMatches]
+        have headStep :=
+          encodeCounterInstruction_step_correct
+            entry.1 entry.2 state labelMatches.symm
+        have restAway :=
+          encoded_suffix_sources_away entry.1 rest
+            (encodeCounterConfiguration state) headNotRest
+        rw [encodeFiniteCode, List.flatMap_cons,
+          guardedSuccessors_append,
+          headStep,
+          guardedSuccessors_nil_of_sources_away
+            (encodeFiniteCode rest)
+            (encodeCounterConfiguration state) restAway,
+          lookupHead]
+        simp
+      · have lookupTail :
+            lookupFiniteInstruction (entry :: rest) state.pc =
+              lookupFiniteInstruction rest state.pc := by
+          simp [lookupFiniteInstruction, labelMatches]
+        have headAway :=
+          encoded_instruction_sources_away
+            entry.1 entry.2 (encodeCounterConfiguration state)
+            labelMatches
+        rw [encodeFiniteCode, List.flatMap_cons,
+          guardedSuccessors_append,
+          guardedSuccessors_nil_of_sources_away
+            (encodeCounterInstruction entry.1 entry.2)
+            (encodeCounterConfiguration state) headAway]
+        simpa [lookupTail] using
+          inductionHypothesis restUnique state
+
+/-- The finite machine compiler preserves all one-step outcomes. -/
+theorem finiteCounterMachine_step_correct
+    (machine : FiniteCounterMachine) (state : Configuration) :
+    guardedSuccessors (encodeFiniteCounterMachine machine)
+        (encodeCounterConfiguration state) =
+      match finiteMachineStep machine state with
+      | none => []
+      | some next => [encodeCounterConfiguration next] := by
+  simpa [encodeFiniteCounterMachine, finiteMachineStep] using
+    encodeFiniteCode_step_correct machine.code machine.labelsUnique state
 
 /-- The encoded instruction has exactly the source machine's branch choice. -/
 theorem encodeCounterInstruction_step_correct
@@ -131,31 +302,5 @@ theorem finiteArchitectureStep_correct
       simp [lookup, encodeCounterInstruction_step_correct
         state.pc instruction state rfl]
 
-/--
-The finite encoding contains only the transitions declared by its finite
-instruction table. Unlisted labels have no outgoing transition and therefore
-represent halting control locations.
--/
-theorem finite_encoding_has_no_transition_from_undeclared_label
-    (machine : FiniteCounterMachine) (state : Configuration)
-    (notDeclared :
-      lookupFiniteInstruction machine.code state.pc = none) :
-    guardedSuccessors (encodeFiniteCounterMachine machine)
-        (encodeCounterConfiguration state) = [] := by
-  unfold guardedSuccessors encodeFiniteCounterMachine
-  induction machine.code with
-  | nil =>
-      simp
-  | cons entry rest inductionHypothesis =>
-      simp only [List.flatMap_cons, List.flatMap]
-      by_cases labelMatches : entry.1 = state.pc
-      · have found :
-            lookupFiniteInstruction (entry :: rest) state.pc =
-              some entry.2 := by
-          simp [lookupFiniteInstruction, labelMatches]
-        rw [found] at notDeclared
-        cases notDeclared
-      · simp [lookupFiniteInstruction, labelMatches] at notDeclared
-        simp [labelMatches, inductionHypothesis notDeclared]
 
 end Tect.ComputationalUniversality
