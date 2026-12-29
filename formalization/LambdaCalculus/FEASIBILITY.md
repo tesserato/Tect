@@ -448,3 +448,25 @@ IDs, a match-local used-ID set prevents constant reuse while consumable
 occurrences are erased, so each requirement effectively spends one distinct
 occurrence of its artifact. A count-based characterization of matching
 must still be proved; it is not assumed here.
+
+### Frontend caveat: hashed contract occurrence IDs
+
+The Rust analyzer's `Workspace::resolve_tokens` derives a contract token ID
+from `function:direction:index:artifact` and passes it through
+`hash_name`. The current `hash_name` implementation is 32-bit FNV-1a with
+wrapping arithmetic. The analyzer does not perform a collision check when
+adding resolved tokens.
+
+Therefore, the entry-contract uniqueness assumption used by
+`initial_runFuel_preserves_runtime_identity_invariant` is not established
+for all possible source programs by the current frontend. A finite 32-bit
+hash range cannot be injective over the unbounded space of possible token
+signatures. A collision among the root `main` input slots can cause distinct
+input positions to share one occurrence ID, which matters because the matcher
+uses occurrence-ID equality to prevent reuse.
+
+This is separate from the graph-execution proof: the proof is conditional on
+unique seed IDs and then establishes preservation. It does not silently
+assume the frontend's hash is collision-free. A source-to-model refinement
+would need either a collision-free slot allocation scheme or explicit
+collision detection and rejection.
