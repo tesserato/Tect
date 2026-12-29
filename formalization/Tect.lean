@@ -19,3 +19,4 @@ import LambdaCalculus.PositiveGuardBoundary
 import LambdaCalculus.ClosureEncodingBoundary
 import LambdaCalculus.SubstitutionLaws
 import LambdaCalculus.BetaProperties
+import LambdaCalculus.SubstitutionComposition

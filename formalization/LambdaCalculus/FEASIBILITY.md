@@ -537,3 +537,17 @@ binder renaming.
 This is the standard free-variable characterization, not the substitution
 composition law. Composition and compatibility with alpha-equivalence remain
 separate obligations.
+
+## Substitution composition under explicit freshness
+
+`SubstitutionComposition.lean` introduces
+`BinderSafeReplacement`: the names in the original term, including binders,
+must not occur free in either replacement. Under this conservative condition,
+`substitute_same_variable_composition` proves:
+
+`[x := second] ([x := first] term) = [x := [x := second] first] term`.
+
+The side condition makes this a structural equality and avoids conflating
+substitution composition with alpha-renaming. The more general composition
+law for distinct variables, and a theorem covering arbitrary capture-avoiding
+renaming up to alpha-equivalence, remain open.

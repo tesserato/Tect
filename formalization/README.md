@@ -159,3 +159,8 @@ execution frontier, for every program.
   equation for capture-avoiding substitution: variables from the replacement
   are introduced precisely when the substituted variable occurs free in the
   original term.
+
+- `LambdaCalculus/SubstitutionComposition.lean`: proves the same-variable
+  substitution-composition equation under an explicit binder-freshness
+  condition. The result is structural equality; the condition is conservative
+  and excludes capture-renaming cases rather than silently assuming them.
