@@ -152,4 +152,85 @@ theorem countNet_simulates_inferred_count_branch
   simpa [postSupply] using
     countNet_two_step_path program _ _ _ firstStep secondStep
 
+/--
+Every ready successor selected by the count-only macro executor is realized
+by exactly two count-net arcs: one invocation arc and one dispatch arc.
+This covers both explicit targets and inferred destinations.
+-/
+theorem countStepConfiguration_ready_successor_has_net_path
+    (program : Program) (functionId : FunctionId)
+    (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (lookup : program.findFunction functionId = some function)
+    (supply : ArtifactSupplyVector)
+    (targetId : FunctionId) (successor : CountConfiguration)
+    (successorMember :
+      successor ∈ countStepConfiguration program
+        { control := .ready functionId, supply := supply })
+    (successorReady : successor.control = .ready targetId) :
+    CountNetPath program
+      { phase := .invoke functionId, supply := supply }
+      { phase := .invoke targetId, supply := successor.supply } := by
+  simp only [countStepConfiguration, lookup] at successorMember
+  cases execution :
+      countExecuteFunction program supply function with
+  | none =>
+      simp [execution] at successorMember
+  | some branchSuccessors =>
+      simp only [execution, List.mem_flatMap] at successorMember
+      rcases successorMember with
+        ⟨branchSuccessor, branchSuccessorMember, continuationMember⟩
+      rcases List.mem_map.mp continuationMember with
+        ⟨control, controlMember, successorEquality⟩
+      cases successorEquality
+      have countExecution := execution
+      unfold countExecuteFunction at countExecution
+      cases eligible : countCanExecute program supply function with
+      | false =>
+          simp [eligible] at countExecution
+      | true =>
+          simp [eligible] at countExecution
+          rw [← countExecution] at branchSuccessorMember
+          rcases List.mem_map.mp branchSuccessorMember with
+            ⟨branch, branchMember, branchSuccessorEquality⟩
+          cases branchSuccessorEquality
+          cases next : branch.next with
+          | some explicitTarget =>
+              have controlEquality :
+                  ControlState.ready explicitTarget =
+                    ControlState.ready targetId := by
+                simpa [countContinueFromBranch, next] using controlMember
+              have targetEquality : explicitTarget = targetId :=
+                (ControlState.ready.ready.inj controlEquality)
+              have path :=
+                countNet_simulates_explicit_count_branch
+                  program function functionMember branch branchMember
+                  explicitTarget next supply eligible
+              simpa [targetEquality] using path
+          | none =>
+              let destinations := program.functions.filter (fun candidate =>
+                hasDataDependency branch candidate &&
+                  countCanExecute program branchSuccessor.1 candidate)
+              by_cases destinationsEmpty : destinations.isEmpty
+              · simp [countContinueFromBranch, next, destinations,
+                  destinationsEmpty] at controlMember
+              · have mappedMember :
+                    ControlState.ready targetId ∈
+                      destinations.map (fun candidate =>
+                        ControlState.ready candidate.id) := by
+                  simpa [countContinueFromBranch, next, destinations,
+                    destinationsEmpty] using controlMember
+                rcases List.mem_map.mp mappedMember with
+                  ⟨candidate, candidateFilteredMember, controlEquality⟩
+                have candidateEquality : candidate.id = targetId :=
+                  ControlState.ready.ready.inj controlEquality
+                have filtered := List.mem_filter.mp candidateFilteredMember
+                have predicates := Bool.and_eq_true.mp filtered.2
+                have path :=
+                  countNet_simulates_inferred_count_branch
+                    program function functionMember branch branchMember
+                    next candidate filtered.1 predicates.1
+                    supply eligible predicates.2
+                simpa [candidateEquality] using path
+
 end Tect.Universality
