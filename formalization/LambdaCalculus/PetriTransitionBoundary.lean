@@ -270,4 +270,43 @@ theorem countStepConfiguration_completed_stable
         [{ control := .completed, supply := supply }] := by
   rfl
 
+/-- One statically declared function/branch vector transition. -/
+structure ProgramCountTransition where
+  source : FunctionId
+  branch : OutputBranch
+  transition : ArtifactCountTransition
+
+/-- All input/output count transitions in a program, generated statically. -/
+def functionCountTransitionEntries
+    (program : Program) (function : FunctionDefinition) :
+    List ProgramCountTransition :=
+  (functionOutputBranches function).map (fun branch =>
+    { source := function.id
+      branch := branch
+      transition := functionBranchCountTransition program function branch })
+
+def programCountTransitionCatalog (program : Program) :
+    List ProgramCountTransition :=
+  program.functions.flatMap
+    (functionCountTransitionEntries program)
+
+/--
+Every declared function/branch pair contributes its fixed transition to the
+program's finite static transition catalogue.
+-/
+theorem functionBranch_transition_mem_catalog
+    (program : Program) (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (branch : OutputBranch)
+    (branchMember : branch ∈ functionOutputBranches function) :
+    { source := function.id
+      branch := branch
+      transition := functionBranchCountTransition program function branch :
+        ProgramCountTransition } ∈ programCountTransitionCatalog program := by
+  unfold programCountTransitionCatalog functionCountTransitionEntries
+  apply List.mem_flatMap.mpr
+  refine ⟨function, functionMember, ?_⟩
+  apply List.mem_map.mpr
+  exact ⟨branch, branchMember, rfl⟩
+
 end Tect.Universality
