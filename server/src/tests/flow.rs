@@ -67,7 +67,7 @@ function main Input
 }
 
 #[test]
-fn repeated_execution_state_is_reported_as_incomplete() {
+fn a_repeated_execution_state_is_reported_as_a_loop_on_a_complete_analysis() {
     let source = "\
 variable Tick
 function main
@@ -76,8 +76,10 @@ function Loop Tick
     > Tick next Loop
 ";
     let (workspace, flow) = simulate("cyclic-execution", source);
-    assert_eq!(flow.status, FlowStatus::Incomplete);
-    assert!(messages(&workspace, DiagnosticSeverity::WARNING).iter().any(|message| message.starts_with("Analysis incomplete")));
+    assert_eq!(flow.status, FlowStatus::Complete);
+    let warnings = messages(&workspace, DiagnosticSeverity::WARNING);
+    assert!(warnings.iter().any(|message| message.starts_with("Loop: execution returns to 'Loop'")));
+    assert!(!warnings.iter().any(|message| message.starts_with("Analysis incomplete")));
 }
 
 #[test]
@@ -138,16 +140,15 @@ function Join Result
     assert_eq!(flow.status, FlowStatus::Complete);
 }
 
-// The cycle tests below pin the current reporting of loops: a repeated state
-// ends the analysis as `Incomplete`. They are updated when cycles become a
-// warning on a complete analysis.
+// A loop closes when an execution returns to a state it already visited. The
+// state is explored once, so the analysis stays complete and the loop is a warning.
 
-fn repeated_state_reported(flow: &Flow) -> bool {
-    flow.diagnostics.iter().any(|d| d.message.contains("repeated execution state"))
+fn loop_reported(flow: &Flow) -> bool {
+    flow.diagnostics.iter().any(|d| d.message.starts_with("Loop: execution returns to"))
 }
 
 #[test]
-fn a_self_loop_through_next_is_reported_as_a_repeated_state() {
+fn a_self_loop_through_next_is_a_warning_on_a_complete_analysis() {
     let source = "\
 variable Input
 variable Token
@@ -157,12 +158,12 @@ function Spin Token
     > Token next Spin
 ";
     let (_, flow) = simulate("self-loop", source);
-    assert_eq!(flow.status, FlowStatus::Incomplete);
-    assert!(repeated_state_reported(&flow));
+    assert_eq!(flow.status, FlowStatus::Complete);
+    assert!(loop_reported(&flow));
 }
 
 #[test]
-fn a_two_function_loop_is_reported_as_a_repeated_state() {
+fn a_two_function_loop_is_a_warning_on_a_complete_analysis() {
     let source = "\
 variable Input
 variable Token
@@ -174,8 +175,8 @@ function Pong Token
     > Token next Ping
 ";
     let (_, flow) = simulate("two-function-loop", source);
-    assert_eq!(flow.status, FlowStatus::Incomplete);
-    assert!(repeated_state_reported(&flow));
+    assert_eq!(flow.status, FlowStatus::Complete);
+    assert!(loop_reported(&flow));
 }
 
 #[test]
@@ -192,7 +193,7 @@ function Grow Token
     let mut flow = Flow::new(true).with_max_transitions(50);
     flow.simulate(&workspace.structure);
     assert_eq!(flow.status, FlowStatus::Incomplete);
-    assert!(!repeated_state_reported(&flow), "the pool never repeats, so only the budget can stop it");
+    assert!(!loop_reported(&flow), "the pool never repeats, so only the budget can stop it");
     assert!(flow.diagnostics.iter().any(|d| d.message.contains("transition budget")));
 }
 
@@ -200,7 +201,7 @@ function Grow Token
 fn rejoining_failure_paths_are_not_mistaken_for_a_cycle() {
     let (_, flow) = simulate("rejoining-failures", &rejoining_failure_chain(3));
     assert_eq!(flow.status, FlowStatus::Complete);
-    assert!(!repeated_state_reported(&flow));
+    assert!(!loop_reported(&flow));
 }
 
 #[test]
@@ -804,26 +805,30 @@ fn rejoining_failure_chain(steps: usize) -> String {
 #[test]
 #[ignore = "manual path-explosion benchmark; run with --ignored --nocapture"]
 fn benchmark_rejoining_failure_chain_scaling() {
+    use crate::state::MergePolicy;
     use std::time::Instant;
 
-    for steps in [4usize, 8, 10, 12, 14] {
-        let source = rejoining_failure_chain(steps);
-        let workspace = analyze_files(
-            "rejoining-failure-chain-benchmark",
-            &[("root.tect", &source)],
-            "root.tect",
-        );
-        let started = Instant::now();
-        let mut flow = Flow::new(true);
-        let graph = flow.simulate(&workspace.structure);
-        println!(
-            "steps={steps}, transitions={}, edges={}, invocations={}, status={:?}, elapsed={:?}",
-            flow.metrics.analysis_transitions,
-            graph.edges.len(),
-            graph.logical_invocations.len(),
-            flow.status,
-            started.elapsed(),
-        );
+    for policy in [MergePolicy::None, MergePolicy::Exact] {
+        for steps in [4usize, 8, 12, 14, 30, 100] {
+            let source = rejoining_failure_chain(steps);
+            let workspace = analyze_files(
+                "rejoining-failure-chain-benchmark",
+                &[("root.tect", &source)],
+                "root.tect",
+            );
+            let started = Instant::now();
+            let mut flow = Flow::new(true).with_merge_policy(policy);
+            let graph = flow.simulate(&workspace.structure);
+            println!(
+                "{policy:?} steps={steps}, transitions={}, merged={}, edges={}, invocations={}, status={:?}, elapsed={:?}",
+                flow.metrics.analysis_transitions,
+                flow.metrics.paths_merged,
+                graph.edges.len(),
+                graph.logical_invocations.len(),
+                flow.status,
+                started.elapsed(),
+            );
+        }
     }
 }
 

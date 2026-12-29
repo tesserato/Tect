@@ -494,6 +494,9 @@ pub struct GraphComplexity {
     pub expanded_invocations_derived: usize,
     /// Largest pending analysis frontier observed by the analyzer.
     pub max_pending_executions: usize,
+    /// Executions skipped because an equivalent state was already explored.
+    #[serde(default)]
+    pub paths_merged: usize,
     /// Estimated Cartesian expansion combinations, or None when cardinality
     /// metadata is missing or ambiguous.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -61,6 +61,12 @@ struct Cli {
     /// Force stdio mode (internal use for LSP communication)
     #[arg(long, global = true, hide = true)]
     stdio: bool,
+
+    /// Explore every path instead of each equivalent state once.
+    ///
+    /// Slow on branching designs; useful to cross-check the default analysis.
+    #[arg(long, global = true)]
+    explore_all_paths: bool,
 }
 
 #[derive(Subcommand)]
@@ -145,11 +151,17 @@ async fn main() -> Result<()> {
         cli.command.unwrap_or(Commands::Serve)
     };
 
+    let merge_policy = if cli.explore_all_paths {
+        state::MergePolicy::None
+    } else {
+        state::MergePolicy::default()
+    };
+
     match cmd {
         Commands::Build { input, output, collection_sizes } =>
-            handle_build(input, output, collection_sizes),
+            handle_build(input, output, collection_sizes, merge_policy),
         Commands::Fmt { input, output } => handle_fmt(input, output),
-        Commands::Check { input } => handle_check(input),
+        Commands::Check { input } => handle_check(input, merge_policy),
         Commands::Serve => handle_serve().await,
     }
 }
@@ -206,6 +218,7 @@ fn handle_build(
     input: PathBuf,
     output: PathBuf,
     collection_sizes: Vec<String>,
+    merge_policy: state::MergePolicy,
 ) -> Result<()> {
     let content = fs::read_to_string(&input).context("Failed to read input file")?;
     let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
@@ -218,7 +231,9 @@ fn handle_build(
 
     // 2. Simulate: Run the flow engine to determine graph edges and complexity
     let cardinalities = parse_collection_sizes(&collection_sizes, &workspace.structure)?;
-    let mut flow = engine::Flow::new(true).with_collection_cardinalities(cardinalities);
+    let mut flow = engine::Flow::new(true)
+        .with_collection_cardinalities(cardinalities)
+        .with_merge_policy(merge_policy);
     let graph = flow.simulate(&workspace.structure);
 
     // 3. Export: Generate output based on file extension
@@ -278,7 +293,7 @@ fn handle_fmt(input: PathBuf, output: Option<PathBuf>) -> Result<()> {
     }
 }
 
-fn handle_check(input: PathBuf) -> Result<()> {
+fn handle_check(input: PathBuf, merge_policy: state::MergePolicy) -> Result<()> {
     let content = fs::read_to_string(&input).context("Failed to read input file")?;
     let abs_path = fs::canonicalize(&input).unwrap_or(input.clone());
     let root_uri =
@@ -295,7 +310,7 @@ fn handle_check(input: PathBuf) -> Result<()> {
         .any(|d| d.severity == DiagnosticSeverity::ERROR);
 
     if !has_fatal {
-        let mut flow = engine::Flow::new(true);
+        let mut flow = engine::Flow::new(true).with_merge_policy(merge_policy);
         let _graph = flow.simulate(&workspace.structure);
         workspace.structure.diagnostics.extend(flow.diagnostics);
     }

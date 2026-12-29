@@ -40,9 +40,9 @@ impl StateKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MergePolicy {
     /// Explore every path; the reference behavior.
-    #[default]
     None,
     /// Explore each exactly equivalent state once.
+    #[default]
     Exact,
 }
 

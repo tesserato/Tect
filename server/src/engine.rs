@@ -620,7 +620,6 @@ impl Flow {
     }
 
     /// Chooses whether equivalent executions are explored once or per path.
-    #[cfg(test)]
     pub fn with_merge_policy(mut self, merge_policy: MergePolicy) -> Self {
         self.merge_policy = merge_policy;
         self
@@ -844,7 +843,7 @@ impl Flow {
         });
         self.metrics.max_pending_executions = pending.len();
         let mut transitions = 0usize;
-        let mut reached_cycle = false;
+        let mut loop_closures: Vec<Arc<Function>> = Vec::new();
         let mut reached_limit = false;
         let mut reported_blocked = HashSet::new();
         let mut reported_errors = HashSet::new();
@@ -866,40 +865,49 @@ impl Flow {
 
             let fingerprint = StateKey::new(&current.pool, current.function.uid);
             if current.history.contains(&fingerprint) {
-                reached_cycle = true;
+                // The repeated state is explored from its first occurrence, so
+                // stopping here loses nothing; the loop itself is reported.
+                if !loop_closures.iter().any(|function| function.uid == current.function.uid) {
+                    loop_closures.push(current.function.clone());
+                }
                 self.pools.push(current.pool);
                 continue;
             }
             let mut path_history = current.history.clone();
             path_history.insert(fingerprint);
 
-            transitions += 1;
-            self.metrics.analysis_transitions += 1;
             let Some(node) = nodes_by_uid.get(&current.function.uid).cloned() else {
+                transitions += 1;
+                self.metrics.analysis_transitions += 1;
                 continue;
             };
             // Guard predicates observe the source pool, before any function
             // or branch-local consumption is committed.
             let branch_guard_pool = current.pool.clone();
 
-            let Some(consumption) = self.consume(
+            let consumption = self.consume(
                 &context, &current.function, current.pool, &node, &mut reported_blocked,
-            ) else {
-                continue;
-            };
+            );
             // Executions that reach an equivalent state have the same future, so
             // only the first one is explored. Their consumption edges are already
-            // recorded above.
+            // recorded above, and they do not count against the budget.
             if self.merge_policy == MergePolicy::Exact {
-                if let Some(key) = MergeKey::new(
-                    &branch_guard_pool, &consumption.consumed_pool, current.function.uid,
-                ) {
-                    if !visited.insert(key) {
-                        self.metrics.paths_merged += 1;
-                        continue;
+                if let Some(consumption) = &consumption {
+                    if let Some(key) = MergeKey::new(
+                        &branch_guard_pool, &consumption.consumed_pool, current.function.uid,
+                    ) {
+                        if !visited.insert(key) {
+                            self.metrics.paths_merged += 1;
+                            continue;
+                        }
                     }
                 }
             }
+            transitions += 1;
+            self.metrics.analysis_transitions += 1;
+            let Some(consumption) = consumption else {
+                continue;
+            };
             let binding = self.bind(&current.function, consumption);
             let successors = self.fire(
                 &context, &current.function, &node, &branch_guard_pool, binding,
@@ -916,32 +924,37 @@ impl Flow {
             }
         }
 
-        if reached_cycle || reached_limit || !pending.is_empty()
-            || self.expansion_groups.iter().any(|group|
-                group.status == ExpansionPlanningStatus::BudgetExceeded)
-        {
+        for function in &loop_closures {
+            self.diagnostics.push(function_diagnostic(
+                structure,
+                function.uid,
+                format!(
+                    "Loop: execution returns to '{}' in an identical state; it was explored once, \
+                     and this path may not terminate.",
+                    function.name
+                ),
+                DiagnosticSeverity::WARNING,
+            ));
+        }
+
+        let budget_exceeded = self.expansion_groups.iter().any(|group|
+            group.status == ExpansionPlanningStatus::BudgetExceeded);
+        if reached_limit || !pending.is_empty() || budget_exceeded {
             self.status = FlowStatus::Incomplete;
-            let reason = if self.expansion_groups.iter().any(|group|
-                group.status == ExpansionPlanningStatus::BudgetExceeded)
-            {
+            let reason = if budget_exceeded {
                 format!("logical invocation enumeration reached its {} record budget", self.max_expanded_invocations)
-            } else if reached_limit || !pending.is_empty() {
-                format!("analysis reached its {} transition budget", self.max_transitions)
             } else {
-                "a repeated execution state was detected".to_string()
+                format!("analysis reached its {} transition budget", self.max_transitions)
             };
-            self.diagnostics.push(DiagnosticWithContext {
-                file_id: structure.symbol_table.get(&entry.uid)
-                    .map(|meta| meta.definition_span.file_id).unwrap_or(0),
-                span: structure.symbol_table.get(&entry.uid)
-                    .map(|meta| meta.definition_span),
-                message: format!(
+            self.diagnostics.push(function_diagnostic(
+                structure,
+                entry.uid,
+                format!(
                     "Analysis incomplete: {}; this is not evidence of termination.",
                     reason
                 ),
-                severity: DiagnosticSeverity::WARNING,
-                tags: vec![],
-            });
+                DiagnosticSeverity::WARNING,
+            ));
         } else if self.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::ERROR) {
             self.status = FlowStatus::Blocked;
         }
@@ -1340,6 +1353,7 @@ impl Flow {
                 abstract_token_occurrences_produced:
                     self.metrics.abstract_token_occurrences_produced,
                 max_pending_executions: self.metrics.max_pending_executions,
+                paths_merged: self.metrics.paths_merged,
                 logical_invocations_derived: self.metrics.logical_invocations_derived,
                 expanded_invocations_derived: self.metrics.expanded_invocations_derived,
                 estimated_expansion_combinations:
