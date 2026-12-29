@@ -372,3 +372,24 @@ reject a continuation. They do not yet prove that complete multi-step
 executions are equivalent under arbitrary cardinality reassignment; such a
 result would also have to account for the residual pool after matching and
 for later invocations, where the match-local used-ID set is reset.
+
+## Positive matching cannot implement a zero-test
+
+The `TokenMonotonicityBoundary.lean` results make the absence limitation
+explicit:
+
+- `canExecute_monotone_under_appending` proves that a function already
+  eligible in a state remains eligible after any suffix of tokens is added.
+- `canExecute_cannot_be_disabled_by_adding_artifact` specializes this to
+  adding one occurrence of any artifact.
+- `canExecute_cannot_implement_artifact_absence_guard` records the resulting
+  boundary for a tested artifact: a successful positive contract cannot
+  become ineligible merely because an occurrence of that artifact appears.
+
+This matters for the separate two-counter-machine study. Its abstract
+`BranchCondition.zero` is evaluated by checking whether a counter value is
+exactly zero. That is a genuine absence/zero test. The abstract machine
+encoding therefore relies on a guard operation that the current positive
+Tect input matcher does not provide. It is not a refinement of the existing
+Tect execution semantics and must not be used as evidence that the present
+language can implement a two-counter machine.
