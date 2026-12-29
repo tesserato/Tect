@@ -35,3 +35,4 @@ import LambdaCalculus.CountControlBisimulation
 import LambdaCalculus.CountTransitionModel
 import LambdaCalculus.CountExecutionSimulation
 import LambdaCalculus.PetriTransitionBoundary
+import LambdaCalculus.FinitePlaceBoundary
