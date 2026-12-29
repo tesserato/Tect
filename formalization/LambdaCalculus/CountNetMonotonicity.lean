@@ -44,15 +44,11 @@ theorem CountNetStep.monotone
       ArtifactSupplyLE target.supply upperTarget.supply := by
   cases step with
   | fire member enabled =>
-      refine ⟨CountNetArc.fire
-        (Classical.choose (show ∃ arc : CountNetArc,
-          arc ∈ programCountNetArcCatalog program ∧
-            arc.source = phase ∧
-            arc.fire lower = target from ?_)) upper, ?_, ?_, ?_⟩
-      · exact ⟨_, member, rfl, rfl⟩
-      · sorry
-      · sorry
-      · sorry
+      refine ⟨CountNetArc.fire arc upper, ?_, ?_, ?_⟩
+      · exact CountNetStep.fire member
+          (arc.enabled_monotone lower upper supplyOrder enabled)
+      · rfl
+      · exact arc.fire_monotone lower upper supplyOrder
 
 /--
 No static count-net arc can use an exact zero-test as its enabling rule.
