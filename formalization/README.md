@@ -141,10 +141,10 @@ requires a concrete representation and a beta-step simulation theorem.
 - `LambdaCalculus/BetaAlphaCompatibility.lean`: proves
   `betaContract_respects_alpha_equivalent_redex`. Any two root beta redexes
   with alpha-equivalent abstractions and arguments have alpha-equivalent
-  contracta, without freshness restrictions on the arguments. The proof
-  handles differing binder names and distinct fresh-name choices made by
-  capture-avoiding substitution. Lifting this result through the compatible
-  application and abstraction constructors of `Beta` remains open.
+  contracta, without freshness restrictions on the arguments. A regression
+  theorem covers the case where only one presentation triggers capture-
+  avoiding renaming. Lifting this result through the compatible application
+  and abstraction constructors of `Beta` remains open.
 
 - `matchInputs_append_preserves_result` in
   `LambdaCalculus/TokenMonotonicityBoundary.lean` proves that appending a

@@ -476,4 +476,18 @@ theorem betaContract_respects_alpha_equivalent_redex
       (betaContract_respects_fresh_binder_renaming
         rightBinder commonBinder rightBody rightArgument commonFreshRight).symm)
 
+
+/--
+Regression example: the left presentation triggers capture-avoiding
+renaming of its inner binder, while the alpha-equivalent right presentation
+does not. Their root beta contracta are nevertheless alpha-equivalent.
+-/
+theorem betaContract_alpha_equivalent_capture_example :
+    AlphaEquivalent
+      (substitute 0 (.var 1) (.lam 1 (.var 0)))
+      (substitute 42 (.var 1) (.lam 99 (.var 42))) := by
+  apply betaContract_respects_alpha_equivalent_redex 0 42
+  · rfl
+  · exact AlphaEquivalent.refl (.var 1)
+
 end Tect.Universality
