@@ -500,4 +500,289 @@ theorem matchInputs_success_respects_artifact_supply
     eligibleArtifactMatch_respects_artifact_supply
       program requirements left right leftIdsUnique rightIdsUnique sameSupply
 
+
+/-- Decrement one artifact's abstract supply count. -/
+def decrementArtifactSupply
+    (supply : ArtifactId → Nat) (usedArtifact : ArtifactId) :
+    ArtifactId → Nat :=
+  fun artifact =>
+    supply artifact - (if usedArtifact == artifact then 1 else 0)
+
+/-- Every requirement's multiplicity is covered by its artifact supply. -/
+def ArtifactDemandCovered
+    (requirements : List Token) (supply : ArtifactId → Nat) : Prop :=
+  ∀ artifact, artifactDemand artifact requirements ≤ supply artifact
+
+/-- Every artifact named by a requirement has a declaration. -/
+def AllRequirementsDeclared
+    (program : Program) (requirements : List Token) : Prop :=
+  ∀ required ∈ requirements, (program.findArtifact required.artifact).isSome
+
+private theorem artifactDemand_cons
+    (artifact : ArtifactId) (required : Token)
+    (remaining : List Token) :
+    artifactDemand artifact (required :: remaining) =
+      (if required.artifact == artifact then 1 else 0) +
+        artifactDemand artifact remaining := by
+  by_cases matches : required.artifact == artifact <;>
+    simp [artifactDemand, artifactOccurrenceCount, matches]
+
+private theorem add_one_le_iff_le_sub_one
+    (demand supply : Nat) (positive : 0 < supply) :
+    demand + 1 ≤ supply ↔ demand ≤ supply - 1 := by
+  cases supply with
+  | zero =>
+      simp at positive
+  | succ supply =>
+      simp
+
+/--
+A contract's count-capacity condition is preserved exactly when one
+occurrence of its head artifact is removed from the supply map.
+-/
+private theorem artifactDemandCovered_cons_iff
+    (required : Token) (remaining : List Token)
+    (supply : ArtifactId → Nat)
+    (positive : 0 < supply required.artifact) :
+    ArtifactDemandCovered (required :: remaining) supply ↔
+      ArtifactDemandCovered remaining
+        (decrementArtifactSupply supply required.artifact) := by
+  constructor
+  · intro full artifact
+    have demandEquation :=
+      artifactDemand_cons artifact required remaining
+    by_cases matches : required.artifact == artifact
+    · have artifactEquality :
+          required.artifact = artifact :=
+        LawfulBEq.eq_of_beq matches
+      have bound := full artifact
+      rw [demandEquation] at bound
+      simp [matches] at bound
+      have artifactPositive : 0 < supply artifact := by
+        simpa [artifactEquality] using positive
+      have decreased :=
+        (add_one_le_iff_le_sub_one
+          (artifactDemand artifact remaining)
+          (supply artifact) artifactPositive).mp bound
+      simpa [decrementArtifactSupply, matches] using decreased
+    · have bound := full artifact
+      rw [demandEquation] at bound
+      simpa [decrementArtifactSupply, matches] using bound
+  · intro remainingCovered artifact
+    have demandEquation :=
+      artifactDemand_cons artifact required remaining
+    by_cases matches : required.artifact == artifact
+    · have artifactEquality :
+          required.artifact = artifact :=
+        LawfulBEq.eq_of_beq matches
+      have artifactPositive : 0 < supply artifact := by
+        simpa [artifactEquality] using positive
+      have decreased := remainingCovered artifact
+      have reducedBound :
+          artifactDemand artifact remaining ≤ supply artifact - 1 := by
+        simpa [decrementArtifactSupply, matches] using decreased
+      have bound :=
+        (add_one_le_iff_le_sub_one
+          (artifactDemand artifact remaining)
+          (supply artifact) artifactPositive).mpr reducedBound
+      rw [demandEquation]
+      simpa [matches] using bound
+    · have bound := remainingCovered artifact
+      rw [demandEquation]
+      simpa [decrementArtifactSupply, matches] using bound
+
+/--
+A count-only matcher. It is the abstraction of the concrete first-match
+algorithm after runtime occurrence identity has been quotiented away.
+-/
+def countBasedArtifactMatch (program : Program) :
+    List Token → (ArtifactId → Nat) → Bool
+  | [], _ => true
+  | required :: remaining, supply =>
+      if supply required.artifact = 0 then
+        false
+      else if (program.findArtifact required.artifact).isSome then
+        countBasedArtifactMatch program remaining
+          (decrementArtifactSupply supply required.artifact)
+      else
+        false
+
+/--
+The count-only matcher succeeds exactly when every artifact demand is
+covered and every required artifact is declared.
+-/
+theorem countBasedArtifactMatch_iff_count_capacity
+    (program : Program) (requirements : List Token)
+    (supply : ArtifactId → Nat) :
+    countBasedArtifactMatch program requirements supply = true ↔
+      ArtifactDemandCovered requirements supply ∧
+        AllRequirementsDeclared program requirements := by
+  induction requirements generalizing supply with
+  | nil =>
+      simp [countBasedArtifactMatch, ArtifactDemandCovered,
+        AllRequirementsDeclared, artifactDemand, artifactOccurrenceCount]
+  | cons required remaining inductionHypothesis =>
+      have capacityStep :=
+        artifactDemandCovered_cons_iff required remaining supply
+      constructor
+      · intro matched
+        by_cases zeroSupply : supply required.artifact = 0
+        · simp [countBasedArtifactMatch, zeroSupply] at matched
+        · have positiveSupply : 0 < supply required.artifact :=
+            Nat.pos_of_ne_zero zeroSupply
+          by_cases declared :
+              (program.findArtifact required.artifact).isSome = true
+          · have recursiveMatch :
+                countBasedArtifactMatch program remaining
+                  (decrementArtifactSupply supply required.artifact) = true := by
+              simpa [countBasedArtifactMatch, zeroSupply, declared] using matched
+            have recursiveSpec :=
+              (inductionHypothesis
+                (supply := decrementArtifactSupply supply required.artifact)).mp
+                recursiveMatch
+            refine ⟨?_, ?_⟩
+            · exact capacityStep.mpr recursiveSpec.1
+            · intro token member
+              rcases List.mem_cons.mp member with tokenIsHead | tokenIsTail
+              · cases tokenIsHead
+                exact declared
+              · exact recursiveSpec.2 token tokenIsTail
+          · simp [countBasedArtifactMatch, zeroSupply, declared] at matched
+      · rintro ⟨capacity, declared⟩
+        have headDemandPositive :
+            0 < artifactDemand required.artifact (required :: remaining) := by
+          simp [artifactDemand, artifactOccurrenceCount]
+        have positiveSupply :
+            0 < supply required.artifact :=
+          lt_of_lt_of_le headDemandPositive (capacity required.artifact)
+        have nonzeroSupply : supply required.artifact ≠ 0 :=
+          Nat.ne_of_gt positiveSupply
+        have headDeclared :=
+          declared required (by simp)
+        have remainingCapacity :=
+          (capacityStep positiveSupply).mp capacity
+        have remainingDeclared :
+            AllRequirementsDeclared program remaining := by
+          intro token member
+          exact declared token (List.mem_cons_of_mem required member)
+        have recursiveMatch :=
+          (inductionHypothesis
+            (supply := decrementArtifactSupply supply required.artifact)).mpr
+            ⟨remainingCapacity, remainingDeclared⟩
+        simp [countBasedArtifactMatch, nonzeroSupply,
+          headDeclared, recursiveMatch]
+
+/--
+For a pool with unique runtime IDs, the concrete eligible-pool matcher is
+exactly the count-only matcher instantiated with that pool's artifact counts.
+-/
+theorem eligibleArtifactMatch_eq_countBased
+    (program : Program) (requirements : List Token)
+    (available : List Token)
+    (idsUnique : (available.map Token.id).Nodup) :
+    eligibleArtifactMatch program requirements available =
+      countBasedArtifactMatch program requirements
+        (fun artifact => artifactSupply artifact available) := by
+  induction requirements generalizing available with
+  | nil =>
+      rfl
+  | cons required remaining inductionHypothesis =>
+      cases candidate :
+          available.find? (fun actual =>
+            actual.artifact == required.artifact) with
+      | none =>
+          have notPositive :=
+            artifactCandidate_none_implies_not_positive_supply
+              required.artifact available candidate
+          have zeroSupply :
+              artifactSupply required.artifact available = 0 := by
+            by_contra nonzero
+            exact notPositive (Nat.pos_of_ne_zero nonzero)
+          simp [eligibleArtifactMatch, countBasedArtifactMatch,
+            candidate, zeroSupply]
+      | some actual =>
+          have positiveSupply :=
+            artifactCandidate_some_implies_positive_supply
+              required.artifact available actual candidate
+          have nonzeroSupply :
+              artifactSupply required.artifact available ≠ 0 :=
+            Nat.ne_of_gt positiveSupply
+          have predicateTrue :
+              actual.artifact == required.artifact = true :=
+            find?_some_satisfies
+              (fun token => token.artifact == required.artifact)
+              available actual candidate
+          have artifactEquality :
+              actual.artifact = required.artifact :=
+            LawfulBEq.eq_of_beq predicateTrue
+          have actualMem :
+              actual ∈ available :=
+            find?_some_mem
+              (fun token => token.artifact == required.artifact)
+              available actual candidate
+          let remainingPool :=
+            available.filter (fun token => token.id != actual.id)
+          have remainingIdsUnique :
+              (remainingPool.map Token.id).Nodup :=
+            tokenIdsNodup_filter available
+              (fun token => token.id != actual.id) idsUnique
+          have remainingSupply :
+              (fun artifact => artifactSupply artifact remainingPool) =
+                decrementArtifactSupply
+                  (fun artifact => artifactSupply artifact available)
+                  required.artifact := by
+            funext artifact
+            rw [artifact_supply_decrements_for_selected_unique_id
+              artifact available actual idsUnique actualMem]
+            simp [decrementArtifactSupply, artifactEquality]
+          have recursive :=
+            inductionHypothesis remainingPool remainingIdsUnique
+          by_cases declared :
+              (program.findArtifact required.artifact).isSome = true
+          · calc
+              eligibleArtifactMatch program
+                  (required :: remaining) available =
+                eligibleArtifactMatch program remaining remainingPool := by
+                  simp [eligibleArtifactMatch, candidate, artifactEquality,
+                    artifactKind?, declared, remainingPool]
+              _ =
+                  countBasedArtifactMatch program remaining
+                    (fun artifact => artifactSupply artifact remainingPool) :=
+                recursive
+              _ =
+                  countBasedArtifactMatch program remaining
+                    (decrementArtifactSupply
+                      (fun artifact => artifactSupply artifact available)
+                      required.artifact) := by
+                rw [remainingSupply]
+              _ =
+                  countBasedArtifactMatch program
+                    (required :: remaining)
+                    (fun artifact => artifactSupply artifact available) := by
+                simp [countBasedArtifactMatch, nonzeroSupply, declared]
+          · simp [eligibleArtifactMatch, countBasedArtifactMatch,
+              candidate, artifactEquality, artifactKind?, declared,
+              nonzeroSupply, remainingPool]
+
+/--
+For a pool with globally unique runtime IDs, multi-input matching succeeds
+exactly when every artifact's demand count is covered by its supply count
+and each demanded artifact is declared. This is the count-based capacity
+characterization for the existing matcher.
+-/
+theorem matchInputs_success_iff_artifact_count_capacity
+    (program : Program) (requirements : List Token)
+    (available : List Token)
+    (idsUnique : (available.map Token.id).Nodup) :
+    (matchInputs program requirements available []).isSome = true ↔
+      ArtifactDemandCovered requirements
+        (fun artifact => artifactSupply artifact available) ∧
+      AllRequirementsDeclared program requirements := by
+  rw [matchInputs_success_iff_eligible_artifact_match]
+  simp only [matcherEligiblePool]
+  rw [eligibleArtifactMatch_eq_countBased
+    program requirements available idsUnique]
+  exact countBasedArtifactMatch_iff_count_capacity program requirements
+    (fun artifact => artifactSupply artifact available)
+
 end Tect.Universality
