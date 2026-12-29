@@ -181,3 +181,8 @@ execution frontier, for every program.
 - `LambdaCalculus/SubstitutionAlphaSourceBoundary.lean`: proves that
   capture-avoiding substitution preserves a fresh renaming of an enclosing
   binder, under explicit freshness assumptions for the target and replacement.
+
+- `LambdaCalculus/TokenCountBoundary.lean`: introduces per-artifact supply
+  and demand counts and proves the single-input capacity characterization.
+  The count ignores occurrence IDs and cardinality; the multi-input
+  characterization remains an explicit next obligation.

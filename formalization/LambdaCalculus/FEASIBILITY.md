@@ -599,3 +599,18 @@ a name that would invalidate the fresh-binder choice. This is a generator-level
 source compatibility result. A theorem for arbitrary alpha-equivalent source
 terms, without requiring the same single-binder-renaming presentation, is
 still outstanding.
+
+## Count-based matcher abstraction: single-input base case
+
+`TokenCountBoundary.lean` introduces `artifactOccurrenceCount`, together
+with supply and demand aliases. The checked theorem
+`single_requirement_match_iff_count_capacity` states that a single input
+requirement succeeds exactly when the available pool supplies at least one
+occurrence of its artifact and that artifact is declared.
+
+The count is invariant under runtime occurrence-ID and cardinality
+reassignment, and the theorem also confirms that a single requirement's
+contract ID and cardinality do not affect its eligibility. This is only the
+base case of the count abstraction. A multi-requirement characterization must
+account for distinct occurrence IDs, constants that remain physically in the
+pool, and the matcher’s first-occurrence selection rule.
