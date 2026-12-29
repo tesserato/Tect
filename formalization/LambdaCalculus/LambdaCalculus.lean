@@ -52,6 +52,15 @@ def renameBound (oldName newName : Nat) : LambdaTerm → LambdaTerm
         (renameBound oldName newName argument)
 
 /--
+Choose the replacement binder name used when substituting beneath a binder
+that would otherwise capture a free variable of the replacement.
+-/
+def freshSubstitutionName (name : Nat) (replacement : LambdaTerm)
+    (parameter : Nat) (body : LambdaTerm) : Nat :=
+  freshName
+    (allNames body ++ allNames replacement ++ [name, parameter])
+
+/--
 Capture-avoiding substitution of a replacement for free occurrences of a
 name. Bound occurrences are protected by their binder; conflicting binders
 are alpha-renamed using a name fresh for both terms.
@@ -67,8 +76,7 @@ def substitute (name : Nat) (replacement : LambdaTerm) :
       if parameter == name then
         .lam parameter body
       else if (freeVariables replacement).contains parameter then
-        let fresh := freshName
-          (allNames body ++ allNames replacement ++ [name, parameter])
+        let fresh := freshSubstitutionName name replacement parameter body
         .lam fresh
           (substitute name replacement (renameBound parameter fresh body))
       else
@@ -155,5 +163,62 @@ theorem substitute_variable_identity
       by_cases shadows : parameter = name
       · simp [substitute, shadows]
       · simp [substitute, shadows, freeVariables, ihBody]
+
+
+/-- Folding `max` over a list never decreases its initial accumulator. -/
+private theorem foldl_max_never_decreases
+    (values : List Nat) (initial : Nat) :
+    initial ≤ values.foldl max initial := by
+  induction values generalizing initial with
+  | nil =>
+      simp
+  | cons head rest ih =>
+      rw [List.foldl_cons]
+      exact Nat.le_trans (Nat.le_max_left _ _)
+        (ih (max initial head))
+
+/-- Every member of a list is bounded by its fold with `max`. -/
+private theorem member_le_foldl_max
+    (values : List Nat) (initial candidate : Nat)
+    (member : candidate ∈ values) :
+    candidate ≤ values.foldl max initial := by
+  induction values generalizing initial candidate with
+  | nil =>
+      simp at member
+  | cons head rest ih =>
+      simp only [List.mem_cons] at member
+      rcases member with candidateEq | member
+      · subst candidate
+        rw [List.foldl_cons]
+        exact Nat.le_trans (Nat.le_max_right _ _)
+          (foldl_max_never_decreases rest (max initial head))
+      · rw [List.foldl_cons]
+        exact ih (max initial head) member
+
+/--
+The fresh name chosen from a list is not already present in that list.
+-/
+theorem freshName_is_fresh (names : List Nat) :
+    freshName names ∉ names := by
+  intro member
+  have bound := member_le_foldl_max names 0 (freshName names) member
+  have freshUpper : names.foldl max 0 < freshName names := by
+    simpa [freshName] using
+      Nat.lt_succ_of_le (Nat.le_refl (names.foldl max 0))
+  have contradiction :
+      freshName names < freshName names :=
+    Nat.lt_of_le_of_lt bound freshUpper
+  exact Nat.lt_irrefl _ contradiction
+
+/--
+The replacement binder name is absent from every name in the body and
+replacement, and differs from the name being substituted and the old binder.
+-/
+theorem freshSubstitutionName_is_fresh
+    (name : Nat) (replacement : LambdaTerm)
+    (parameter : Nat) (body : LambdaTerm) :
+    freshSubstitutionName name replacement parameter body ∉
+      allNames body ++ allNames replacement ++ [name, parameter] := by
+  exact freshName_is_fresh _
 
 end Tect.Universality
