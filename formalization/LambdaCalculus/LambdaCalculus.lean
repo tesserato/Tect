@@ -75,6 +75,8 @@ def substitute (name : Nat) (replacement : LambdaTerm) :
   | .lam parameter body =>
       if parameter == name then
         .lam parameter body
+      else if !(freeVariables body).contains name then
+        .lam parameter body
       else if (freeVariables replacement).contains parameter then
         let fresh := freshSubstitutionName name replacement parameter body
         .lam fresh
@@ -442,5 +444,43 @@ theorem AlphaEquivalent.freeVariables_eq
     congrArg alphaFreeVariables equivalent
   simpa [alphaFreeVariables_alphaNormalize,
     freeVariablesOutside_eq_filter] using normalizedFreeVariables
+
+
+/--
+Substituting for a variable that does not occur free in a term leaves the
+term structurally unchanged. The substitution function avoids needless
+alpha-renaming when a conflicting binder's body contains no target occurrence.
+-/
+theorem substitute_noop_when_variable_not_free
+    (name : Nat) (replacement term : LambdaTerm)
+    (notFree : name ∉ freeVariables term) :
+    substitute name replacement term = term := by
+  induction term with
+  | var candidate =>
+      have different : candidate ≠ name := by
+        intro equality
+        apply notFree
+        simp [equality, freeVariables]
+      simp [substitute, different]
+  | app function argument ihFunction ihArgument =>
+      have functionNotFree : name ∉ freeVariables function := by
+        intro member
+        apply notFree
+        simp [freeVariables, member]
+      have argumentNotFree : name ∉ freeVariables argument := by
+        intro member
+        apply notFree
+        simp [freeVariables, member]
+      simp [substitute, ihFunction functionNotFree,
+        ihArgument argumentNotFree]
+  | lam parameter body ihBody =>
+      by_cases shadows : parameter = name
+      · simp [substitute, shadows]
+      · have bodyNotFree : name ∉ freeVariables body := by
+          intro member
+          apply notFree
+          simp [freeVariables, List.mem_filter, member,
+            show name ≠ parameter from Ne.symm shadows]
+        simp [substitute, shadows, bodyNotFree]
 
 end Tect.Universality
