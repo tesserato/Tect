@@ -138,4 +138,22 @@ theorem higher_order_application_continues :
   apply Beta.contract
   simp [substitute]
 
+
+/--
+Substituting a variable for itself leaves every lambda term unchanged.
+This holds for arbitrary terms, including nested abstractions and applications.
+-/
+theorem substitute_variable_identity
+    (name : Nat) (term : LambdaTerm) :
+    substitute name (.var name) term = term := by
+  induction term with
+  | var candidate =>
+      simp [substitute]
+  | app function argument ihFunction ihArgument =>
+      simp [substitute, ihFunction, ihArgument]
+  | lam parameter body ihBody =>
+      by_cases shadows : parameter = name
+      · simp [substitute, shadows]
+      · simp [substitute, shadows, freeVariables, ihBody]
+
 end Tect.Universality
