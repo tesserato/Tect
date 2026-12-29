@@ -980,4 +980,139 @@ theorem continueFromBranch_preserves_configuration_projection
         exact mapReadyConfigurations_same_projection
           leftDestinations left right same
 
+
+private theorem forall₂_append
+    {α β : Type} (relation : α → β → Prop)
+    {leftFirst leftSecond : List α}
+    {rightFirst rightSecond : List β}
+    (first : List.Forall₂ relation leftFirst rightFirst)
+    (second : List.Forall₂ relation leftSecond rightSecond) :
+    List.Forall₂ relation (leftFirst ++ leftSecond)
+      (rightFirst ++ rightSecond) := by
+  induction first with
+  | nil =>
+      simpa using second
+  | cons head tail inductionHypothesis =>
+      simp only [List.cons_append]
+      exact List.Forall₂.cons head (inductionHypothesis second)
+
+private theorem forall₂_flatMap
+    {α β γ δ : Type}
+    (relation : α → β → Prop)
+    (resultRelation : γ → δ → Prop)
+    (leftMap : α → List γ) (rightMap : β → List δ)
+    (preserves : ∀ left right, relation left right →
+      List.Forall₂ resultRelation (leftMap left) (rightMap right))
+    {left : List α} {right : List β}
+    (related : List.Forall₂ relation left right) :
+    List.Forall₂ resultRelation
+      (left.flatMap leftMap) (right.flatMap rightMap) := by
+  induction related with
+  | nil =>
+      simp
+  | cons head tail inductionHypothesis =>
+      simp only [List.flatMap_cons]
+      exact forall₂_append resultRelation
+        (preserves _ _ head) inductionHypothesis
+
+/--
+One complete abstract graph transition preserves the execution projection.
+Corresponding successor configurations have equal control states and
+per-artifact ordered token subsequences, as well as equal fresh-ID cursors.
+The theorem deliberately quotients away global cross-artifact interleaving
+and accumulated constant-use metadata.
+-/
+theorem stepConfiguration_preserves_configuration_projection
+    (program : Program) (left right : Configuration)
+    (same : SameConfigurationProjection left right) :
+    List.Forall₂ SameConfigurationProjection
+      (stepConfiguration program left)
+      (stepConfiguration program right) := by
+  cases left with
+  | mk leftControl leftState =>
+    cases right with
+    | mk rightControl rightState =>
+      dsimp [SameConfigurationProjection] at same
+      rcases same with ⟨controlEqual, stateEquivalent⟩
+      subst rightControl
+      cases leftControl with
+      | completed =>
+          simp [stepConfiguration, SameConfigurationProjection,
+            SameExecutionProjection, stateEquivalent]
+      | blocked functionId =>
+          simp [stepConfiguration, SameConfigurationProjection,
+            SameExecutionProjection, stateEquivalent]
+      | ready functionId =>
+          cases functionLookup : program.findFunction functionId with
+          | none =>
+              simp [stepConfiguration, functionLookup,
+                SameConfigurationProjection, SameExecutionProjection,
+                stateEquivalent]
+          | some function =>
+              have executionsEquivalent :=
+                executeFunction_preserves_execution_projection
+                  program leftState rightState function stateEquivalent
+              cases leftExecution :
+                  executeFunction program leftState function with
+              | none =>
+                  cases rightExecution :
+                      executeFunction program rightState function with
+                  | none =>
+                      simp [stepConfiguration, functionLookup,
+                        leftExecution, rightExecution,
+                        SameConfigurationProjection, SameExecutionProjection,
+                        stateEquivalent]
+                  | some rightSuccessors =>
+                      simp [leftExecution, rightExecution,
+                        SameOptionalBranchSuccessorProjection] at
+                          executionsEquivalent
+              | some leftSuccessors =>
+                  cases rightExecution :
+                      executeFunction program rightState function with
+                  | none =>
+                      simp [leftExecution, rightExecution,
+                        SameOptionalBranchSuccessorProjection] at
+                          executionsEquivalent
+                  | some rightSuccessors =>
+                      have successorRelation :
+                          SameBranchSuccessorProjection
+                            leftSuccessors rightSuccessors := by
+                        simpa [leftExecution, rightExecution,
+                          SameOptionalBranchSuccessorProjection]
+                          using executionsEquivalent
+                      have continuationsEquivalent :
+                          List.Forall₂ SameConfigurationProjection
+                            (leftSuccessors.flatMap
+                              (fun successor =>
+                                continueFromBranch program
+                                  successor.1 successor.2))
+                            (rightSuccessors.flatMap
+                              (fun successor =>
+                                continueFromBranch program
+                                  successor.1 successor.2)) :=
+                        forall₂_flatMap
+                          (fun leftSuccessor rightSuccessor =>
+                            leftSuccessor.2 = rightSuccessor.2 ∧
+                              SameExecutionProjection
+                                leftSuccessor.1 rightSuccessor.1)
+                          SameConfigurationProjection
+                          (fun successor =>
+                            continueFromBranch program
+                              successor.1 successor.2)
+                          (fun successor =>
+                            continueFromBranch program
+                              successor.1 successor.2)
+                          (by
+                            intro leftSuccessor rightSuccessor related
+                            rcases related with
+                              ⟨branchesEqual, statesEquivalent⟩
+                            cases branchesEqual
+                            exact continueFromBranch_preserves_configuration_projection
+                              program leftSuccessor.1 rightSuccessor.1
+                                leftSuccessor.2 statesEquivalent)
+                          successorRelation
+                      simpa [stepConfiguration, functionLookup,
+                        leftExecution, rightExecution]
+                        using continuationsEquivalent
+
 end Tect.Universality
