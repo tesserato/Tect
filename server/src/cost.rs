@@ -75,6 +75,10 @@ impl Monomial {
 }
 
 /// A sum of monomials with positive integer coefficients. Zero is the empty sum.
+///
+/// Coefficients saturate at `u64::MAX` instead of wrapping. A saturated coefficient is
+/// no longer a bound, so [`Polynomial::evaluate`] refuses it (`Overflow`); the growth
+/// rate ([`Polynomial::big_o`]) ignores coefficients and stays correct.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Polynomial(BTreeMap<Monomial, u64>);
 
@@ -134,6 +138,9 @@ impl Polynomial {
     pub fn evaluate(&self, sizes: &HashMap<Symbol, usize>) -> Result<u128, EvalError> {
         let mut total = 0u128;
         for (monomial, coefficient) in &self.0 {
+            if *coefficient == u64::MAX {
+                return Err(EvalError::Overflow);
+            }
             let term = monomial.evaluate(sizes)?
                 .checked_mul(u128::from(*coefficient))
                 .ok_or(EvalError::Overflow)?;
@@ -144,6 +151,10 @@ impl Polynomial {
 }
 
 /// The leading terms of a polynomial, ordered from the fastest-growing.
+///
+/// A growth bound in the usual sense: it holds when every size is at least 1. A size of 0
+/// can make the dropped constant terms matter (a program that applies one function and
+/// then `n` more is `O(n)`, yet does 1 application when `n` is 0).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BigO(Vec<Monomial>);
 
@@ -348,6 +359,25 @@ mod tests {
     fn a_zero_size_makes_the_product_zero() {
         let cost = Polynomial::symbol(N).mul(&Polynomial::symbol(M));
         assert_eq!(cost.evaluate(&sizes(&[(N, 0), (M, 9)])), Ok(0));
+    }
+
+    #[test]
+    fn the_growth_bound_needs_sizes_of_at_least_one() {
+        let cost = Polynomial::one().add(&Polynomial::symbol(N));
+        assert_eq!(cost.big_o(), Polynomial::symbol(N).big_o(), "the constant is dropped");
+        // With every size at least 1 the dropped term is at most a constant factor.
+        assert_eq!(cost.evaluate(&sizes(&[(N, 1)])), Ok(2));
+        // At size 0 the bound says nothing is applied, yet one application happens.
+        assert_eq!(cost.evaluate(&sizes(&[(N, 0)])), Ok(1));
+    }
+
+    #[test]
+    fn a_saturated_coefficient_is_refused_but_the_growth_is_kept() {
+        let huge = Polynomial(BTreeMap::from([(Monomial::symbol(N), u64::MAX)]));
+        let doubled = huge.add(&huge);
+        assert_eq!(doubled.evaluate(&sizes(&[(N, 1)])), Err(EvalError::Overflow));
+        assert_eq!(doubled.mul(&huge).evaluate(&sizes(&[(N, 0)])), Err(EvalError::Overflow));
+        assert_eq!(doubled.big_o(), Polynomial::symbol(N).big_o());
     }
 
     #[test]
