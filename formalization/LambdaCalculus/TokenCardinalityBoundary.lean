@@ -1158,4 +1158,40 @@ theorem stepConfiguration_preserves_identity_state
                             leftExecution, rightExecution]
                             using continuationsEquivalent
 
+
+private theorem stepMany_preserves_identity_frontier
+    (program : Program) {left right : List Configuration}
+    (same : List.Forall₂ SameConfigurationIdentity left right) :
+    List.Forall₂ SameConfigurationIdentity
+      (stepMany program left) (stepMany program right) :=
+  forall₂_flatMap
+    SameConfigurationIdentity SameConfigurationIdentity
+    (stepConfiguration program) (stepConfiguration program)
+    (by
+      intro leftConfiguration rightConfiguration related
+      exact stepConfiguration_preserves_identity_state
+        program leftConfiguration rightConfiguration related)
+    same
+
+/--
+Finite-fuel graph execution preserves the identity-state relation for every
+frontier path. Thus changing only cardinality metadata cannot alter the
+control frontier or the ordered occurrence/artifact identities at any fixed
+execution depth.
+-/
+theorem runFuel_preserves_identity_frontier
+    (program : Program) (fuel : Nat)
+    (left right : List Configuration)
+    (same : List.Forall₂ SameConfigurationIdentity left right) :
+    List.Forall₂ SameConfigurationIdentity
+      (runFuel program fuel left) (runFuel program fuel right) := by
+  induction fuel generalizing left right with
+  | zero =>
+      simpa [runFuel] using same
+  | succ fuel inductionHypothesis =>
+      simp only [runFuel]
+      exact inductionHypothesis
+        (stepMany program left) (stepMany program right)
+        (stepMany_preserves_identity_frontier program same)
+
 end Tect.Universality
