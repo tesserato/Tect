@@ -243,4 +243,27 @@ theorem CountNetPath.toCountGraphReadyPath
   exact auxiliary (countNetPathLength path) source target path rfl
     sourceId targetId sourcePhase targetPhase
 
+/--
+Exact finite-path correspondence. For a well-formed program, a finite
+ready-to-ready graph path exists exactly when the corresponding invocation
+phases are connected by a finite phase-net path.
+-/
+theorem countGraphReadyPath_iff_countNetPath
+    (program : Program) (wellFormed : Program.WellFormed program)
+    (source target : CountConfiguration)
+    (sourceId targetId : FunctionId)
+    (sourceReady : source.control = .ready sourceId)
+    (targetReady : target.control = .ready targetId) :
+    CountGraphReadyPath program source target ↔
+      CountNetPath program
+        { phase := .invoke sourceId, supply := source.supply }
+        { phase := .invoke targetId, supply := target.supply } := by
+  constructor
+  · intro graphPath
+    exact graphPath.toCountNetPath program
+      (programFunctionIdsUnique_of_wellFormed program wellFormed)
+      sourceId targetId sourceReady targetReady
+  · intro netPath
+    exact netPath.toCountGraphReadyPath program wellFormed
+      sourceId targetId rfl rfl
 end Tect.Universality

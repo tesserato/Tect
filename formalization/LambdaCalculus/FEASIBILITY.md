@@ -295,6 +295,21 @@ then expanded into a phase-based vector-transition system.
   successor selected by the count-only graph executor is represented by
   exactly two phase-net arcs: one invocation and one dispatch. Both explicit
   next-target and inferred-destination branches are covered.
+- `CountNetMacroCompleteness.lean` proves the converse for each
+  two-arc macrostep. Under the unique function-ID condition, the graph
+  successor exists exactly when the corresponding invocation/dispatch
+  two-step phase-net path exists.
+- `CountNetPathSimulation.lean` lifts graph ready-to-ready paths to finite
+  phase-net paths.
+- `CountNetPathCompleteness.lean` proves the converse by pairing successive
+  invocation/dispatch arcs. Its
+  `countGraphReadyPath_iff_countNetPath` theorem gives exact finite-path
+  correspondence between the two models for well-formed programs.
+- `ConcreteCountNetSimulation.lean` packages the concrete bounded-execution
+  bridge: from an initial state satisfying the runtime occurrence-identity
+  invariant, every finite-fuel concrete frontier is paired with its
+  count-only frontier. Control classifications are preserved and token pools
+  are represented by exact artifact counts.
 - `CountNetMacroCompleteness.lean` proves the converse: every two-arc
   invocation/dispatch path between invocation phases reflects a ready-to-ready
   count-graph successor. The iff theorem combines both directions for
@@ -304,11 +319,11 @@ then expanded into a phase-based vector-transition system.
   ineligible resolved functions are invocation deadlocks under the unique
   function-ID condition supplied by `Program.WellFormed`.
 - `ChurchZeroTestBoundary.lean` proves that the lambda-calculus Church
-  zero-test reduces Church zero to true and Church one to false. It then
-  rules out a restricted phase-net encoding where the numeral is stored only
-  as one artifact's count, with all other counts and the initial phase fixed:
-  the zero marking is component-wise below the one marking, so any successful
-  finite trace from zero must remain available from one.
+  zero-test reduces Church zero to true and Church one to false. It rules out
+  any fixed-phase count-vector encoding whose zero marking is component-wise
+  below its one marking and which observes true by finite phase reachability.
+  The named class `OrderedCountChurchZeroTestFaithful` makes these
+  assumptions explicit. Unary and affine multi-place encodings are corollaries.
 - `ClosureEncodingBoundary.lean` gives two closure-environment serializations
   with different slot-to-capture pairings but identical per-artifact
   projections and identical count-only configurations. It also proves that
@@ -349,42 +364,42 @@ and a proof that a faithful lambda evaluator cannot be simulated within it.
 
 ## Remaining proof obligations
 
-The substitution, alpha-equivalence, and complete beta alpha-invariance
-obligations are proved. The operational characterization is also proved up
-to the finite-place count abstraction, and ready-to-ready count-graph
-successors are simulated by two phase-net arcs.
+The operational-model work is now complete at the finite-path level:
 
-Two restricted representation classes have now been ruled out:
+- Concrete bounded frontiers refine the count-only graph frontiers, provided
+  the initial runtime occurrence IDs satisfy the proved identity invariant.
+- For well-formed programs, finite ready-to-ready graph paths correspond
+  exactly to finite phase-net paths between the corresponding invocation
+  phases.
+- The phase net has finite static places and control phases, unbounded
+  artifact counts, and monotone executable transitions.
+- Completed and blocked outcomes are represented as terminal classifications
+  rather than transitions that perform a negative test.
 
-- A unary numeral representation that stores the Church numeral solely as
-  one artifact count, with fixed remaining counts and initial phase, cannot
-  implement Church's zero test.
-- A site-only closure token is not injective in its captured environment.
-  Further, a layout whose meaning depends on cross-artifact token adjacency
-  cannot be decoded from the count abstraction: two different pairings have
-  the same count configuration.
-
-The remaining work is to determine whether richer representations can avoid
-these collisions without requiring an operation that the transition system
-cannot perform.
+The remaining research problem is the connection to arbitrary untyped lambda
+terms, not the count-net characterization itself.
 
 1. Specify a representation of arbitrary lambda terms, including nested
-   binders, closures, and captured environments, over the finite artifact
-   places and control phases.
+   binders, closures, and captured environments, over the existing Tect
+   program and runtime state.
 2. Prove invariants for variable binding, environment lookup, application,
-   and closure creation/consumption. In particular, identify a concrete
-   association mechanism for captured values and prove it is observable by
-   the existing transitions.
+   and closure creation/consumption. In particular, identify an association
+   mechanism for captured values that is observable by existing transitions.
 3. Define observable lambda results and account for all branches, including
    why blocked/completed paths cannot produce spurious results.
-4. Prove forward simulation: every lambda beta step can be implemented by
+4. Prove forward simulation: every lambda beta step is implemented by
    existing Tect transitions.
 5. Prove reverse simulation: every observable Tect result corresponds to a
    valid lambda computation.
-6. If richer representations still fail, state and prove an impossibility
-   theorem for an explicit encoding class. The existing unary-count and
-   site-only results are examples of such scoped theorems, not a proof over
-   all encodings.
+6. If no construction is found, prove a stronger impossibility theorem for a
+   precisely specified class of encodings. The ordered count-vector,
+   site-only closure, and cross-artifact-adjacency results currently cover
+   distinct restricted classes only.
+
+The ordered count-vector theorem relies on component-wise ordering between
+the zero and one markings and a fixed-phase reachability observation.
+Encodings whose zero and one vectors are incomparable are not covered by
+that theorem.
 
 ## Current result and next boundary
 
@@ -403,7 +418,30 @@ environment lookup, rather than only fixed graph structure and bounded
 occurrence requirements.
 
 Any negative conclusion must characterize the encoding class precisely. The
-renaming theorem alone is not an impossibility proof.
+rena## Current result and next boundary
+
+The current Tect operational semantics has now been characterized through
+finite execution:
+
+- Concrete bounded execution frontiers and their count-only projections are
+  paired by `runFuel_refines_countRunFuel`.
+- One ready-to-ready graph step corresponds exactly to two phase-net arcs.
+- The correspondence extends in both directions to arbitrary finite paths
+  between invocation phases for well-formed programs.
+- The fixed finite place/control universe and monotonicity results apply to
+  the entire phase-net path model.
+- The ordered count-vector Church zero-test encoding class is formally
+  excluded. This does not cover encodings with incomparable zero/one
+  markings, richer state relations, or a different observation model.
+
+The next boundary is representational: determine whether Tect's existing
+artifact identities, within-artifact occurrence order, multiplicity, and
+static graph structure can encode dynamically nested lambda terms and their
+captured environments while supporting correct application and substitution.
+The current closure counterexamples exclude particular association strategies,
+not all possible ones.
+
+ming theorem alone is not an impossibility proof.
 
 ## Acceptance boundary
 

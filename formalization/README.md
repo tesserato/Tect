@@ -82,12 +82,19 @@ The Lean project uses the standard library only.
   an iff theorem for well-formed programs; a two-arc phase-net path between
   invocation phases corresponds exactly to a ready-to-ready count-graph
   successor.
+- `LambdaCalculus/CountNetPathSimulation.lean` and
+  `LambdaCalculus/CountNetPathCompleteness.lean`: exact finite-path
+  correspondence between ready-to-ready count-graph paths and phase-net paths
+  between invocation phases, for well-formed programs.
+- `LambdaCalculus/ConcreteCountNetSimulation.lean`: bounded concrete
+  execution frontiers refine their count-only counterparts from an initial
+  state satisfying the runtime occurrence-identity invariant.
 - `LambdaCalculus/CountNetDeadlockBoundary.lean`: completed, unresolved, and
   ineligible states are terminal no-successor outcomes; ineligible resolved
   functions use the unique-ID condition from `Program.WellFormed`.
 - `LambdaCalculus/ChurchZeroTestBoundary.lean`: Church zero/one zero-test
-  reductions and the monotonicity obstruction for unary and affine multi-place
-  additive numeral encodings.
+  reductions and an impossibility theorem for any fixed-phase count-vector
+  encoding whose zero marking is component-wise below its one marking.
 - `LambdaCalculus/ClosureEncodingBoundary.lean`: site-only closures lose
   captured environments; different cross-artifact pairings can collapse to
   the same count-only configuration.
@@ -97,13 +104,14 @@ The Lean project uses the standard library only.
 The formal lambda-calculus track proves full alpha-invariance of compatible
 beta reduction. The Tect execution analysis is characterized by a finite-place,
 finite-control vector-transition system with unbounded counts. For well-formed
-programs, ready-to-ready count-graph macrosteps correspond exactly to
-two-arc invocation/dispatch paths in the phase-expanded net. Executable
-transitions are monotone; terminal `blocked` and `completed` outcomes are
-deadlock classifications, not computation phases that continue after a
-negative test. The Church zero-test and closure counterexamples rule out
-specific restricted representations, but not every possible lambda-term
-representation.
+programs, finite ready-to-ready count-graph paths correspond exactly to
+finite phase-net paths between invocation phases. Concrete bounded execution
+frontiers refine their count-only projections under the runtime identity
+invariant. Executable transitions are monotone; terminal `blocked` and
+`completed` outcomes are deadlock classifications, not computation phases
+that continue after a negative test. The ordered count-vector Church zero-test
+encoding class, site-only closures, and cross-artifact-adjacency layouts are
+ruled out. General lambda-term representation remains unresolved.
 
 ## Turing-machine track
 

@@ -256,4 +256,33 @@ theorem churchZeroTest_not_representable_by_affine_count_encoding
     (affineChurchSupply base increment 1)
     (affineChurchSupply_zero_le_one base increment)
 
+/--
+The explicit class of count-vector Church zero-test encodings ruled out by
+monotonicity. The numeral is represented by an arbitrary artifact-count
+vector; the initial phase and the observed true-result phase are fixed; and
+the zero marking is component-wise below the one marking.
+-/
+def OrderedCountChurchZeroTestFaithful
+    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (encode : Nat → ArtifactSupplyVector) : Prop :=
+  ArtifactSupplyLE (encode 0) (encode 1) ∧
+    CountNetPhaseReachable program sourcePhase trueResultPhase (encode 0) ∧
+    ¬ CountNetPhaseReachable program sourcePhase trueResultPhase (encode 1)
+
+/--
+No encoding in the ordered count-vector class can preserve Church's
+zero-test distinction as reachability of one fixed true-result phase.
+This includes arbitrary multi-place encodings, not only unary or affine
+representations.
+-/
+theorem churchZeroTest_orderedCountEncoding_impossible
+    (program : Program) (sourcePhase trueResultPhase : CountNetPhase)
+    (encode : Nat → ArtifactSupplyVector) :
+    ¬ OrderedCountChurchZeroTestFaithful
+      program sourcePhase trueResultPhase encode := by
+  intro faithful
+  exact faithful.2.2
+    (CountNetPhaseReachable.monotone
+      program sourcePhase trueResultPhase
+      (encode 0) (encode 1) faithful.1 faithful.2.1)
 end Tect.Universality
