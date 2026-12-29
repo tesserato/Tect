@@ -353,6 +353,72 @@ struct ExecutionFingerprint {
     tokens: Vec<(u8, u32, u8, bool)>,
 }
 
+/// Immutable inputs shared by every step of one simulation.
+struct StepContext<'a> {
+    structure: &'a ProgramStructure,
+    nodes_by_uid: &'a HashMap<u32, Arc<Node>>,
+    consumers_by_kind: &'a HashMap<u32, Vec<Arc<Function>>>,
+}
+
+/// The outcome of matching and consuming one function's inputs.
+struct Binding {
+    consumed_pool: TokenPool,
+    application_id: Option<LogicalInvocationId>,
+    expanded_size: Option<usize>,
+    expansion_group: Option<ExpansionGroupId>,
+}
+
+/// A diagnostic located at the definition of `function_uid`.
+fn function_diagnostic(
+    structure: &ProgramStructure,
+    function_uid: u32,
+    message: String,
+    severity: DiagnosticSeverity,
+) -> DiagnosticWithContext {
+    let span = structure.symbol_table.get(&function_uid).map(|meta| meta.definition_span);
+    DiagnosticWithContext {
+        file_id: span.map(|span| span.file_id).unwrap_or(0),
+        span,
+        message,
+        severity,
+        tags: vec![],
+    }
+}
+
+/// The error for a function whose inputs are not all available.
+///
+/// With `explain_unproduced`, inputs that no function produces are called out.
+fn blocked_error(
+    structure: &ProgramStructure,
+    function: &Function,
+    missing: &[Token],
+    explain_unproduced: bool,
+) -> DiagnosticWithContext {
+    let mut names: Vec<String> = missing.iter()
+        .map(|token| token.kind.name().to_string())
+        .collect();
+    names.sort();
+    names.dedup();
+    let mut message = format!(
+        "Flow Error: Function '{}' is blocked. Missing inputs: [{}]",
+        function.name,
+        names.join(", ")
+    );
+    if explain_unproduced {
+        let never_produced: Vec<String> = names.iter()
+            .filter(|name| !is_produced_by_any_function(structure, name))
+            .map(|name| format!("'{}'", name))
+            .collect();
+        if !never_produced.is_empty() {
+            message.push_str(&format!(
+                ". {} never produced by any function",
+                never_produced.join(", ")
+            ));
+        }
+    }
+    function_diagnostic(structure, function.uid, message, DiagnosticSeverity::ERROR)
+}
+
 struct PendingExecution {
     function: Arc<Function>,
     pool: TokenPool,
@@ -793,6 +859,12 @@ impl Flow {
         let mut reported_blocked = HashSet::new();
         let mut reported_errors = HashSet::new();
 
+        let context = StepContext {
+            structure,
+            nodes_by_uid: &nodes_by_uid,
+            consumers_by_kind: &consumers_by_kind,
+        };
+
         while let Some(current) = pending.pop_front() {
             if transitions >= self.max_transitions {
                 reached_limit = true;
@@ -818,202 +890,24 @@ impl Flow {
             // Guard predicates observe the source pool, before any function
             // or branch-local consumption is committed.
             let branch_guard_pool = current.pool.clone();
-            let mut consumed_pool = current.pool;
 
-            let (consumed_edges, expansion_group, matched_inputs) = match consumed_pool.try_to_consume(
-                current.function.consumes.clone(), node.clone(),
-            ) {
-                Consumed::AllTokens { edges, expansion_sources, matched_inputs } => {
-                    let group = if expansion_sources.is_empty() {
-                        None
-                    } else {
-                        Some(ExpansionGroupId(self.expansion_groups.len() as u64))
-                    };
-                    (edges, group, matched_inputs)
-                },
-                Consumed::SomeTokens(missing) => {
-                    if reported_blocked.insert(current.function.uid) {
-                        let missing_names = missing.iter()
-                            .map(|token| token.kind.name().to_string())
-                            .collect::<HashSet<_>>();
-                        let mut missing_names: Vec<_> = missing_names.into_iter().collect();
-                        missing_names.sort();
-                        let never_produced: Vec<String> = missing_names.iter()
-                            .filter(|name| !is_produced_by_any_function(structure, name))
-                            .map(|name| format!("'{}'", name))
-                            .collect();
-                        let mut message = format!(
-                            "Flow Error: Function '{}' is blocked. Missing inputs: [{}]",
-                            current.function.name,
-                            missing_names.join(", ")
-                        );
-                        if !never_produced.is_empty() {
-                            message.push_str(&format!(
-                                ". {} never produced by any function",
-                                never_produced.join(", ")
-                            ));
-                        }
-                        self.diagnostics.push(DiagnosticWithContext {
-                            file_id: structure.symbol_table.get(&current.function.uid)
-                                .map(|meta| meta.definition_span.file_id).unwrap_or(0),
-                            span: structure.symbol_table.get(&current.function.uid)
-                                .map(|meta| meta.definition_span),
-                            message,
-                            severity: DiagnosticSeverity::ERROR,
-                            tags: vec![],
-                        });
-                    }
-                    self.pools.push(consumed_pool);
-                    continue;
-                }
-            };
-            self.edges.extend(consumed_edges);
-
-            let (application_id, expanded_size, group_status) = self.derive_logical_invocations(
-                &current.function,
-                &consumed_pool,
-                &matched_inputs,
-                expansion_group,
-            );
-
-            if let (Some(group_id), Some(status)) = (expansion_group, group_status) {
-                let input_collections = matched_inputs.iter()
-                    .filter(|input| input.required_cardinality == Cardinality::Unitary
-                        && input.token.cardinality == Cardinality::Collection)
-                    .filter_map(|input| consumed_pool.collection_provenance(input.token.uid)
-                        .map(|collection| collection.id))
-                    .collect();
-                self.expansion_groups.push(ExpansionGroup {
-                    id: group_id,
-                    function_uid: current.function.uid,
-                    input_collections,
-                    planned_invocations: expanded_size,
-                    status,
-                });
-            }
-
-            if current.function.produces.is_empty() {
-                self.pools.push(consumed_pool);
+            let Some(binding) = self.bind(
+                &context, &current.function, current.pool, &node, &mut reported_blocked,
+            ) else {
                 continue;
-            }
-
-            let mut executed_guarded_branch = false;
-            for (branch_index, outputs) in current.function.produces.iter().enumerate() {
-                if let Some(guards) = current.function.branch_guards.get(&branch_index) {
-                    if !branch_guard_pool.guards_enabled(guards) {
-                        continue;
-                    }
-                }
-
-                let mut branch_pool = consumed_pool.clone();
-                if let Some(requirements) = current.function.branch_consumes.get(&branch_index) {
-                    match branch_pool.try_to_consume(requirements.clone(), node.clone()) {
-                        Consumed::AllTokens { edges, .. } => self.edges.extend(edges),
-                        Consumed::SomeTokens(_) => continue,
-                    }
-                }
-                executed_guarded_branch = true;
-                if branch_pool.produce(
-                    outputs.clone(),
-                    node.clone(),
-                    branch_index,
-                    application_id,
-                    expansion_group,
-                    expanded_size,
-                    &self.collection_cardinalities,
-                    &mut self.next_collection_instance_id,
-                ).is_err() {
-                    self.status = FlowStatus::Incomplete;
-                    self.diagnostics.push(DiagnosticWithContext {
-                        file_id: structure.symbol_table.get(&current.function.uid)
-                            .map(|meta| meta.definition_span.file_id).unwrap_or(0),
-                        span: structure.symbol_table.get(&current.function.uid)
-                            .map(|meta| meta.definition_span),
-                        message: "Analysis incomplete: collection identity space exhausted.".to_string(),
-                        severity: DiagnosticSeverity::WARNING,
-                        tags: vec![],
-                    });
-                }
-                self.metrics.abstract_token_occurrences_produced += outputs.len();
-
-                if let Some(target) = current.function.branch_next.get(&branch_index) {
-                    if let Some(next_function) = structure.catalog.get(&target.function_name) {
-                        pending.push_back(PendingExecution {
-                            function: next_function.clone(),
-                            pool: branch_pool,
-                            history: path_history.clone(),
-                        });
-                        self.metrics.max_pending_executions = self.metrics.max_pending_executions.max(pending.len());
-                    } else {
-                        self.pools.push(branch_pool);
-                    }
-                    continue;
-                }
-
-                let mut candidate_uids = HashSet::new();
-                let mut candidates = Vec::new();
-                for output in outputs {
-                    if let Some(consumers) = consumers_by_kind.get(&output.kind.uid()) {
-                        for candidate in consumers {
-                            if candidate_uids.insert(candidate.uid) {
-                                candidates.push(candidate.clone());
-                            }
-                        }
-                    }
-                }
-                candidates.sort_by_key(|candidate| candidate.uid);
-                self.metrics.successor_candidates_probed += candidates.len();
-
-                let mut successors = Vec::new();
-                let mut blocked = Vec::new();
-                for candidate in &candidates {
-                    let mut probe = branch_pool.clone();
-                    match probe.try_to_consume(candidate.consumes.clone(), nodes_by_uid[&candidate.uid].clone()) {
-                        Consumed::AllTokens { .. } => successors.push(candidate.clone()),
-                        Consumed::SomeTokens(missing) => blocked.push((candidate.clone(), missing)),
-                    }
-                }
-
-                if !successors.is_empty() {
-                    for successor in successors {
-                        pending.push_back(PendingExecution {
-                            function: successor,
-                            pool: branch_pool.clone(),
-                            history: path_history.clone(),
-                        });
-                        self.metrics.max_pending_executions = self.metrics.max_pending_executions.max(pending.len());
-                    }
-                } else if let Some((function, missing)) = blocked.first() {
-                    if reported_blocked.insert(function.uid) {
-                        let mut names: Vec<_> = missing.iter()
-                            .map(|token| token.kind.name().to_string())
-                            .collect();
-                        names.sort();
-                        names.dedup();
-                        self.diagnostics.push(DiagnosticWithContext {
-                            file_id: structure.symbol_table.get(&function.uid)
-                                .map(|meta| meta.definition_span.file_id).unwrap_or(0),
-                            span: structure.symbol_table.get(&function.uid)
-                                .map(|meta| meta.definition_span),
-                            message: format!(
-                                "Flow Error: Function '{}' is blocked. Missing inputs: [{}]",
-                                function.name, names.join(", ")
-                            ),
-                            severity: DiagnosticSeverity::ERROR,
-                            tags: vec![],
-                        });
-                    }
-                    self.pools.push(branch_pool);
-                } else {
-                    self.pools.push(branch_pool);
-                }
-            }
-
-            // If all guarded alternatives were disabled (or their additional
-            // resources were unavailable), retain the unchanged source pool as
-            // a terminal path. No partially applied transition is observable.
-            if !executed_guarded_branch {
-                self.pools.push(branch_guard_pool);
+            };
+            let successors = self.fire(
+                &context, &current.function, &node, &branch_guard_pool, binding,
+                &mut reported_blocked,
+            );
+            for (function, pool) in successors {
+                pending.push_back(PendingExecution {
+                    function,
+                    pool,
+                    history: path_history.clone(),
+                });
+                self.metrics.max_pending_executions =
+                    self.metrics.max_pending_executions.max(pending.len());
             }
         }
 
@@ -1096,6 +990,182 @@ impl Flow {
             self.nodes.push(fatal_node);
         }
         self.finish_graph()
+    }
+
+    /// Matches and consumes `function`'s inputs from `pool`.
+    ///
+    /// Returns `None` when an input is missing; the blocked path is then recorded.
+    fn bind(
+        &mut self,
+        context: &StepContext,
+        function: &Arc<Function>,
+        pool: TokenPool,
+        node: &Arc<Node>,
+        reported_blocked: &mut HashSet<u32>,
+    ) -> Option<Binding> {
+        let mut consumed_pool = pool;
+        let (consumed_edges, expansion_group, matched_inputs) = match consumed_pool.try_to_consume(
+            function.consumes.clone(), node.clone(),
+        ) {
+            Consumed::AllTokens { edges, expansion_sources, matched_inputs } => {
+                let group = if expansion_sources.is_empty() {
+                    None
+                } else {
+                    Some(ExpansionGroupId(self.expansion_groups.len() as u64))
+                };
+                (edges, group, matched_inputs)
+            },
+            Consumed::SomeTokens(missing) => {
+                if reported_blocked.insert(function.uid) {
+                    self.diagnostics.push(blocked_error(context.structure, function, &missing, true));
+                }
+                self.pools.push(consumed_pool);
+                return None;
+            }
+        };
+        self.edges.extend(consumed_edges);
+
+        let (application_id, expanded_size, group_status) = self.derive_logical_invocations(
+            function,
+            &consumed_pool,
+            &matched_inputs,
+            expansion_group,
+        );
+
+        if let (Some(group_id), Some(status)) = (expansion_group, group_status) {
+            let input_collections = matched_inputs.iter()
+                .filter(|input| input.required_cardinality == Cardinality::Unitary
+                    && input.token.cardinality == Cardinality::Collection)
+                .filter_map(|input| consumed_pool.collection_provenance(input.token.uid)
+                    .map(|collection| collection.id))
+                .collect();
+            self.expansion_groups.push(ExpansionGroup {
+                id: group_id,
+                function_uid: function.uid,
+                input_collections,
+                planned_invocations: expanded_size,
+                status,
+            });
+        }
+
+        Some(Binding { consumed_pool, application_id, expanded_size, expansion_group })
+    }
+
+    /// Produces the output branches of a bound function.
+    ///
+    /// Returns the executions that continue from each enabled branch. Paths that
+    /// end here are recorded in `self.pools`.
+    fn fire(
+        &mut self,
+        context: &StepContext,
+        function: &Arc<Function>,
+        node: &Arc<Node>,
+        branch_guard_pool: &TokenPool,
+        binding: Binding,
+        reported_blocked: &mut HashSet<u32>,
+    ) -> Vec<(Arc<Function>, TokenPool)> {
+        let Binding { consumed_pool, application_id, expanded_size, expansion_group } = binding;
+        let mut next_executions = Vec::new();
+
+        if function.produces.is_empty() {
+            self.pools.push(consumed_pool);
+            return next_executions;
+        }
+
+        let mut executed_guarded_branch = false;
+        for (branch_index, outputs) in function.produces.iter().enumerate() {
+            if let Some(guards) = function.branch_guards.get(&branch_index) {
+                if !branch_guard_pool.guards_enabled(guards) {
+                    continue;
+                }
+            }
+
+            let mut branch_pool = consumed_pool.clone();
+            if let Some(requirements) = function.branch_consumes.get(&branch_index) {
+                match branch_pool.try_to_consume(requirements.clone(), node.clone()) {
+                    Consumed::AllTokens { edges, .. } => self.edges.extend(edges),
+                    Consumed::SomeTokens(_) => continue,
+                }
+            }
+            executed_guarded_branch = true;
+            if branch_pool.produce(
+                outputs.clone(),
+                node.clone(),
+                branch_index,
+                application_id,
+                expansion_group,
+                expanded_size,
+                &self.collection_cardinalities,
+                &mut self.next_collection_instance_id,
+            ).is_err() {
+                self.status = FlowStatus::Incomplete;
+                self.diagnostics.push(function_diagnostic(
+                    context.structure,
+                    function.uid,
+                    "Analysis incomplete: collection identity space exhausted.".to_string(),
+                    DiagnosticSeverity::WARNING,
+                ));
+            }
+            self.metrics.abstract_token_occurrences_produced += outputs.len();
+
+            if let Some(target) = function.branch_next.get(&branch_index) {
+                match context.structure.catalog.get(&target.function_name) {
+                    Some(next_function) => next_executions.push((next_function.clone(), branch_pool)),
+                    None => self.pools.push(branch_pool),
+                }
+                continue;
+            }
+
+            let mut candidate_uids = HashSet::new();
+            let mut candidates = Vec::new();
+            for output in outputs {
+                if let Some(consumers) = context.consumers_by_kind.get(&output.kind.uid()) {
+                    for candidate in consumers {
+                        if candidate_uids.insert(candidate.uid) {
+                            candidates.push(candidate.clone());
+                        }
+                    }
+                }
+            }
+            candidates.sort_by_key(|candidate| candidate.uid);
+            self.metrics.successor_candidates_probed += candidates.len();
+
+            let mut successors = Vec::new();
+            let mut blocked = Vec::new();
+            for candidate in &candidates {
+                let mut probe = branch_pool.clone();
+                match probe.try_to_consume(
+                    candidate.consumes.clone(),
+                    context.nodes_by_uid[&candidate.uid].clone(),
+                ) {
+                    Consumed::AllTokens { .. } => successors.push(candidate.clone()),
+                    Consumed::SomeTokens(missing) => blocked.push((candidate.clone(), missing)),
+                }
+            }
+
+            if !successors.is_empty() {
+                for successor in successors {
+                    next_executions.push((successor, branch_pool.clone()));
+                }
+            } else {
+                if let Some((blocked_function, missing)) = blocked.first() {
+                    if reported_blocked.insert(blocked_function.uid) {
+                        self.diagnostics.push(blocked_error(
+                            context.structure, blocked_function, missing, false,
+                        ));
+                    }
+                }
+                self.pools.push(branch_pool);
+            }
+        }
+
+        // If all guarded alternatives were disabled (or their additional
+        // resources were unavailable), retain the unchanged source pool as
+        // a terminal path. No partially applied transition is observable.
+        if !executed_guarded_branch {
+            self.pools.push(branch_guard_pool.clone());
+        }
+        next_executions
     }
 
     fn derive_logical_invocations(
