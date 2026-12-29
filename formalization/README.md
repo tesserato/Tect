@@ -66,7 +66,16 @@ The Lean project uses the standard library only.
   matching; and complete graph transitions commute with uniform additive
   shifts of runtime IDs and the fresh-ID cursor.
 - `LambdaCalculus/ControlCapacityBoundary.lean`: function eligibility and
-  continuation control depend only on artifact demand/supply counts, under
+  continuation control depend- `LambdaCalculus/CountNetMacroSimulation.lean`: proves that
+  every ready-to-ready count-graph successor has a corresponding two-arc
+  phase-net path, covering explicit and inferred dispatch.
+- `LambdaCalculus/ChurchZeroTestBoundary.lean`: proves Church zero/one
+  zero-test reductions and rules out the restricted unary-single-place
+  count encoding under fixed phase and other counts.
+- `LambdaCalculus/ClosureEncodingBoundary.lean`: proves that site-only
+  closures lose captured environments and that distinct cross-artifact
+  pairings can collapse to the same count-only configuration.
+ only on artifact demand/supply counts, under
   the runtime unique-ID invariant.
 - `LambdaCalculus/ExecutionCountAbstraction.lean`: exact artifact-supply
   changes for matching and output production, and correspondence of concrete
@@ -95,10 +104,12 @@ The Lean project uses the standard library only.
 
 The formal lambda-calculus track proves full alpha-invariance of compatible
 beta reduction. The Tect execution analysis is characterized by a finite-place,
-finite-control vector-transition system with unbounded counts. Its executable
-transitions are monotone; terminal `blocked` and `completed` outcomes are
-deadlock classifications, not computation phases that can continue after a
-negative test. This is not yet a general impossibility theorem for every
+finite-control vector-transition system with unbounded counts, and each
+ready-to-ready graph macrostep is represented by an invocation/dispatch arc
+pair. Executable transitions are monotone; terminal `blocked` and
+`completed` outcomes are deadlock classifications, not computation phases
+that continue after a negative test. The Church zero-test and closure
+counterexamples rule out specific restricted representations, but not every
 possible lambda-term representation.
 
 ## Turing-machine track

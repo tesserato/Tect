@@ -291,6 +291,21 @@ then expanded into a phase-based vector-transition system.
   marking, and that fixed-target-phase reachability is upward closed. It also
   proves finite-place and finite-control support for every phase-net path
   from the program's initial marking.
+- `CountNetMacroSimulation.lean` proves that every ready-to-ready
+  successor selected by the count-only graph executor is represented by
+  exactly two phase-net arcs: one invocation and one dispatch. Both explicit
+  next-target and inferred-destination branches are covered.
+- `ChurchZeroTestBoundary.lean` proves that the lambda-calculus Church
+  zero-test reduces Church zero to true and Church one to false. It then
+  rules out a restricted phase-net encoding where the numeral is stored only
+  as one artifact's count, with all other counts and the initial phase fixed:
+  the zero marking is component-wise below the one marking, so any successful
+  finite trace from zero must remain available from one.
+- `ClosureEncodingBoundary.lean` gives two closure-environment serializations
+  with different slot-to-capture pairings but identical per-artifact
+  projections and identical count-only configurations. It also proves that
+  a site-only closure token collapses closures with different captured
+  environments.
 
 For a fixed program, the executable phase-expanded model therefore has
 finitely many control phases and finitely many artifact places, with
@@ -326,23 +341,40 @@ and a proof that a faithful lambda evaluator cannot be simulated within it.
 
 The substitution, alpha-equivalence, and complete beta alpha-invariance
 obligations are proved. The operational characterization is also proved up
-to the finite-place count abstraction. The remaining work concerns whether
-that abstraction can faithfully represent lambda evaluation.
+to the finite-place count abstraction, and ready-to-ready count-graph
+successors are simulated by two phase-net arcs.
 
-1. Define a concrete representation of arbitrary lambda terms, including
-   nested binders, closures, and captured environments, using the existing
-   finite artifact universe and count-only state.
-2. Prove representation invariants for variable binding, environment lookup,
-   application, and closure creation/consumption.
-3. Define observable results and account for all branches, including why
-   inactive or terminal paths cannot produce spurious results.
+Two restricted representation classes have now been ruled out:
+
+- A unary numeral representation that stores the Church numeral solely as
+  one artifact count, with fixed remaining counts and initial phase, cannot
+  implement Church's zero test.
+- A site-only closure token is not injective in its captured environment.
+  Further, a layout whose meaning depends on cross-artifact token adjacency
+  cannot be decoded from the count abstraction: two different pairings have
+  the same count configuration.
+
+The remaining work is to determine whether richer representations can avoid
+these collisions without requiring an operation that the transition system
+cannot perform.
+
+1. Specify a representation of arbitrary lambda terms, including nested
+   binders, closures, and captured environments, over the finite artifact
+   places and control phases.
+2. Prove invariants for variable binding, environment lookup, application,
+   and closure creation/consumption. In particular, identify a concrete
+   association mechanism for captured values and prove it is observable by
+   the existing transitions.
+3. Define observable lambda results and account for all branches, including
+   why blocked/completed paths cannot produce spurious results.
 4. Prove forward simulation: every lambda beta step can be implemented by
    existing Tect transitions.
 5. Prove reverse simulation: every observable Tect result corresponds to a
    valid lambda computation.
-6. If no representation can be constructed, formalize a restricted encoding
-   class and prove its impossibility. Any such result must state the encoding
-   assumptions precisely.
+6. If richer representations still fail, state and prove an impossibility
+   theorem for an explicit encoding class. The existing unary-count and
+   site-only results are examples of such scoped theorems, not a proof over
+   all encodings.
 
 ## Current result and next boundary
 
