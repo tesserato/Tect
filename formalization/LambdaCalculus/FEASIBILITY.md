@@ -584,3 +584,18 @@ binder renaming by making the freshness condition explicit.
 This establishes compatibility in the replacement argument. A general
 source-term compatibility theorem, allowing alpha-renamed binders and
 arbitrary capture-avoiding fresh-name choices, remains open.
+
+## Substitution compatibility with source-side alpha-renaming
+
+`SubstitutionAlphaSourceBoundary.lean` proves
+`substitute_preserves_fresh_binder_alpha_renaming`. When the substitution
+target differs from both binder names, and the replacement is safe for the
+original binder and all binders in the body, substituting into either side of
+a fresh binder renaming produces alpha-equivalent terms.
+
+The proof establishes that renaming the enclosing binder commutes with
+substitution under these conditions and that substitution does not introduce
+a name that would invalidate the fresh-binder choice. This is a generator-level
+source compatibility result. A theorem for arbitrary alpha-equivalent source
+terms, without requiring the same single-binder-renaming presentation, is
+still outstanding.

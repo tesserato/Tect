@@ -22,3 +22,4 @@ import LambdaCalculus.BetaProperties
 import LambdaCalculus.SubstitutionComposition
 import LambdaCalculus.AlphaEquivalenceContext
 import LambdaCalculus.SubstitutionAlphaCompatibility
+import LambdaCalculus.SubstitutionAlphaSourceBoundary

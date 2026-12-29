@@ -177,3 +177,7 @@ execution frontier, for every program.
 - `LambdaCalculus/SubstitutionAlphaCompatibility.lean`: proves that
   capture-avoiding substitution respects alpha-equivalent replacements when
   both replacements are fresh for every binder in the source term.
+
+- `LambdaCalculus/SubstitutionAlphaSourceBoundary.lean`: proves that
+  capture-avoiding substitution preserves a fresh renaming of an enclosing
+  binder, under explicit freshness assumptions for the target and replacement.
