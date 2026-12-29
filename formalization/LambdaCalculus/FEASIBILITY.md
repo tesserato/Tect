@@ -298,6 +298,19 @@ inferred function eligibility is monotone under token-pool extension. Ordinary
 positive matching cannot implement a zero-test that becomes disabled when a
 token of the tested artifact is added.
 
+The interleaving result has now been lifted to control selection:
+
+- `canExecute_artifact_interleaving_invariant`: inferred function eligibility
+  is unchanged when tokens are interleaved differently across artifact types,
+  provided each artifact's ordered subsequence is preserved.
+- `continueFromBranch_controls_artifact_interleaving_invariant`: the
+  control targets selected for one output branch are likewise unchanged.
+  This includes inferred continuations; explicit targets remain direct.
+
+This rules out using *only cross-artifact interleaving* as a control-flow
+encoding. It does not yet establish equivalence of complete successor states
+or show that every possible term representation loses information this way.
+
 These results do not prove a complete lambda evaluator or an unrestricted
 impossibility result for indirect encodings.
 
