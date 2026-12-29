@@ -367,11 +367,31 @@ than the global unitary/collection flip:
 The matcher can still return a different expansion flag: it compares the
 required cardinality with the selected runtime occurrence's cardinality.
 That flag changes the cardinality metadata attached to produced outputs.
-The proofs above establish that this metadata does not directly select or
-reject a continuation. They do not yet prove that complete multi-step
-executions are equivalent under arbitrary cardinality reassignment; such a
-result would also have to account for the residual pool after matching and
-for later invocations, where the match-local used-ID set is reset.
+The later results close the multi-step control-flow gap:
+
+- `MatchOutcomeIdentityEquivalent` compares matching results while ignoring
+  expansion metadata and cardinality, but preserving success/failure, the
+  ordered residual `(occurrence ID, artifact ID)` sequence, and matched
+  constant occurrence IDs. `matchInputs_cardinality_assignment_preserves_identity_outcome`
+  proves this relation for arbitrary cardinality assignments by occurrence ID.
+- `SameExecutionIdentityState` additionally preserves accumulated
+  constant-use IDs and the fresh-ID cursor. `executeFunction_preserves_identity_state`
+  proves function execution preserves this relation across corresponding
+  output branches, even when the expansion flags differ.
+- `stepConfiguration_preserves_identity_state` lifts the relation through a
+  complete graph transition, including inferred continuation selection.
+- `runFuel_preserves_identity_frontier` iterates the result over any fixed
+  number of transitions and the entire branching frontier.
+
+Consequently, in the current abstract graph-execution semantics, cardinality
+and expansion metadata cannot encode information that changes finite-depth
+control evolution or the ordered occurrence/artifact identity state. They can
+change the expansion flag and cardinality attributes attached to outputs.
+This conclusion is specific to `stepConfiguration` and `runFuel`; it is not a
+refinement theorem for the Rust engine, and it does not integrate the separate
+logical-invocation expansion model in `Tect.Semantics.Expansion`. Nor does it
+rule out representations that use artifact identities, occurrence identities,
+within-artifact ordering, or static graph structure as computational state.
 
 ## Positive matching cannot implement a zero-test
 
