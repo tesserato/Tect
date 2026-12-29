@@ -1,0 +1,171 @@
+import LambdaCalculus.CountExecutionSimulation
+
+namespace Tect.Universality
+
+/-- Component-wise ordering of two artifact-count vectors. -/
+def ArtifactSupplyLE
+    (lower upper : ArtifactSupplyVector) : Prop :=
+  ∀ artifact, lower artifact ≤ upper artifact
+
+/-- A fixed input/output vector transition over artifact counts. -/
+structure ArtifactCountTransition where
+  input : ArtifactSupplyVector
+  output : ArtifactSupplyVector
+
+/-- A count transition is enabled when every input multiplicity is available. -/
+def ArtifactCountTransition.Enabled
+    (transition : ArtifactCountTransition)
+    (supply : ArtifactSupplyVector) : Prop :=
+  ∀ artifact, transition.input artifact ≤ supply artifact
+
+/-- Fire a count transition by consuming its input vector and adding its output vector. -/
+def ArtifactCountTransition.fire
+    (transition : ArtifactCountTransition)
+    (supply : ArtifactSupplyVector) : ArtifactSupplyVector :=
+  fun artifact =>
+    supply artifact - transition.input artifact + transition.output artifact
+
+/--
+A function's constant inputs are read without being consumed. They therefore
+appear both as required input weight and as returned output weight.
+-/
+def artifactReadDemand (program : Program) (requirements : List Token)
+    (artifact : ArtifactId) : Nat :=
+  match artifactKind? program artifact with
+  | some .constant => artifactDemand artifact requirements
+  | _ => 0
+
+/--
+Every required occurrence is either consumable (variable/error/undeclared)
+or a read-only constant occurrence. The two demand counts sum to the full
+input demand.
+-/
+theorem artifactDemand_eq_consumable_add_read
+    (program : Program) (requirements : List Token)
+    (artifact : ArtifactId) :
+    artifactConsumableDemand program requirements artifact +
+      artifactReadDemand program requirements artifact =
+        artifactDemand artifact requirements := by
+  cases kind : artifactKind? program artifact with
+  | none =>
+      simp [artifactConsumableDemand, artifactReadDemand, kind]
+  | some kind =>
+      cases kind <;>
+        simp [artifactConsumableDemand, artifactReadDemand, kind]
+
+/--
+The fixed count transition corresponding to one function output branch.
+Its input vector is the function contract. Its output vector returns the
+constant inputs and adds the branch's declared outputs.
+-/
+def functionBranchCountTransition
+    (program : Program) (function : FunctionDefinition)
+    (branch : OutputBranch) : ArtifactCountTransition :=
+  { input := fun artifact =>
+      artifactDemand artifact function.consumes
+    output := fun artifact =>
+      artifactReadDemand program function.consumes artifact +
+        artifactSupply artifact branch.outputs }
+
+/--
+When a function contract is enabled, the count update used by the execution
+model is exactly the firing equation of its fixed input/output transition.
+-/
+theorem count_update_eq_function_transition_fire
+    (program : Program) (function : FunctionDefinition)
+    (branch : OutputBranch) (supply : ArtifactSupplyVector)
+    (enabled :
+      (functionBranchCountTransition program function branch).Enabled
+        supply) :
+    countAfterBranchOutputs
+        (countAfterFunctionInputs program function supply)
+        branch.outputs =
+      (functionBranchCountTransition program function branch).fire supply := by
+  funext artifact
+  have demandDecomposition :=
+    artifactDemand_eq_consumable_add_read
+      program function.consumes artifact
+  have artifactEnabled := enabled artifact
+  simp [countAfterBranchOutputs, countAfterFunctionInputs,
+    functionBranchCountTransition, ArtifactCountTransition.fire]
+  omega
+
+/-- The eligibility predicate is monotone under component-wise supply growth. -/
+theorem countCanExecute_monotone
+    (program : Program) (function : FunctionDefinition)
+    (lower upper : ArtifactSupplyVector)
+    (supplyOrder : ArtifactSupplyLE lower upper)
+    (enabled : countCanExecute program lower function = true) :
+    countCanExecute program upper function = true := by
+  have lowerCapacity :=
+    (countBasedArtifactMatch_iff_count_capacity
+      program function.consumes lower).mp enabled
+  apply (countBasedArtifactMatch_iff_count_capacity
+    program function.consumes upper).mpr
+  refine ⟨?_, lowerCapacity.2⟩
+  intro artifact
+  exact Nat.le_trans (lowerCapacity.1 artifact) (supplyOrder artifact)
+
+/-- Firing a fixed count transition is monotone in its initial supply. -/
+theorem ArtifactCountTransition.fire_monotone
+    (transition : ArtifactCountTransition)
+    (lower upper : ArtifactSupplyVector)
+    (supplyOrder : ArtifactSupplyLE lower upper) :
+    ArtifactSupplyLE (transition.fire lower) (transition.fire upper) := by
+  intro artifact
+  simp [ArtifactCountTransition.fire]
+  omega
+
+/--
+No monotone predicate on artifact-count vectors can be an exact zero-test.
+The zero marking enables the predicate, but adding one occurrence must
+preserve eligibility by monotonicity.
+-/
+theorem no_monotone_predicate_is_exact_zero_test
+    (predicate : ArtifactSupplyVector → Bool)
+    (monotone : ∀ lower upper,
+      ArtifactSupplyLE lower upper →
+      predicate lower = true →
+      predicate upper = true)
+    (artifact : ArtifactId) :
+    ¬ (∀ supply,
+      predicate supply = decide (supply artifact = 0)) := by
+  intro exactZeroTest
+  let zeroSupply : ArtifactSupplyVector := fun _ => 0
+  let positiveSupply : ArtifactSupplyVector :=
+    fun candidate => if candidate = artifact then 1 else 0
+  have supplyOrder : ArtifactSupplyLE zeroSupply positiveSupply := by
+    intro candidate
+    by_cases sameArtifact : candidate = artifact <;>
+      simp [zeroSupply, positiveSupply, sameArtifact]
+  have enabledAtZero : predicate zeroSupply = true := by
+    rw [exactZeroTest]
+    simp [zeroSupply]
+  have enabledAtOne :=
+    monotone zeroSupply positiveSupply supplyOrder enabledAtZero
+  have disabledAtOne : predicate positiveSupply = false := by
+    rw [exactZeroTest]
+    simp [positiveSupply]
+  rw [disabledAtOne] at enabledAtOne
+  cases enabledAtOne
+
+/--
+An existing function's positive input eligibility cannot be the exact
+predicate that an artifact's supply is zero. This is a direct eligibility
+limitation; it does not rule out every indirect encoding of computation.
+-/
+theorem countCanExecute_not_exact_zero_test
+    (program : Program) (function : FunctionDefinition)
+    (artifact : ArtifactId) :
+    ¬ (∀ supply,
+      countCanExecute program supply function =
+        decide (supply artifact = 0)) := by
+  exact no_monotone_predicate_is_exact_zero_test
+    (fun supply => countCanExecute program supply function)
+    (by
+      intro lower upper supplyOrder enabled
+      exact countCanExecute_monotone
+        program function lower upper supplyOrder enabled)
+    artifact
+
+end Tect.Universality
