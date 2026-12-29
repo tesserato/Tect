@@ -149,3 +149,8 @@ The closure-layout attempt now covers two additional cases: a site-only token
 cannot distinguish closures with different captured environments, and
 single-input eligibility cannot recover omitted environment data from runtime
 occurrence IDs or cardinality.
+
+The closure-layout development exposes
+`runFuel_preserves_configuration_projection`, a generic theorem stating
+that per-artifact projection equivalence is preserved by every finite-depth
+execution frontier, for every program.

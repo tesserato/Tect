@@ -515,3 +515,10 @@ is invariant under changes to runtime occurrence IDs and cardinality when
 the site is fixed. Thus neither a site-only token nor those metadata fields
 supply the missing environment. This still leaves open encodings that store
 environment data in additional tokens with a different association mechanism.
+
+The projection argument is now stated generically as
+`runFuel_preserves_configuration_projection`: for any program, two
+pairwise-related initial frontiers remain pairwise related after any finite
+number of transitions. This is stronger than the closure example and
+formalizes the complete finite-depth observational boundary for
+cross-artifact interleaving.

@@ -163,31 +163,43 @@ private theorem stepMany_preserves_configuration_projection
 The interleaving-based closure layouts remain indistinguishable after any
 finite number of abstract execution transitions.
 -/
+/--
+Finite-depth execution preserves the per-artifact projection relation.
+Consequently, changing only cross-artifact interleaving cannot affect any
+control configuration in the bounded execution frontier.
+-/
+theorem runFuel_preserves_configuration_projection
+    (program : Program) (fuel : Nat)
+    (left right : List Configuration)
+    (same : List.Forall₂ SameConfigurationProjection left right) :
+    List.Forall₂ SameConfigurationProjection
+      (runFuel program fuel left) (runFuel program fuel right) := by
+  induction fuel generalizing left right with
+  | zero =>
+      simpa [runFuel] using same
+  | succ fuel inductionHypothesis =>
+      simp only [runFuel]
+      exact inductionHypothesis
+        (stepMany program left) (stepMany program right)
+        (stepMany_preserves_configuration_projection program same)
+
+/--
+The two example closure layouts remain indistinguishable after any finite
+number of abstract execution transitions.
+-/
 theorem closure_layouts_runFuel_equivalent
     (program : Program) (fuel : Nat) :
     List.Forall₂ SameConfigurationProjection
       (runFuel program fuel [closureEnvironmentConfigurationXY])
       (runFuel program fuel [closureEnvironmentConfigurationInterleaved]) := by
-  induction fuel with
-  | zero =>
-      simp [runFuel, SameConfigurationProjection,
-        closureEnvironmentConfigurationXY,
-        closureEnvironmentConfigurationInterleaved,
-        closureEnvironmentStateXY,
-        closureEnvironmentStateInterleaved,
-        SameExecutionProjection,
-        closure_layouts_same_artifact_projection]
-  | succ fuel inductionHypothesis =>
-      simp only [runFuel]
-      exact inductionHypothesis
-        (stepMany program [closureEnvironmentConfigurationXY])
-        (stepMany program [closureEnvironmentConfigurationInterleaved])
-        (stepMany_preserves_configuration_projection program
-          (by
-            exact List.Forall₂.cons
-              (by
-                exact ⟨rfl, closure_layouts_same_execution_projection⟩)
-              List.Forall₂.nil))
+  exact runFuel_preserves_configuration_projection
+    program fuel
+    [closureEnvironmentConfigurationXY]
+    [closureEnvironmentConfigurationInterleaved]
+    (by
+      constructor
+      · exact ⟨rfl, closure_layouts_same_execution_projection⟩
+      · exact List.Forall₂.nil)
 
 /--
 A closure descriptor stores a static abstraction site and its captured
