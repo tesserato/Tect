@@ -26,7 +26,7 @@ Semantics: the graph-execution line (a `main` entry point, continuations inferre
 
 ## Not claimed
 
-- **Turing-completeness of Tect.** The current semantics has no zero-test (see the boundary results above), so it is not expected to be Turing complete. The universality track covers an extended semantics with absence guards that is not implemented in the parser or engine.
+- **Turing-completeness of the checker's guarantees.** The core matching semantics has no zero-test (see the boundary results above). Branch guards (`when absent` / `when present`) are, however, parsed and executed by the engine (commit `b929cac`), and the universality track compiles two-counter machines to exactly such guards. A program can therefore encode arbitrary computation, so the analysis may not terminate and relies on its transition budget. The Lean refinement of the guarded engine is not done.
 - **That the Rust engine realizes the Lean semantics.** The refinement covers only the single-input matcher (`Tect/Refinement/RustEngine.lean`).
 - **That the parser produces the Lean `Program`.**
 - **Decidability or complexity of the checker.** Not yet stated (planned).
@@ -34,4 +34,4 @@ Semantics: the graph-execution line (a `main` entry point, continuations inferre
 
 ## Cost of adding absence guards
 
-Absence guards (inhibitor arcs) are what would make the model universal. They would also make reachability-style questions about a program undecidable in general (the two-counter compilation above is exactly such a reduction). Universality is therefore not pursued as a goal; the decidability statement is planned in `DECIDABILITY.md`.
+Absence guards (inhibitor arcs) are what make the model universal, and they are now part of the language. As a consequence reachability-style questions about a program are undecidable in general (the two-counter compilation above is exactly such a reduction), and exact answers to them, including exact cost, cannot be promised. Tect treats universality as a side effect to be bounded (budgets, and clearly labelled incomplete results), not as a goal.
