@@ -7,3 +7,4 @@ import Tect.Universality.CounterMachineEncoding
 import Tect.Universality.LambdaCalculus
 import Tect.Universality.TectExpressiveness
 import Tect.Universality.LambdaEncodingBoundary
+import Tect.Universality.TokenMatchingBoundary
