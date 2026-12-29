@@ -270,9 +270,16 @@ function Explicit Routed
     assert_eq!(flow.status, FlowStatus::Complete);
 }
 
+fn conflicts(workspace: &crate::analyzer::Workspace, flow: &Flow) -> Vec<String> {
+    codes(workspace, flow).into_iter()
+        .filter(|(code, _)| *code == crate::models::DiagnosticCode::Conflict)
+        .map(|(_, message)| message)
+        .collect()
+}
+
 #[test]
-fn absent_next_explores_all_runnable_inferred_successors() {
-    let source = "\
+fn two_functions_taking_one_token_conflict_and_both_are_still_explored() {
+    let (workspace, flow) = simulate("inferred-fan-out", "\
 variable Input
 variable Shared
 variable LeftResult
@@ -285,13 +292,106 @@ function Produce Input
     > Shared
 function main Input
     > Input next Produce
-";
-    let (workspace, flow) = simulate("inferred-fan-out", source);
-    assert!(errors(&workspace).is_empty(), "{:?}", errors(&workspace));
-    assert_eq!(flow.status, FlowStatus::Complete);
+");
+    let found = conflicts(&workspace, &flow);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("'UseLeft'") && found[0].contains("'UseRight'") && found[0].contains("'Shared'"));
     assert_eq!(flow.metrics.successor_candidates_probed, 2);
+    assert_eq!(flow.status, FlowStatus::Blocked);
     assert!(flow.pools.iter().any(|pool| pool.variables.iter().any(|token| token.kind.name() == "LeftResult")));
     assert!(flow.pools.iter().any(|pool| pool.variables.iter().any(|token| token.kind.name() == "RightResult")));
+}
+
+#[test]
+fn a_choice_written_as_alternative_outputs_is_not_a_conflict() {
+    let (workspace, flow) = simulate("choice-as-branches", "\
+variable Req
+variable Approved
+variable Rejected
+variable Done
+function main
+    > Req
+function Decide Req
+    > Approved
+    | Rejected
+function Accept Approved
+    > Done
+function Decline Rejected
+    > Done
+");
+    assert!(conflicts(&workspace, &flow).is_empty());
+}
+
+#[test]
+fn outputting_the_token_twice_serves_both_consumers() {
+    let (workspace, flow) = simulate("token-twice", "\
+variable Shared
+variable A
+variable B
+function main
+    > Shared, Shared
+function UseA Shared
+    > A
+function UseB Shared
+    > B
+");
+    assert!(conflicts(&workspace, &flow).is_empty(), "{:?}", conflicts(&workspace, &flow));
+}
+
+#[test]
+fn constants_and_explicit_next_never_conflict() {
+    let (workspace, flow) = simulate("conflict-exempt", "\
+constant Config
+variable Req
+variable A
+variable B
+function main
+    > Req, Config
+function UseA Config
+    > A
+function UseB Config
+    > B
+");
+    assert!(conflicts(&workspace, &flow).is_empty());
+
+    let (workspace, flow) = simulate("conflict-next", "\
+variable Req
+variable A
+variable B
+function main
+    > Req next UseA
+function UseA Req
+    > A
+function UseB Req
+    > B
+");
+    assert!(conflicts(&workspace, &flow).is_empty());
+}
+
+#[test]
+fn two_functions_over_one_collection_conflict_but_one_function_per_member_does_not() {
+    let (workspace, flow) = simulate("collection-conflict", "\
+variable Item
+variable A
+variable B
+function main
+    > [Item]
+function EachA Item
+    > A
+function EachB Item
+    > B
+");
+    assert_eq!(conflicts(&workspace, &flow).len(), 1);
+
+    let (workspace, flow) = simulate("collection-single", "\
+variable Item
+variable A
+function main
+    > [Item]
+function EachA Item
+    > A
+");
+    assert!(conflicts(&workspace, &flow).is_empty());
 }
 
 #[test]

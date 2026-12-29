@@ -149,6 +149,8 @@ pub enum DiagnosticCode {
     Unreachable,
     /// A function runs on a path where an error is still unhandled.
     RunsAfterFailure,
+    /// Two functions take the same token, which can be consumed once.
+    Conflict,
     /// The analysis stopped at a budget before settling.
     Incomplete,
 }
@@ -163,6 +165,7 @@ impl DiagnosticCode {
             Self::Loop => "loop",
             Self::Unreachable => "unreachable",
             Self::RunsAfterFailure => "runs-after-failure",
+            Self::Conflict => "conflict",
             Self::Incomplete => "incomplete",
         }
     }

@@ -543,6 +543,8 @@ pub struct Flow {
     use_cases: Vec<GraphUseCase>,
     /// Functions that ran at least once, including those with no output branches.
     executed_functions: BTreeSet<u32>,
+    /// Conflicting function pairs already reported, with the artifact they compete for.
+    reported_conflicts: HashSet<(u32, u32, u32)>,
     /// Complexity counters collected during the most recent simulation.
     pub metrics: FlowMetrics,
     /// Expansion groups derived during abstract path analysis.
@@ -571,6 +573,7 @@ impl Flow {
             cost: None,
             use_cases: Vec::new(),
             executed_functions: BTreeSet::new(),
+            reported_conflicts: HashSet::new(),
             metrics: FlowMetrics::default(),
             expansion_groups: Vec::new(),
             logical_invocations: Vec::new(),
@@ -626,6 +629,7 @@ impl Flow {
         self.cost = None;
         self.use_cases.clear();
         self.executed_functions.clear();
+        self.reported_conflicts.clear();
         self.diagnostics.clear();
         self.status = FlowStatus::Complete;
         self.metrics = FlowMetrics::default();
@@ -1123,6 +1127,54 @@ impl Flow {
         }
     }
 
+    /// Errors when two eligible successors need the same non-constant artifact and
+    /// the pool holds too few occurrences for both. A token is consumed once, so a
+    /// choice belongs in alternative output branches.
+    fn report_conflicts(
+        &mut self,
+        structure: &ProgramStructure,
+        pool: &TokenPool,
+        successors: &[Arc<Function>],
+    ) {
+        let available = |kind: u32| {
+            pool.variables.iter().chain(&pool.errors)
+                .filter(|token| token.kind.uid() == kind)
+                .count()
+        };
+        let needed = |function: &Function, kind: u32| {
+            function.consumes.iter().filter(|token| token.kind.uid() == kind).count()
+        };
+        for (index, first) in successors.iter().enumerate() {
+            for second in &successors[index + 1..] {
+                for token in &first.consumes {
+                    let kind = token.kind.uid();
+                    if matches!(token.kind, Kind::Constant(_))
+                        || needed(second, kind) == 0
+                        || needed(first, kind) + needed(second, kind) <= available(kind)
+                        || !self.reported_conflicts.insert((first.uid, second.uid, kind))
+                    {
+                        continue;
+                    }
+                    self.diagnostics.push(function_diagnostic(
+                        structure,
+                        first.uid,
+                        format!(
+                            "Conflict: '{}' and '{}' both take '{}', which is consumed once.",
+                            first.name, second.name, token.kind.name()
+                        ),
+                        DiagnosticSeverity::ERROR,
+                    )
+                    .with_code(DiagnosticCode::Conflict)
+                    .with_help(format!(
+                        "Write the choice as alternative outputs (`> ...` and `| ...`) of the \
+                         function that produces '{}', or have it output '{}' twice.",
+                        token.kind.name(), token.kind.name()
+                    )));
+                }
+            }
+        }
+    }
+
     /// Warns once per function and error when `function` runs while an error it
     /// does not take is still unhandled in `pool`, the state after its own inputs
     /// were consumed. The entry point runs before anything can fail.
@@ -1302,6 +1354,7 @@ impl Flow {
                 }
             }
 
+            self.report_conflicts(context.structure, &branch_pool, &successors);
             if !successors.is_empty() {
                 for successor in successors {
                     next_executions.push(Successor {
