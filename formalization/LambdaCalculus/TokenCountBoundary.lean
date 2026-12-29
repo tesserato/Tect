@@ -1,4 +1,5 @@
 import LambdaCalculus.TokenRepresentationBoundary
+import LambdaCalculus.TokenCapacityBoundary
 
 namespace Tect.Universality
 
@@ -246,5 +247,257 @@ theorem artifact_supply_decrements_for_selected_unique_id
                   (if actual.artifact == artifact then 1 else 0) := by
                     simp [artifactSupply, artifactOccurrenceCount,
                       actualMatches]
+
+
+/-- Two pools have the same number of available occurrences of every artifact. -/
+def SameArtifactSupply (left right : List Token) : Prop :=
+  ∀ artifact, artifactSupply artifact left = artifactSupply artifact right
+
+private theorem find?_isSome_eq_any
+    {α : Type} (values : List α) (predicate : α → Bool) :
+    (values.find? predicate).isSome = values.any predicate := by
+  induction values with
+  | nil =>
+      rfl
+  | cons head rest inductionHypothesis =>
+      by_cases matches : predicate head = true
+      · simp [List.find?, matches]
+      · simp [List.find?, matches, inductionHypothesis]
+
+private theorem artifactCandidate_isSome_iff_positive_supply
+    (artifact : ArtifactId) (tokens : List Token) :
+    (tokens.find? (fun token => token.artifact == artifact)).isSome =
+      decide (0 < artifactSupply artifact tokens) := by
+  calc
+    (tokens.find? (fun token => token.artifact == artifact)).isSome =
+        tokens.any (fun token => token.artifact == artifact) :=
+      find?_isSome_eq_any tokens _
+    _ = decide (0 < artifactSupply artifact tokens) :=
+      artifact_presence_iff_positive_count artifact tokens
+
+private theorem artifactCandidate_some_implies_positive_supply
+    (artifact : ArtifactId) (tokens : List Token) (actual : Token)
+    (found :
+      tokens.find? (fun token => token.artifact == artifact) = some actual) :
+    0 < artifactSupply artifact tokens := by
+  have isSome :
+      (tokens.find? (fun token => token.artifact == artifact)).isSome = true := by
+    simp [found]
+  have positiveDecision :
+      decide (0 < artifactSupply artifact tokens) = true := by
+    calc
+      decide (0 < artifactSupply artifact tokens) =
+          (tokens.find? (fun token => token.artifact == artifact)).isSome :=
+        (artifactCandidate_isSome_iff_positive_supply artifact tokens).symm
+      _ = true := isSome
+  exact of_decide_eq_true positiveDecision
+
+private theorem artifactCandidate_none_implies_not_positive_supply
+    (artifact : ArtifactId) (tokens : List Token)
+    (notFound :
+      tokens.find? (fun token => token.artifact == artifact) = none) :
+    ¬ 0 < artifactSupply artifact tokens := by
+  intro positive
+  have isSome :
+      (tokens.find? (fun token => token.artifact == artifact)).isSome = true := by
+    rw [artifactCandidate_isSome_iff_positive_supply]
+    simp [positive]
+  simp [notFound] at isSome
+
+private theorem find?_some_mem
+    {α : Type} (predicate : α → Bool) (values : List α)
+    (actual : α) (found : values.find? predicate = some actual) :
+    actual ∈ values := by
+  induction values with
+  | nil =>
+      simp at found
+  | cons head rest inductionHypothesis =>
+      by_cases matches : predicate head = true
+      · have actualEqualsHead : actual = head := by
+          simpa [List.find?, matches] using found
+        subst actual
+        simp
+      · have tailFound : rest.find? predicate = some actual := by
+          simpa [List.find?, matches] using found
+        exact List.mem_cons_of_mem head
+          (inductionHypothesis actual tailFound)
+
+private theorem find?_some_satisfies
+    {α : Type} (predicate : α → Bool) (values : List α)
+    (actual : α) (found : values.find? predicate = some actual) :
+    predicate actual = true := by
+  induction values with
+  | nil =>
+      simp at found
+  | cons head rest inductionHypothesis =>
+      by_cases matches : predicate head = true
+      · have actualEqualsHead : actual = head := by
+          simpa [List.find?, matches] using found
+        simpa [actualEqualsHead] using matches
+      · have tailFound : rest.find? predicate = some actual := by
+          simpa [List.find?, matches] using found
+        exact inductionHypothesis tailFound
+
+private theorem tokenIdsNodup_filter
+    (tokens : List Token) (predicate : Token → Bool)
+    (idsUnique : (tokens.map Token.id).Nodup) :
+    ((tokens.filter predicate).map Token.id).Nodup := by
+  induction tokens with
+  | nil =>
+      simp
+  | cons token rest inductionHypothesis =>
+      rcases List.nodup_cons.mp idsUnique with
+        ⟨headAbsent, restUnique⟩
+      by_cases retained : predicate token = true
+      · have filteredHeadAbsent :
+            token.id ∉ (rest.filter predicate).map Token.id := by
+          intro member
+          rcases List.mem_map.mp member with
+            ⟨candidate, candidateMember, idEquality⟩
+          apply headAbsent
+          exact List.mem_map.mpr
+            ⟨candidate, candidateMember, idEquality⟩
+        apply List.nodup_cons.mpr
+        exact ⟨filteredHeadAbsent, inductionHypothesis restUnique⟩
+      · simpa [List.filter, retained] using
+          inductionHypothesis restUnique
+
+/--
+With globally unique runtime IDs, match success is determined solely by
+per-artifact supply counts. Candidate order and concrete ID values can differ
+between pools; each successful match removes exactly one unit of the required
+artifact's supply before recursing.
+-/
+theorem eligibleArtifactMatch_respects_artifact_supply
+    (program : Program) (requirements : List Token)
+    (left right : List Token)
+    (leftIdsUnique : (left.map Token.id).Nodup)
+    (rightIdsUnique : (right.map Token.id).Nodup)
+    (sameSupply : SameArtifactSupply left right) :
+    eligibleArtifactMatch program requirements left =
+      eligibleArtifactMatch program requirements right := by
+  induction requirements generalizing left right with
+  | nil =>
+      rfl
+  | cons required remaining inductionHypothesis =>
+      cases leftCandidate :
+          left.find? (fun actual =>
+            actual.artifact == required.artifact) with
+      | none =>
+          have leftNoSupply :=
+            artifactCandidate_none_implies_not_positive_supply
+              required.artifact left leftCandidate
+          have rightNoSupply :
+              ¬ 0 < artifactSupply required.artifact right := by
+            intro positive
+            apply leftNoSupply
+            rw [sameSupply required.artifact]
+            exact positive
+          cases rightCandidate :
+              right.find? (fun actual =>
+                actual.artifact == required.artifact) with
+          | none =>
+              simp [eligibleArtifactMatch, leftCandidate, rightCandidate]
+          | some rightActual =>
+              exact False.elim
+                (rightNoSupply
+                  (artifactCandidate_some_implies_positive_supply
+                    required.artifact right rightActual rightCandidate))
+      | some leftActual =>
+          have leftPositive :=
+            artifactCandidate_some_implies_positive_supply
+              required.artifact left leftActual leftCandidate
+          have rightPositive :
+              0 < artifactSupply required.artifact right := by
+            rw [← sameSupply required.artifact]
+            exact leftPositive
+          cases rightCandidate :
+              right.find? (fun actual =>
+                actual.artifact == required.artifact) with
+          | none =>
+              exact False.elim
+                ((artifactCandidate_none_implies_not_positive_supply
+                  required.artifact right rightCandidate) rightPositive)
+          | some rightActual =>
+              have leftPredicate :
+                  leftActual.artifact == required.artifact = true :=
+                find?_some_satisfies
+                  (fun actual => actual.artifact == required.artifact)
+                  left leftActual leftCandidate
+              have rightPredicate :
+                  rightActual.artifact == required.artifact = true :=
+                find?_some_satisfies
+                  (fun actual => actual.artifact == required.artifact)
+                  right rightActual rightCandidate
+              have leftArtifactEqual :
+                  leftActual.artifact = required.artifact :=
+                LawfulBEq.eq_of_beq leftPredicate
+              have rightArtifactEqual :
+                  rightActual.artifact = required.artifact :=
+                LawfulBEq.eq_of_beq rightPredicate
+              have leftActualMem :
+                  leftActual ∈ left :=
+                find?_some_mem
+                  (fun actual => actual.artifact == required.artifact)
+                  left leftActual leftCandidate
+              have rightActualMem :
+                  rightActual ∈ right :=
+                find?_some_mem
+                  (fun actual => actual.artifact == required.artifact)
+                  right rightActual rightCandidate
+              let leftRemaining :=
+                left.filter (fun token => token.id != leftActual.id)
+              let rightRemaining :=
+                right.filter (fun token => token.id != rightActual.id)
+              have remainingSupply :
+                  SameArtifactSupply leftRemaining rightRemaining := by
+                intro artifact
+                rw [artifact_supply_decrements_for_selected_unique_id
+                  artifact left leftActual leftIdsUnique leftActualMem]
+                rw [artifact_supply_decrements_for_selected_unique_id
+                  artifact right rightActual rightIdsUnique rightActualMem]
+                rw [sameSupply artifact]
+                simp [leftArtifactEqual, rightArtifactEqual]
+              have leftRemainingIdsUnique :
+                  (leftRemaining.map Token.id).Nodup :=
+                tokenIdsNodup_filter left
+                  (fun token => token.id != leftActual.id) leftIdsUnique
+              have rightRemainingIdsUnique :
+                  (rightRemaining.map Token.id).Nodup :=
+                tokenIdsNodup_filter right
+                  (fun token => token.id != rightActual.id) rightIdsUnique
+              have recursive :=
+                inductionHypothesis leftRemaining rightRemaining
+                  leftRemainingIdsUnique rightRemainingIdsUnique
+                  remainingSupply
+              by_cases declared :
+                  (program.findArtifact required.artifact).isSome = true
+              · simpa [eligibleArtifactMatch, leftCandidate, rightCandidate,
+                  leftArtifactEqual, rightArtifactEqual, artifactKind?,
+                  declared, leftRemaining, rightRemaining] using recursive
+              · simp [eligibleArtifactMatch, leftCandidate, rightCandidate,
+                  leftArtifactEqual, rightArtifactEqual, artifactKind?,
+                  declared, leftRemaining, rightRemaining]
+
+/--
+For pools with globally unique runtime IDs, the complete matcher has the
+same success/failure result whenever every artifact has the same supply
+count in both pools. This is the count-only abstraction of multi-input
+eligibility; it does not yet characterize the count vector as a demand
+inequality against a single pool.
+-/
+theorem matchInputs_success_respects_artifact_supply
+    (program : Program) (requirements : List Token)
+    (left right : List Token)
+    (leftIdsUnique : (left.map Token.id).Nodup)
+    (rightIdsUnique : (right.map Token.id).Nodup)
+    (sameSupply : SameArtifactSupply left right) :
+    (matchInputs program requirements left []).isSome =
+      (matchInputs program requirements right []).isSome := by
+  rw [matchInputs_success_iff_eligible_artifact_match,
+    matchInputs_success_iff_eligible_artifact_match]
+  simpa [matcherEligiblePool] using
+    eligibleArtifactMatch_respects_artifact_supply
+      program requirements left right leftIdsUnique rightIdsUnique sameSupply
 
 end Tect.Universality
