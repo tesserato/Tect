@@ -156,13 +156,17 @@ private theorem encoded_instruction_sources_away
 private theorem encoded_suffix_sources_away
     (headLabel : Nat) (rest : List (Nat × Instruction))
     (configuration : GuardedConfiguration)
+    (headMatches : headLabel = configuration.control)
     (headNotRest : headLabel ∉ rest.map Prod.fst) :
     ∀ transition, transition ∈ encodeFiniteCode rest →
       transition.source ≠ configuration.control := by
   intro transition member sourceMatches
   have sourceMember := encodeFiniteCode_source_mem rest transition member
+  have sourceEqHead : transition.source = headLabel :=
+    sourceMatches.trans headMatches.symm
   have headMember : headLabel ∈ rest.map Prod.fst := by
-    simpa [sourceMatches] using sourceMember
+    rw [sourceEqHead] at sourceMember
+    exact sourceMember
   exact headNotRest headMember
 
 /--
@@ -196,9 +200,12 @@ theorem encodeFiniteCode_step_correct
         have headStep :=
           encodeCounterInstruction_step_correct
             entry.1 entry.2 state labelMatches.symm
+        have headMatches :
+            entry.1 = (encodeCounterConfiguration state).control := by
+          simpa [encodeCounterConfiguration] using labelMatches
         have restAway :=
           encoded_suffix_sources_away entry.1 rest
-            (encodeCounterConfiguration state) headNotRest
+            (encodeCounterConfiguration state) headMatches headNotRest
         rw [encodeFiniteCode, List.flatMap_cons,
           guardedSuccessors_append,
           headStep,
