@@ -164,3 +164,7 @@ execution frontier, for every program.
   substitution-composition equation under an explicit binder-freshness
   condition. The result is structural equality; the condition is conservative
   and excludes capture-renaming cases rather than silently assuming them.
+
+- `LambdaCalculus/AlphaEquivalenceContext.lean`: proves that
+  alpha-equivalence is preserved under arbitrary outer binder environments,
+  and establishes congruence under application and abstraction contexts.

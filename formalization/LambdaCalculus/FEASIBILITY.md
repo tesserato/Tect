@@ -551,3 +551,15 @@ The side condition makes this a structural equality and avoids conflating
 substitution composition with alpha-renaming. The more general composition
 law for distinct variables, and a theorem covering arbitrary capture-avoiding
 renaming up to alpha-equivalence, remain open.
+
+## Alpha-equivalence under contexts
+
+`AlphaEquivalenceContext.lean` proves a general environment-extension
+property for de Bruijn normalization. Alpha-equivalent terms remain
+alpha-equivalent beneath any additional binder environment. The file also
+proves congruence under application and abstraction contexts and lifts
+fresh-binder renaming to arbitrary surrounding environments.
+
+These results establish context stability of alpha-equivalence. Compatibility
+of capture-avoiding substitution with alpha-equivalence is still a separate
+theorem; it must account for the fresh-name choices made by substitution.
