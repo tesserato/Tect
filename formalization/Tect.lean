@@ -13,3 +13,4 @@ import LambdaCalculus.TokenMultiplicityBoundary
 import LambdaCalculus.TokenRepresentationBoundary
 import LambdaCalculus.TokenMonotonicityBoundary
 import LambdaCalculus.TokenCardinalityBoundary
+import LambdaCalculus.TokenFreshnessBoundary
