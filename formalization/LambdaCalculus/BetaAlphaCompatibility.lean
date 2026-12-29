@@ -3,6 +3,34 @@ import LambdaCalculus.AlphaEquivalenceContext
 
 namespace Tect.Universality
 
+/-- Names in free-variable lists also occur in the complete term syntax. -/
+private theorem freeVariables_mem_allNames_local
+    (term : LambdaTerm) (variable : Nat)
+    (member : variable ∈ freeVariables term) :
+    variable ∈ allNames term := by
+  induction term with
+  | var name =>
+      simpa [freeVariables, allNames] using member
+  | lam parameter body inductionHypothesis =>
+      have filteredMember :
+          variable ∈ (freeVariables body).filter
+            (fun name => name != parameter) := by
+        simpa [freeVariables] using member
+      rcases List.mem_filter.mp filteredMember with
+        ⟨_, bodyMember⟩
+      exact List.mem_cons_of_mem parameter
+        (inductionHypothesis bodyMember)
+  | app function argument functionHypothesis argumentHypothesis =>
+      have appMember :
+          variable ∈ freeVariables function ++ freeVariables argument := by
+        simpa [freeVariables] using member
+      rcases List.mem_append.mp appMember with
+        functionMember | argumentMember
+      · exact List.mem_append.mpr
+          (Or.inl (functionHypothesis functionMember))
+      · exact List.mem_append.mpr
+          (Or.inr (argumentHypothesis argumentMember))
+
 /-- Rename one free name in an alpha-normalized term. -/
 def alphaRenameFree (oldName newName : Nat) : AlphaTerm → AlphaTerm
   | .bound index => .bound index
@@ -90,21 +118,6 @@ private theorem alphaSubstitute_commutes_with_free_rename
         argumentHypothesis argumentNotFree]
 
 /--
-Renaming a bound occurrence in a named term to a globally fresh name
-corresponds exactly to renaming the corresponding free name in its
-alpha-normal form.
--/
-theorem alphaNormalize_renameBound_eq_alphaRenameFree
-    (oldName newName : Nat) (term : LambdaTerm)
-    (newNameNotInTerm : newName ∉ allNames term) :
-    alphaNormalize [] (renameBound oldName newName term) =
-      alphaRenameFree oldName newName (alphaNormalize [] term) := by
-  have general :=
-    alphaNormalize_renameBound_eq_alphaRenameFree_under_environment
-      oldName newName [] term (by simp) (by simp) newNameNotInTerm
-  simpa using general
-
-/--
 Environment-parametric form of the preceding theorem. The old name must be
 free relative to the outer environment; the new name must avoid both the
 environment and the term.
@@ -126,7 +139,7 @@ theorem alphaNormalize_renameBound_eq_alphaRenameFree_under_environment
           | some index =>
               have contains : environment.contains oldName = true := by
                 simpa [bound] using
-                  (boundIndex?_isSome_iff_contains oldName environment)
+                  (boundIndex_isSome_iff_contains_local oldName environment)
               have member : oldName ∈ environment := by
                 simpa using contains
               exact False.elim (oldNameNotInEnvironment member)
@@ -136,7 +149,7 @@ theorem alphaNormalize_renameBound_eq_alphaRenameFree_under_environment
           | some index =>
               have contains : environment.contains newName = true := by
                 simpa [bound] using
-                  (boundIndex?_isSome_iff_contains newName environment)
+                  (boundIndex_isSome_iff_contains_local newName environment)
               have member : newName ∈ environment := by
                 simpa using contains
               exact False.elim (newNameNotInEnvironment member)
@@ -206,6 +219,21 @@ theorem alphaNormalize_renameBound_eq_alphaRenameFree_under_environment
           oldNotExtended newNotExtended bodyFresh]
 
 /--
+Renaming a bound occurrence in a named term to a globally fresh name
+corresponds exactly to renaming the corresponding free name in its
+alpha-normal form.
+-/
+theorem alphaNormalize_renameBound_eq_alphaRenameFree
+    (oldName newName : Nat) (term : LambdaTerm)
+    (newNameNotInTerm : newName ∉ allNames term) :
+    alphaNormalize [] (renameBound oldName newName term) =
+      alphaRenameFree oldName newName (alphaNormalize [] term) := by
+  have general :=
+    alphaNormalize_renameBound_eq_alphaRenameFree_under_environment
+      oldName newName [] term (by simp) (by simp) newNameNotInTerm
+  simpa using general
+
+/--
 Alpha-normalizing a capture-avoiding substitution is the same as
 substituting the replacement's alpha-normal form for a free name in the
 source's alpha-normal form. The empty environment is used here because the
@@ -250,34 +278,6 @@ theorem betaContract_respects_fresh_binder_renaming
           ⟨freeMember, _⟩
         exact newNameNotInBody
           (freeVariables_mem_allNames_local body newName freeMember))).symm
-
-/-- Names in free-variable lists also occur in the complete term syntax. -/
-private theorem freeVariables_mem_allNames_local
-    (term : LambdaTerm) (variable : Nat)
-    (member : variable ∈ freeVariables term) :
-    variable ∈ allNames term := by
-  induction term with
-  | var name =>
-      simpa [freeVariables, allNames] using member
-  | lam parameter body inductionHypothesis =>
-      have filteredMember :
-          variable ∈ (freeVariables body).filter
-            (fun name => name != parameter) := by
-        simpa [freeVariables] using member
-      rcases List.mem_filter.mp filteredMember with
-        ⟨_, bodyMember⟩
-      exact List.mem_cons_of_mem parameter
-        (inductionHypothesis bodyMember)
-  | app function argument functionHypothesis argumentHypothesis =>
-      have appMember :
-          variable ∈ freeVariables function ++ freeVariables argument := by
-        simpa [freeVariables] using member
-      rcases List.mem_append.mp appMember with
-        functionMember | argumentMember
-      · exact List.mem_append.mpr
-          (Or.inl (functionHypothesis functionMember))
-      · exact List.mem_append.mpr
-          (Or.inr (argumentHypothesis argumentMember))
 
 /-- Alpha terms that are normalized without an outer environment are scoped. -/
 private def AlphaWellScoped (depth : Nat) : AlphaTerm → Prop

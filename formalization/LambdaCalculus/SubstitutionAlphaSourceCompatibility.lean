@@ -12,7 +12,7 @@ def alphaSubstitute (name : Nat) (replacement : AlphaTerm) : AlphaTerm → Alpha
       .app (alphaSubstitute name replacement function)
         (alphaSubstitute name replacement argument)
 
-private theorem boundIndex_isSome_iff_contains_local
+theorem boundIndex_isSome_iff_contains_local
     (name : Nat) (environment : List Nat) :
     (boundIndex? name environment).isSome = environment.contains name := by
   induction environment with
@@ -135,7 +135,7 @@ private theorem alphaNormalize_eq_empty_of_environment_fresh
       rebaseAlpha_eq_self_of_free_names_absent
         environment 0 (alphaNormalize [] term) absent
 
-private theorem alphaNormalize_no_free_of_name_in_environment
+theorem alphaNormalize_no_free_of_name_in_environment
     (name : Nat) (environment : List Nat) (term : LambdaTerm)
     (member : name ∈ environment) :
     name ∉ alphaFreeVariables (alphaNormalize environment term) := by
