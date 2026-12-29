@@ -159,4 +159,74 @@ theorem countNet_invocation_step_identifies_branch
             simp [CountNetArc.fire, arcEquality, invocationFiring]
   exact ⟨branch, branchMember, phaseEquality, supplyEquality, eligible⟩
 
+/--
+The second arc of a two-arc path from a dispatch phase is either an
+unconditional explicit jump or an inferred destination whose read-only input
+contract is satisfied. In both cases the artifact marking is unchanged.
+-/
+theorem countNet_dispatch_step_identifies_destination
+    (program : Program) (branch : OutputBranch)
+    (targetId : FunctionId) (supply targetSupply : ArtifactSupplyVector)
+    (step : CountNetStep program
+      { phase := .dispatch branch, supply := supply }
+      { phase := .invoke targetId, supply := targetSupply }) :
+    (∃ explicitTarget, branch.next = some explicitTarget ∧
+      explicitTarget = targetId ∧ targetSupply = supply) ∨
+    (∃ candidate, branch.next = none ∧
+      candidate ∈ program.functions ∧
+      candidate.id = targetId ∧
+      hasDataDependency branch candidate = true ∧
+      countCanExecute program supply candidate = true ∧
+      targetSupply = supply) := by
+  obtain ⟨arc, arcMember, sourceEquality, targetEquality, enabled⟩ :=
+    CountNetStep.exists_arc program step
+  rcases countNetCatalog_dispatch_source_shape
+      program branch arc arcMember sourceEquality with
+    explicitCase | inferredCase
+  · rcases explicitCase with ⟨explicitTarget, nextTarget, arcEquality⟩
+    have targetPhaseEquality :
+        CountNetPhase.invoke targetId =
+          CountNetPhase.invoke explicitTarget := by
+      have phases := congrArg CountNetConfiguration.phase targetEquality
+      simpa [CountNetArc.fire, arcEquality,
+        explicitDispatchCountNetArc] using phases
+    have targetIdEquality : explicitTarget = targetId :=
+      (CountNetPhase.invoke.inj targetPhaseEquality).symm
+    have targetSupplyEquality : targetSupply = supply := by
+      have supplies := congrArg CountNetConfiguration.supply targetEquality
+      simpa [CountNetArc.fire, arcEquality,
+        explicitDispatchCountNetArc,
+        ArtifactCountTransition.fire] using supplies
+    exact Or.inl
+      ⟨explicitTarget, nextTarget, targetIdEquality, targetSupplyEquality⟩
+  · rcases inferredCase with
+      ⟨candidate, noExplicitTarget, candidateMember, arcEquality⟩
+    have inferredEnabled :
+        (inferredDispatchCountNetArc program branch candidate).Enabled
+          supply := by
+      simpa [arcEquality] using enabled
+    have candidateEligible :=
+      (inferredDispatchCountNetArc_enabled_iff
+        program branch candidate supply).mp inferredEnabled
+    have targetPhaseEquality :
+        CountNetPhase.invoke targetId =
+          CountNetPhase.invoke candidate.id := by
+      have phases := congrArg CountNetConfiguration.phase targetEquality
+      simpa [CountNetArc.fire, arcEquality,
+        inferredDispatchCountNetArc] using phases
+    have targetIdEquality : candidate.id = targetId :=
+      (CountNetPhase.invoke.inj targetPhaseEquality).symm
+    have targetSupplyEquality : targetSupply = supply := by
+      have supplies := congrArg CountNetConfiguration.supply targetEquality
+      calc
+        targetSupply = (arc.fire supply).supply := supplies
+        _ = supply := by
+          simpa [CountNetArc.fire, arcEquality] using
+            inferredDispatchCountNetArc_fire_preserves_supply
+              program branch candidate supply inferredEnabled
+    exact Or.inr
+      ⟨candidate, noExplicitTarget, candidateMember,
+        targetIdEquality, candidateEligible.1, candidateEligible.2,
+        targetSupplyEquality⟩
+
 end Tect.Universality
