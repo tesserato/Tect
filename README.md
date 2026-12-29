@@ -80,10 +80,24 @@ Tect keeps collection sizes out of the language syntax. The architecture
 analyzer cannot inspect component data, so concrete cardinalities can be
 provided as build metadata when known. Output branch indices are zero-based.
 
+A function that takes one member from each of several collections says how
+the members combine, with a keyword after its name:
+
+```tect
+function Combine product Paragraph, Annotation   # every pair; members are reused
+function Pair zip Paragraph, Annotation          # one-to-one; equal sizes
+```
+
+Without a keyword the function is read as `product` and `tect check` warns
+(`implicit-product`), because reusing a member in several applications breaks
+the rule that a variable is consumed once. The same rule makes two different
+functions taking the same variable from one output a `conflict` error: write
+the choice as alternative outputs (`>` and `|`) instead.
+
 For example, if `GenerateParagraphs` produces `[Paragraph]` and
 `GenerateAnnotations` produces `[Annotation]`, the following estimates
-12 combinations for a consumer that requires one `Paragraph` and one
-`Annotation`:
+12 combinations for a `product` consumer that requires one `Paragraph` and one
+`Annotation` (a `zip` consumer would be 3, and an error for unequal sizes):
 
 ```bash
 tect build system.tect -o architecture.json \
@@ -99,7 +113,7 @@ does not invent sizes or claim to execute component invocations.
 ### Guidance and CI
 
 Diagnostics for something missing or unfinished carry a stable code
-(`blocked`, `unreachable`, `runs-after-failure`, `unhandled-error`, `unused-symbol`, `loop`, `incomplete`, `no-main`)
+(`blocked`, `conflict`, `implicit-product`, `zip-size-mismatch`, `unreachable`, `runs-after-failure`, `unhandled-error`, `unused-symbol`, `loop`, `incomplete`, `no-main`)
 and a `help:` line saying what to add. `tect check --deny-warnings` also fails
 on warnings, for CI.
 

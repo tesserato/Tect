@@ -54,13 +54,21 @@ Input cardinality determines how a collection is bound:
   reference across the sibling logical invocations. The analyzer does not
   duplicate the ordinary artifact occurrence.
 
-For distinct collection dimensions of sizes n1, n2, ..., nk, the logical
-combination count is:
+How several collection dimensions combine is stated on the function signature
+with a mode keyword after the name:
 
-    N = n1 * n2 * ... * nk
+- `product` (the default when nothing is written, with a warning): every
+  combination of members. For sizes n1, n2, ..., nk the count is
+  N = n1 * n2 * ... * nk. Members are reused across applications.
+- `zip`: members are paired by position, so every dimension must have the same
+  size n and the count is n. Known unequal sizes are an error.
 
 An empty dimension yields zero combinations. Zero expansion dimensions yield
-one ordinary logical invocation.
+one ordinary logical invocation. A single expanding dimension needs no mode.
+
+Reusing a member across applications is a deliberate departure from
+consume-once, so it must be visible: `product` says so, and an unwritten mode
+over two or more dimensions is reported as `implicit-product`.
 
 ### Repeated requirements
 
@@ -121,8 +129,10 @@ producer application occurred.
 
 ## 6. Fan-out, repetition, and nesting
 
-Each consumer is analyzed independently. Sharing a collection across
-consumers does not consume or mutate its membership.
+A collection's members are consumed like any other variable: two different
+functions expanding over, or taking, the same collection compete for it and the
+checker reports a conflict. One function applied once per member does not
+conflict with itself.
 
 A later logical application of a producer creates a distinct collection
 instance. It does not retroactively enlarge an earlier collection.

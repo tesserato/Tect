@@ -26,8 +26,16 @@ An explicit branch next constrains the analyzed continuation to its target.
 It does not erase the static data-dependency relation between the branch's
 outputs and other functions.
 
-When next is absent, eligible inferred successors are explored as
-alternatives. Absence of next alone does not mean termination.
+When next is absent, eligible inferred successors are explored. Absence of
+next alone does not mean termination.
+
+A variable or error is consumed once. If two different eligible successors of
+one pool both need the same non-constant artifact and the pool holds too few
+occurrences for both, the design has a conflict and the checker reports an
+error. A choice between continuations is written as alternative output
+branches of the producer, not as two consumers of one token. Constants are
+never consumed, and a branch with an explicit next is a deliberate choice, so
+neither conflicts.
 
 ## 3. Abstract occurrence pool
 
