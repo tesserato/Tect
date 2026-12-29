@@ -82,4 +82,18 @@ theorem matching_order_can_change_collection_expansion :
     requiredCell, unitaryOccurrence, collectionOccurrence,
     consumeMatched, artifactKind?, Program.findArtifact]
 
+
+/--
+Collapsing two distinct occurrence IDs into one can turn a successful
+repeated-input match into a failure. Injectivity is therefore essential in
+the runtime-ID renaming theorem.
+-/
+theorem collapsing_distinct_occurrence_ids_blocks_repeated_inputs :
+    matchInputs multiplicityProgram [requiredCell, requiredCell]
+      ([firstCell, secondCell].map
+        (fun token => { token with id := 40 })) [] = none := by
+  simp [matchInputs, multiplicityProgram, multiplicityArtifact,
+    requiredCell, firstCell, secondCell, consumeMatched, artifactKind?,
+    Program.findArtifact]
+
 end Tect.Universality
