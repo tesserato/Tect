@@ -163,11 +163,9 @@ theorem rebaseAlpha_alphaInstantiateAt
       · simp [alphaInstantiateAt, rebaseAlpha, below]
       · by_cases equal : index = localDepth
         · subst index
-          simp only [alphaInstantiateAt, if_pos (by omega : ¬ localDepth < localDepth),
-            if_pos rfl]
-          simpa using
-            (rebaseAlpha_alphaShift environment baseDepth localDepth 0
-              replacement (by omega))
+          simp [alphaInstantiateAt, rebaseAlpha]
+          exact rebaseAlpha_alphaShift environment baseDepth localDepth 0
+            replacement (by omega)
         · have above : localDepth < index := by omega
           simp [alphaInstantiateAt, rebaseAlpha, below, equal, above]
           omega
@@ -253,7 +251,7 @@ theorem alphaInstantiateAt_preserves_scoped
         omega
       · by_cases equal : index = localDepth
         · subst index
-          simp only [alphaInstantiateAt, if_pos rfl]
+          simp [alphaInstantiateAt]
           exact alphaShift_preserves_scoped 0 localDepth baseDepth replacement
             (by omega) replacementScoped
         · have above : localDepth < index := by omega
@@ -331,13 +329,14 @@ theorem alphaNormalize_singleton
 
 /--
 Instantiating a binder after binding its name in a normalized term agrees
-with substitution of that free name. This is valid for closed de Bruijn
-replacements, including replacements with arbitrary free variable names.
+with substitution of that free name. The term must be scoped at its current
+local depth so no unrelated outer index is eliminated.
 -/
 theorem alphaInstantiateAt_bindFree
     (name : Nat) (replacement term : AlphaTerm)
     (replacementScoped : AlphaTermScoped 0 replacement)
-    (localDepth : Nat) :
+    (localDepth : Nat)
+    (termScoped : AlphaTermScoped localDepth term) :
     alphaInstantiateAt 0 replacement localDepth
         (alphaBindFree name localDepth term) =
       alphaSubstitute name replacement term := by
@@ -346,7 +345,9 @@ theorem alphaInstantiateAt_bindFree
     alphaShift_above_depth 0 depth replacement replacementScoped
   induction term generalizing localDepth with
   | bound index =>
-      simp [alphaBindFree, alphaInstantiateAt, alphaSubstitute]
+      have indexBound : index < localDepth := by
+        simpa [AlphaTermScoped] using termScoped
+      simp [alphaBindFree, alphaInstantiateAt, alphaSubstitute, indexBound]
   | free candidate =>
       by_cases matches : candidate = name
       · simp [alphaBindFree, alphaInstantiateAt, alphaSubstitute,
@@ -355,13 +356,16 @@ theorem alphaInstantiateAt_bindFree
   | lam body inductionHypothesis =>
       simp only [alphaBindFree, alphaInstantiateAt, alphaSubstitute]
       exact congrArg AlphaTerm.lam
-        (inductionHypothesis (localDepth + 1))
+        (inductionHypothesis (localDepth + 1) (by
+          simpa [AlphaTermScoped] using termScoped))
   | app function argument functionHypothesis argumentHypothesis =>
       simp only [alphaBindFree, alphaInstantiateAt, alphaSubstitute]
       exact
         congrArg₂ AlphaTerm.app
-          (functionHypothesis localDepth)
-          (argumentHypothesis localDepth)
+          (functionHypothesis localDepth (by
+            simpa [AlphaTermScoped] using termScoped.1))
+          (argumentHypothesis localDepth (by
+            simpa [AlphaTermScoped] using termScoped.2))
 
 /--
 Capture-avoiding named substitution corresponds exactly to de Bruijn
@@ -380,13 +384,14 @@ theorem alphaNormalize_substitute_is_instantiate
   exact alphaInstantiateAt_bindFree name
     (alphaNormalize [] replacement) (alphaNormalize [] term)
     (alphaNormalize_scoped [] replacement) 0
+    (alphaNormalize_scoped [] term)
 
 /--
 Environment-parametric substitution correspondence. The outer environment
 is retained by shifting inserted terms and decrementing indices beyond the
 eliminated binder.
 -/
-theorem alphaNormalize_substitute_under_environment
+theorem alphaNormalize_substitute_under_environment_deBruijn
     (name : Nat) (replacement term : LambdaTerm)
     (environment : List Nat) :
     alphaNormalize environment (substitute name replacement term) =
