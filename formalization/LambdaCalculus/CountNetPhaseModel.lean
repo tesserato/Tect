@@ -226,4 +226,226 @@ theorem programCountNetArc_endpoints_in_phase_universe
     exact List.mem_flatMap.mpr
       ⟨arc, member, by simp⟩
 
+/-- Every statically listed function/branch pair has its invocation arc in the catalogue. -/
+theorem functionBranchCountNetArc_mem_catalog
+    (program : Program) (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (branch : OutputBranch)
+    (branchMember : branch ∈ functionOutputBranches function) :
+    functionBranchCountNetArc program function branch ∈
+      programCountNetArcCatalog program := by
+  unfold programCountNetArcCatalog
+  apply List.mem_flatMap.mpr
+  refine ⟨function, functionMember, ?_⟩
+  apply List.mem_append.mpr
+  left
+  apply List.mem_map.mpr
+  exact ⟨branch, branchMember, rfl⟩
+
+/-- Every explicit branch jump has its zero-effect arc in the catalogue. -/
+theorem explicitDispatchCountNetArc_mem_catalog
+    (program : Program) (producer : FunctionDefinition)
+    (producerMember : producer ∈ program.functions)
+    (branch : OutputBranch)
+    (branchMember : branch ∈ functionOutputBranches producer)
+    (target : FunctionId) (nextTarget : branch.next = some target) :
+    explicitDispatchCountNetArc branch target ∈
+      programCountNetArcCatalog program := by
+  unfold programCountNetArcCatalog
+  apply List.mem_flatMap.mpr
+  refine ⟨producer, producerMember, ?_⟩
+  apply List.mem_append.mpr
+  right
+  apply List.mem_flatMap.mpr
+  refine ⟨branch, branchMember, ?_⟩
+  apply List.mem_append.mpr
+  left
+  simp [explicitDispatchCountNetArcs, nextTarget]
+
+/-- Every inferred candidate has its read-only dispatch arc in the catalogue. -/
+theorem inferredDispatchCountNetArc_mem_catalog
+    (program : Program) (producer : FunctionDefinition)
+    (producerMember : producer ∈ program.functions)
+    (branch : OutputBranch)
+    (branchMember : branch ∈ functionOutputBranches producer)
+    (noExplicitTarget : branch.next = none)
+    (candidate : FunctionDefinition)
+    (candidateMember : candidate ∈ program.functions) :
+    inferredDispatchCountNetArc program branch candidate ∈
+      programCountNetArcCatalog program := by
+  unfold programCountNetArcCatalog
+  apply List.mem_flatMap.mpr
+  refine ⟨producer, producerMember, ?_⟩
+  apply List.mem_append.mpr
+  right
+  apply List.mem_flatMap.mpr
+  refine ⟨branch, branchMember, ?_⟩
+  apply List.mem_append.mpr
+  right
+  simp [inferredDispatchCountNetArcs, noExplicitTarget]
+  exact List.mem_map.mpr ⟨candidate, candidateMember, rfl⟩
+
+/--
+A function invocation step in the phase-expanded model is enabled exactly
+when Tect's count matcher accepts the function contract.
+-/
+theorem countNet_invoke_step
+    (program : Program) (function : FunctionDefinition)
+    (functionMember : function ∈ program.functions)
+    (branch : OutputBranch)
+    (branchMember : branch ∈ functionOutputBranches function)
+    (supply : ArtifactSupplyVector)
+    (eligible : countCanExecute program supply function = true) :
+    CountNetStep program
+      { phase := .invoke function.id, supply := supply }
+      (CountNetArc.fire
+        (functionBranchCountNetArc program function branch) supply) := by
+  apply CountNetStep.fire
+    (functionBranchCountNetArc_mem_catalog
+      program function functionMember branch branchMember)
+  exact (functionBranchCountNetArc_enabled_iff
+    program function branch supply).mpr eligible
+
+/--
+An explicit next target gives an unconditional zero-effect dispatch step.
+-/
+theorem countNet_explicit_dispatch_step
+    (program : Program) (producer : FunctionDefinition)
+    (producerMember : producer ∈ program.functions)
+    (branch : OutputBranch)
+    (branchMember : branch ∈ functionOutputBranches producer)
+    (target : FunctionId) (nextTarget : branch.next = some target)
+    (supply : ArtifactSupplyVector) :
+    CountNetStep program
+      { phase := .dispatch branch, supply := supply }
+      (CountNetArc.fire
+        (explicitDispatchCountNetArc branch target) supply) := by
+  apply CountNetStep.fire
+    (explicitDispatchCountNetArc_mem_catalog
+      program producer producerMember branch branchMember target nextTarget)
+  simp [CountNetArc.Enabled, explicitDispatchCountNetArc,
+    ArtifactCountTransition.Enabled]
+
+/--
+An inferred dispatch step exists exactly for a statically dependent candidate
+whose positive artifact contract is enabled by the current marking.
+-/
+theorem countNet_inferred_dispatch_step
+    (program : Program) (producer : FunctionDefinition)
+    (producerMember : producer ∈ program.functions)
+    (branch : OutputBranch)
+    (branchMember : branch ∈ functionOutputBranches producer)
+    (noExplicitTarget : branch.next = none)
+    (candidate : FunctionDefinition)
+    (candidateMember : candidate ∈ program.functions)
+    (supply : ArtifactSupplyVector)
+    (dependency : hasDataDependency branch candidate = true)
+    (eligible : countCanExecute program supply candidate = true) :
+    CountNetStep program
+      { phase := .dispatch branch, supply := supply }
+      (CountNetArc.fire
+        (inferredDispatchCountNetArc program branch candidate) supply) := by
+  apply CountNetStep.fire
+    (inferredDispatchCountNetArc_mem_catalog
+      program producer producerMember branch branchMember
+      noExplicitTarget candidate candidateMember)
+  exact (inferredDispatchCountNetArc_enabled_iff
+    program branch candidate supply).mpr ⟨dependency, eligible⟩
+
+/--
+The ready controls chosen by inferred continuation are exactly the targets
+of enabled read-only dispatch arcs from the matching static branch.
+-/
+theorem countContinue_ready_iff_enabled_dispatch_arc
+    (program : Program) (branch : OutputBranch)
+    (supply : ArtifactSupplyVector) (noExplicitTarget : branch.next = none)
+    (functionId : FunctionId) :
+    ControlState.ready functionId ∈
+        countContinueFromBranch program supply branch ↔
+      ∃ candidate, candidate ∈ program.functions ∧
+        candidate.id = functionId ∧
+        (inferredDispatchCountNetArc program branch candidate).Enabled supply := by
+  let destinations := program.functions.filter (fun candidate =>
+    hasDataDependency branch candidate &&
+      countCanExecute program supply candidate)
+  constructor
+  · intro readyMember
+    have destinationsNonempty : destinations ≠ [] := by
+      intro empty
+      simp [countContinueFromBranch, noExplicitTarget,
+        destinations, empty] at readyMember
+    have mappedMember :
+        ControlState.ready functionId ∈
+          destinations.map (fun candidate =>
+            ControlState.ready candidate.id) := by
+      simpa [countContinueFromBranch, noExplicitTarget,
+        destinations, destinationsNonempty] using readyMember
+    rcases List.mem_map.mp mappedMember with
+      ⟨candidate, candidateMember, controlEquality⟩
+    have filtered := List.mem_filter.mp candidateMember
+    have predicates := Bool.and_eq_true.mp filtered.2
+    have candidateEnabled :=
+      (inferredDispatchCountNetArc_enabled_iff
+        program branch candidate supply).mpr predicates
+    have idEquality : candidate.id = functionId := by
+      injection controlEquality
+    exact ⟨candidate, filtered.1, idEquality, candidateEnabled⟩
+  · rintro ⟨candidate, candidateMember, idEquality, arcEnabled⟩
+    have predicates :=
+      (inferredDispatchCountNetArc_enabled_iff
+        program branch candidate supply).mp arcEnabled
+    have candidateFiltered :
+        candidate ∈ destinations := by
+      apply List.mem_filter.mpr
+      refine ⟨candidateMember, ?_⟩
+      simp [destinations, predicates.1, predicates.2]
+    have destinationsNonempty : destinations ≠ [] :=
+      List.ne_nil_of_mem candidateFiltered
+    have mappedMember :
+        ControlState.ready functionId ∈
+          destinations.map (fun candidate =>
+            ControlState.ready candidate.id) := by
+      apply List.mem_map.mpr
+      exact ⟨candidate, candidateFiltered, by simp [idEquality]⟩
+    simpa [countContinueFromBranch, noExplicitTarget,
+      destinations, destinationsNonempty] using mappedMember
+
+/--
+Tect's completed fallback is selected exactly when every inferred dispatch
+read-arc is disabled. Completion therefore records a dispatch deadlock; it
+does not fire a zero-test transition that can continue computation.
+-/
+theorem countContinue_completed_iff_no_enabled_dispatch_arc
+    (program : Program) (branch : OutputBranch)
+    (supply : ArtifactSupplyVector) (noExplicitTarget : branch.next = none) :
+    ControlState.completed ∈
+        countContinueFromBranch program supply branch ↔
+      ∀ candidate, candidate ∈ program.functions →
+        ¬ (inferredDispatchCountNetArc program branch candidate).Enabled
+          supply := by
+  rw [countContinue_completed_iff_no_eligible_destination
+    program supply branch noExplicitTarget]
+  constructor
+  · intro empty candidate candidateMember arcEnabled
+    have predicates :=
+      (inferredDispatchCountNetArc_enabled_iff
+        program branch candidate supply).mp arcEnabled
+    have filteredMember :
+        candidate ∈ program.functions.filter (fun candidate =>
+          hasDataDependency branch candidate &&
+            countCanExecute program supply candidate) :=
+      List.mem_filter.mpr ⟨candidateMember, by
+        simp [predicates.1, predicates.2]⟩
+    simpa using List.not_mem_nil (by
+      simpa [empty] using filteredMember)
+  · intro noArc
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro candidate filteredMember
+    have filtered := List.mem_filter.mp filteredMember
+    have predicates := Bool.and_eq_true.mp filtered.2
+    have arcEnabled :=
+      (inferredDispatchCountNetArc_enabled_iff
+        program branch candidate supply).mpr predicates
+    exact noArc candidate filtered.1 arcEnabled
+
 end Tect.Universality
