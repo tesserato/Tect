@@ -6,6 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use num_bigint::BigUint;
+
 /// An opaque collection-size variable.
 pub type Symbol = u32;
 
@@ -14,7 +16,7 @@ pub type Symbol = u32;
 pub enum EvalError {
     /// A symbol has no supplied size.
     UnknownSize,
-    /// The value exceeds the supported integer range.
+    /// The exact value does not fit in 128 bits.
     Overflow,
 }
 
@@ -76,26 +78,24 @@ impl Monomial {
 
 /// A sum of monomials with positive integer coefficients. Zero is the empty sum.
 ///
-/// Coefficients saturate at `u64::MAX` instead of wrapping. A saturated coefficient is
-/// no longer a bound, so [`Polynomial::evaluate`] refuses it (`Overflow`); the growth
-/// rate ([`Polynomial::big_o`]) ignores coefficients and stays correct.
+/// Coefficients are exact (arbitrary precision), so no operation saturates or wraps.
+/// [`Polynomial::evaluate`] reports `Overflow` only when the exact value exceeds 128 bits.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Polynomial(BTreeMap<Monomial, u64>);
+pub struct Polynomial(BTreeMap<Monomial, BigUint>);
 
 impl Polynomial {
     pub fn one() -> Self {
-        Self(BTreeMap::from([(Monomial::default(), 1)]))
+        Self(BTreeMap::from([(Monomial::default(), BigUint::from(1u8))]))
     }
 
     pub fn symbol(symbol: Symbol) -> Self {
-        Self(BTreeMap::from([(Monomial::symbol(symbol), 1)]))
+        Self(BTreeMap::from([(Monomial::symbol(symbol), BigUint::from(1u8))]))
     }
 
     pub fn add(&self, other: &Self) -> Self {
         let mut sum = self.0.clone();
         for (monomial, coefficient) in &other.0 {
-            let entry = sum.entry(monomial.clone()).or_insert(0u64);
-            *entry = entry.saturating_add(*coefficient);
+            *sum.entry(monomial.clone()).or_default() += coefficient;
         }
         Self(sum)
     }
@@ -104,8 +104,10 @@ impl Polynomial {
     pub fn max(&self, other: &Self) -> Self {
         let mut bound = self.0.clone();
         for (monomial, coefficient) in &other.0 {
-            let entry = bound.entry(monomial.clone()).or_insert(0u64);
-            *entry = (*entry).max(*coefficient);
+            let entry = bound.entry(monomial.clone()).or_default();
+            if *coefficient > *entry {
+                entry.clone_from(coefficient);
+            }
         }
         Self(bound)
     }
@@ -127,8 +129,7 @@ impl Polynomial {
         let mut product = BTreeMap::new();
         for (left, left_coefficient) in &self.0 {
             for (right, right_coefficient) in &other.0 {
-                let entry = product.entry(left.mul(right)).or_insert(0u64);
-                *entry = entry.saturating_add(left_coefficient.saturating_mul(*right_coefficient));
+                *product.entry(left.mul(right)).or_default() += left_coefficient * right_coefficient;
             }
         }
         Self(product)
@@ -138,12 +139,12 @@ impl Polynomial {
     pub fn evaluate(&self, sizes: &HashMap<Symbol, usize>) -> Result<u128, EvalError> {
         let mut total = 0u128;
         for (monomial, coefficient) in &self.0 {
-            if *coefficient == u64::MAX {
-                return Err(EvalError::Overflow);
+            let size = monomial.evaluate(sizes)?;
+            if size == 0 {
+                continue;
             }
-            let term = monomial.evaluate(sizes)?
-                .checked_mul(u128::from(*coefficient))
-                .ok_or(EvalError::Overflow)?;
+            let coefficient = u128::try_from(coefficient).map_err(|_| EvalError::Overflow)?;
+            let term = size.checked_mul(coefficient).ok_or(EvalError::Overflow)?;
             total = total.checked_add(term).ok_or(EvalError::Overflow)?;
         }
         Ok(total)
@@ -375,12 +376,17 @@ mod tests {
     }
 
     #[test]
-    fn a_saturated_coefficient_is_refused_but_the_growth_is_kept() {
-        let huge = Polynomial(BTreeMap::from([(Monomial::symbol(N), u64::MAX)]));
+    fn coefficients_are_exact_beyond_machine_integers() {
+        let huge = Polynomial(BTreeMap::from([(Monomial::symbol(N), BigUint::from(u64::MAX))]));
         let doubled = huge.add(&huge);
-        assert_eq!(doubled.evaluate(&sizes(&[(N, 1)])), Err(EvalError::Overflow));
-        assert_eq!(doubled.mul(&huge).evaluate(&sizes(&[(N, 0)])), Err(EvalError::Overflow));
-        assert_eq!(doubled.big_o(), Polynomial::symbol(N).big_o());
+        assert_eq!(doubled.evaluate(&sizes(&[(N, 1)])), Ok(2 * u128::from(u64::MAX)));
+        // The product has coefficient 2 * MAX^2 (129 bits): exact, so a zero size still gives 0,
+        // and any other size is refused instead of wrapping.
+        let product = doubled.mul(&huge);
+        assert_eq!(product.evaluate(&sizes(&[(N, 0)])), Ok(0));
+        assert_eq!(product.evaluate(&sizes(&[(N, 1)])), Err(EvalError::Overflow));
+        let past = product.mul(&huge);
+        assert_eq!(past.big_o(), poly(&[N, N, N]).big_o());
     }
 
     #[test]
