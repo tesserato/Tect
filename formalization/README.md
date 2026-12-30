@@ -42,6 +42,8 @@ compile was removed; it is in the git history before the commit that removed it.
   that the number of combinations is the size polynomial.
 - `Tect/Properties/CostBound.lean`: the cost recursion and the proof that
   it bounds every execution.
+- `Tect/Refinement/Combine.lean`: mirror of `server/src/combine.rs` (`count`, `at`, `prune`,
+  `symbolic`) with correctness proofs and the Rust test vectors as `decide` examples.
 - `Tect.lean`: public import entry point for the core formalization and both
   research tracks.
 

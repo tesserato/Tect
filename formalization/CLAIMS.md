@@ -11,6 +11,7 @@ Semantics: the graph-execution line (a `main` entry point, continuations inferre
 | Matching, production, branching and bounded execution have the properties listed in the core layout | `Tect/Properties/Execution.lean` |
 | Cost recursion: with `cost f = apps f + max over branches of (sum of successors' costs)`, no execution applies more functions than `cost entry`. Alternatives take the maximum, functions after one branch add | `Tect/Properties/CostBound.lean` |
 | Expansion counts: for `*`, `~`, grouped `(A ~ B) * C` and nested expansion, the number of enumerated combinations equals the size polynomial (zip needs equal sizes); the product case is the existing Cartesian count | `Tect/Semantics/ExpansionCount.lean` |
+| `combine.rs` is correct: `count` equals the number of enumerated combinations, `at` returns exactly the combination at each index (mixed-radix decoding, last operand fastest), `prune` keeps exactly the expanding inputs in order, `symbolic` evaluates to `count`. Overflow of `usize` is not modelled; a zip must have at least one operand | `Tect/Refinement/Combine.lean` |
 | A two-counter machine and its abstract graph encoding agree step by step and for finite fuel | `TuringMachine/CounterMachineEncoding.lean` |
 | For an extended semantics with absence guards, a two-counter machine compiles to a guarded architecture with exact step correspondence | `ComputationalUniversality/CounterMachineCompilation.lean` |
 

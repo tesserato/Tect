@@ -147,6 +147,8 @@ pub fn normalize(items: &[ExpansionExpr], expanding: &BTreeSet<usize>) -> Option
 
 #[cfg(test)]
 mod tests {
+    // The vectors below are mirrored as `decide` examples, and the functions proved correct,
+    // in `formalization/Tect/Refinement/Combine.lean`. Keep the two in step.
     use super::ExpansionExpr::{Input, Product, Zip};
     use super::*;
 

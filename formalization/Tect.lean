@@ -5,6 +5,7 @@ import Tect.Semantics.Execution
 import Tect.Properties.Execution
 import Tect.Properties.CostBound
 import Tect.Refinement.RustEngine
+import Tect.Refinement.Combine
 import TuringMachine.CounterMachine
 import TuringMachine.CounterMachineEncoding
 import ComputationalUniversality.GuardedTransitions
