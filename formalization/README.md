@@ -40,6 +40,8 @@ compile was removed; it is in the git history before the commit that removed it.
   still-limited single-input matcher bridge.
 - `Tect/Semantics/ExpansionCount.lean`: `*` / `~` input expressions and the proof
   that the number of combinations is the size polynomial.
+- `Tect/Semantics/Consume.lean`: sequential consumption of occurrences and the proof that the
+  conflict check is sound and complete for it.
 - `Tect/Properties/CostBound.lean`: the cost recursion and the proof that
   it bounds every execution.
 - `Tect/Refinement/Combine.lean`: mirror of `server/src/combine.rs` (`count`, `at`, `prune`,

@@ -1,6 +1,7 @@
 import Tect.Core.Types
 import Tect.Semantics.Expansion
 import Tect.Semantics.ExpansionCount
+import Tect.Semantics.Consume
 import Tect.Semantics.Execution
 import Tect.Properties.Execution
 import Tect.Properties.CostBound
