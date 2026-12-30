@@ -13,10 +13,8 @@ is a finite two-counter Minsky machine. Its two counters are represented by
 the multiplicities of two artifact IDs; its finite instruction labels are
 represented by control locations.
 
-The development is constructive. The earlier lambda-calculus feasibility
-results record what the existing, unextended semantics cannot directly
-express; this track gives a positive universality theorem for an explicitly
-extended semantics, to show where that boundary lies.
+The development is constructive: it gives a positive universality theorem for
+an explicitly extended semantics, not for the current language.
 
 ## Minimal semantic extension
 
