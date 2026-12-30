@@ -1238,33 +1238,46 @@ impl Flow {
         let needed = |function: &Function, kind: u32| {
             function.consumes.iter().filter(|token| token.kind.uid() == kind).count()
         };
-        for (index, first) in successors.iter().enumerate() {
-            for second in &successors[index + 1..] {
-                for token in &first.consumes {
-                    let kind = token.kind.uid();
-                    if matches!(token.kind, Kind::Constant(_))
-                        || needed(second, kind) == 0
-                        || needed(first, kind) + needed(second, kind) <= available(kind)
-                        || !self.reported_conflicts.insert((first.uid, second.uid, kind))
-                    {
-                        continue;
-                    }
-                    self.diagnostics.push(function_diagnostic(
-                        structure,
-                        first.uid,
-                        format!(
-                            "Conflict: '{}' and '{}' both take '{}', which is consumed once.",
-                            first.name, second.name, token.kind.name()
-                        ),
-                        DiagnosticSeverity::ERROR,
-                    )
-                    .with_code(DiagnosticCode::Conflict)
-                    .with_help(format!(
-                        "Write the choice as alternative outputs (`> ...` and `| ...`) of the \
-                         function that produces '{}', or have it output '{}' twice.",
-                        token.kind.name(), token.kind.name()
-                    )));
+        // The successors fire in order, so a function clashes when the earlier ones took
+        // so much of a kind that too little is left for it (`Semantics/Consume.lean`).
+        let mut checked = HashSet::new();
+        for token in successors.iter().flat_map(|function| &function.consumes) {
+            let kind = token.kind.uid();
+            if matches!(token.kind, Kind::Constant(_)) || !checked.insert(kind) {
+                continue;
+            }
+            let mut taken = 0;
+            let mut first_consumer: Option<&Arc<Function>> = None;
+            for function in successors {
+                let need = needed(function, kind);
+                if need == 0 {
+                    continue;
                 }
+                match first_consumer {
+                    None => first_consumer = Some(function),
+                    Some(first) => {
+                        if taken + need > available(kind)
+                            && self.reported_conflicts.insert((first.uid, function.uid, kind))
+                        {
+                            self.diagnostics.push(function_diagnostic(
+                                structure,
+                                first.uid,
+                                format!(
+                                    "Conflict: '{}' and '{}' both take '{}', which is consumed once.",
+                                    first.name, function.name, token.kind.name()
+                                ),
+                                DiagnosticSeverity::ERROR,
+                            )
+                            .with_code(DiagnosticCode::Conflict)
+                            .with_help(format!(
+                                "Write the choice as alternative outputs (`> ...` and `| ...`) of the \
+                                 function that produces '{}', or have it output '{}' twice.",
+                                token.kind.name(), token.kind.name()
+                            )));
+                        }
+                    }
+                }
+                taken += need;
             }
         }
     }

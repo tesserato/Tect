@@ -339,6 +339,27 @@ function UseB Shared
 }
 
 #[test]
+fn three_consumers_of_two_tokens_conflict_although_every_pair_fits() {
+    let (workspace, flow) = simulate("three-for-two", "\
+variable Shared
+variable A
+variable B
+variable C
+function main
+    > Shared, Shared
+function UseA Shared
+    > A
+function UseB Shared
+    > B
+function UseC Shared
+    > C
+");
+    let found = conflicts(&workspace, &flow);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("'UseC'") && found[0].contains("'Shared'"), "{found:?}");
+}
+
+#[test]
 fn constants_and_explicit_next_never_conflict() {
     let (workspace, flow) = simulate("conflict-exempt", "\
 constant Config
