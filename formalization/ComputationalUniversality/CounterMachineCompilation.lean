@@ -6,6 +6,9 @@ namespace Tect.ComputationalUniversality
 open Tect
 open Tect.Universality
 
+/-- The counter-machine configuration, not the Tect execution one. -/
+abbrev Configuration := Tect.Universality.Configuration
+
 /--
 The two counters are represented by the multiplicities of two distinct
 artifact IDs. Other artifact IDs are left available for later extensions.
@@ -25,6 +28,16 @@ def encodeCounterConfiguration (state : Configuration) :
     GuardedConfiguration :=
   { control := state.pc
     marking := encodeCounterMarking state }
+
+/-- Close the remaining marking equalities pointwise. -/
+macro "marking_ext" : tactic =>
+  `(tactic|
+    (all_goals
+      funext artifact
+      rcases artifact with _ | _ | n <;>
+        simp_all [GuardedTransition.fire, artifactMultiplicity,
+          encodeCounterMarking, counterArtifact, writeCounter,
+          counterValue]))
 
 /-- Compile one counter-machine instruction into guarded Tect transitions. -/
 def encodeCounterInstruction (label : FunctionId) :
@@ -60,9 +73,11 @@ theorem encodeCounterInstruction_step_correct
           artifactMultiplicity, encodeCounterConfiguration,
           encodeCounterMarking, counterArtifact, step, jump,
           writeCounter, counterValue, labelMatches]
+      marking_ext
   | decrementOrJump counter zeroTarget positiveTarget =>
       by_cases isZero : counterValue state counter = 0
       · cases counter <;>
+          simp only [counterValue] at isZero <;>
           simp [encodeCounterInstruction, guardedSuccessors,
             GuardedTransition.enabled, guardsEnabled,
             ArtifactGuard.enabled, GuardedTransition.fire,
@@ -71,8 +86,10 @@ theorem encodeCounterInstruction_step_correct
             counterArtifact, zeroTestTransition,
             positiveDecrementTransition, step, jump,
             writeCounter, counterValue, labelMatches, isZero]
+        marking_ext
       · have isPositive : 0 < counterValue state counter := by omega
         cases counter <;>
+          simp only [counterValue] at isZero isPositive <;>
           simp [encodeCounterInstruction, guardedSuccessors,
             GuardedTransition.enabled, guardsEnabled,
             ArtifactGuard.enabled, GuardedTransition.fire,
@@ -81,7 +98,8 @@ theorem encodeCounterInstruction_step_correct
             counterArtifact, zeroTestTransition,
             positiveDecrementTransition, step, jump,
             writeCounter, counterValue, labelMatches,
-            isZero, isPositive]
+            isZero, isPositive, Nat.succ_le]
+        marking_ext
 
 
 /-- A finite instruction table with implicit halting outside its code. -/
@@ -107,6 +125,13 @@ def encodeFiniteCode (code : List (Nat × Instruction)) :
     List GuardedTransition :=
   code.flatMap (fun entry =>
     encodeCounterInstruction entry.1 entry.2)
+
+/-- Compiling a nonempty table compiles its head, then its tail. -/
+theorem encodeFiniteCode_cons (entry : Nat × Instruction)
+    (rest : List (Nat × Instruction)) :
+    encodeFiniteCode (entry :: rest) =
+      encodeCounterInstruction entry.1 entry.2 ++ encodeFiniteCode rest := by
+  simp [encodeFiniteCode]
 
 /-- The finite machine's static guarded-transition architecture. -/
 def encodeFiniteCounterMachine (machine : FiniteCounterMachine) :
@@ -182,8 +207,10 @@ private theorem guardedSuccessors_nil_of_sources_away
       have headNotEqual :
           (transition.source == configuration.control) = false := by
         simp [headAway]
-      simp [guardedSuccessors, headNotEqual,
-        inductionHypothesis restAway]
+      have restNil := inductionHypothesis restAway
+      simp only [guardedSuccessors, List.filterMap_cons, headNotEqual,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte] at restNil ⊢
+      exact restNil
 
 /-- Every transition compiled from an instruction has its declared source. -/
 private theorem encoded_instruction_sources_away
@@ -195,7 +222,7 @@ private theorem encoded_instruction_sources_away
   intro transition member sourceMatches
   have sourceEq :=
     encodeCounterInstruction_source label instruction transition member
-  exact labelMismatch (sourceEq.trans sourceMatches)
+  exact labelMismatch (sourceEq.symm.trans sourceMatches)
 
 /-- No transition in a later code suffix can jump backward to its prefix label. -/
 private theorem encoded_suffix_sources_away
@@ -251,7 +278,7 @@ theorem encodeFiniteCode_step_correct
         have restAway :=
           encoded_suffix_sources_away entry.1 rest
             (encodeCounterConfiguration state) headMatches headNotRest
-        rw [encodeFiniteCode, List.flatMap_cons,
+        rw [encodeFiniteCode_cons,
           guardedSuccessors_append,
           headStep,
           guardedSuccessors_nil_of_sources_away
@@ -267,7 +294,7 @@ theorem encodeFiniteCode_step_correct
           encoded_instruction_sources_away
             entry.1 entry.2 (encodeCounterConfiguration state)
             labelMatches
-        rw [encodeFiniteCode, List.flatMap_cons,
+        rw [encodeFiniteCode_cons,
           guardedSuccessors_append,
           guardedSuccessors_nil_of_sources_away
             (encodeCounterInstruction entry.1 entry.2)
@@ -289,14 +316,27 @@ theorem finiteMachineStep_eq_step
       step (finiteMachineView machine) state := by
   unfold finiteMachineStep finiteMachineView
   cases lookup : lookupFiniteInstruction machine.code state.pc <;>
-    simp [lookup]
+    simp [step, lookup]
+
+/-- The finite machine compiler preserves all one-step outcomes. -/
+theorem finiteCounterMachine_step_correct
+    (machine : FiniteCounterMachine) (state : Configuration) :
+    guardedSuccessors (encodeFiniteCounterMachine machine)
+        (encodeCounterConfiguration state) =
+      match finiteMachineStep machine state with
+      | none => []
+      | some next => [encodeCounterConfiguration next] := by
+  have encoded :=
+    encodeFiniteCode_step_correct machine.code machine.labelsUnique state
+  simp only [encodeFiniteCounterMachine, finiteMachineStep]
+  rw [encoded]
+  cases lookupFiniteInstruction machine.code state.pc <;> rfl
 
 /-- Result of bounded execution of a guarded architecture. -/
 inductive GuardedRunResult where
   | halted (state : GuardedConfiguration)
   | fuelExhausted (state : GuardedConfiguration)
   | branching (state : GuardedConfiguration)
-  deriving Repr
 
 /--
 Run a guarded architecture for at most the supplied fuel. A branching result
@@ -348,17 +388,6 @@ theorem runGuardedArchitectureFuel_correct
             finiteCounterMachine_step_correct, finiteStep,
             runFuel, stepSome, inductionHypothesis]
 
-/-- The finite machine compiler preserves all one-step outcomes. -/
-theorem finiteCounterMachine_step_correct
-    (machine : FiniteCounterMachine) (state : Configuration) :
-    guardedSuccessors (encodeFiniteCounterMachine machine)
-        (encodeCounterConfiguration state) =
-      match finiteMachineStep machine state with
-      | none => []
-      | some next => [encodeCounterConfiguration next] := by
-  simpa [encodeFiniteCounterMachine, finiteMachineStep] using
-    encodeFiniteCode_step_correct machine.code machine.labelsUnique state
-
 /--
 Interpreting the instruction selected by a finite table is exactly one
 guarded-transition step. This theorem isolates the finite dispatch operation
@@ -380,8 +409,9 @@ theorem finiteArchitectureStep_correct
   | none =>
       simp [lookup]
   | some instruction =>
-      simp [lookup, encodeCounterInstruction_step_correct
-        state.pc instruction state rfl]
+      simp only [lookup]
+      exact encodeCounterInstruction_step_correct
+        state.pc instruction state rfl
 
 
 end Tect.ComputationalUniversality

@@ -38,7 +38,12 @@ def guardsEnabled (marking : ArtifactMarking)
 /-- Whether the marking contains enough occurrences for a multiset input. -/
 def resourcesAvailable (marking : ArtifactMarking)
     (consumes : List ArtifactId) : Prop :=
-  ∀ artifact, artifactMultiplicity consumes artifact ≤ marking artifact
+  ∀ artifact ∈ consumes, artifactMultiplicity consumes artifact ≤ marking artifact
+
+instance (marking : ArtifactMarking) (consumes : List ArtifactId) :
+    Decidable (resourcesAvailable marking consumes) := by
+  unfold resourcesAvailable
+  infer_instance
 
 /--
 A guarded transition has a finite control source and target, a conjunction of
@@ -113,7 +118,6 @@ theorem zero_and_positive_guards_are_exclusive
     ¬ ((ArtifactGuard.absent artifact).enabled marking = true ∧
        (ArtifactGuard.present artifact).enabled marking = true) := by
   simp [ArtifactGuard.enabled]
-  omega
 
 /-- Exactly one of the zero and positive guards holds for every marking. -/
 theorem zero_or_positive_guard_holds
@@ -147,7 +151,7 @@ theorem enabled_implies_resources_available
     resourcesAvailable marking transition.consumes := by
   have resources :
       decide (resourcesAvailable marking transition.consumes) = true := by
-    exact (Bool.and_eq_true.mp enabled).2
+    exact (Bool.and_eq_true _ _ |>.mp enabled).2
   exact of_decide_eq_true resources
 
 /-- A successful transition never creates a negative artifact multiplicity. -/
@@ -180,5 +184,6 @@ theorem conditional_decrement_branch_choice
     simp [positiveDecrementTransition, GuardedTransition.enabled,
       guardsEnabled, ArtifactGuard.enabled, positive,
       resourcesAvailable, artifactMultiplicity]
+    omega
 
 end Tect.ComputationalUniversality

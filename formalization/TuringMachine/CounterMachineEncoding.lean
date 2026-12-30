@@ -117,10 +117,10 @@ theorem encoded_step_correct
       by_cases isZero : counterValue state counter = 0
       · simp [encodedStep, encodeMachine, encodeInstruction,
           encodedSuccessors, instruction, step, branchEnabled,
-          applyCounterEffect, isZero, jump, counterValue, writeCounter]
+          applyCounterEffect, isZero, jump, writeCounter]
       · simp [encodedStep, encodeMachine, encodeInstruction,
           encodedSuccessors, instruction, step, branchEnabled,
-          applyCounterEffect, isZero, jump, counterValue, writeCounter]
+          applyCounterEffect, isZero, jump, writeCounter]
 
 /--
 Evaluate an encoded architecture for a finite number of transitions.
