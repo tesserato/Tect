@@ -42,6 +42,8 @@ compile was removed; it is in the git history before the commit that removed it.
   that the number of combinations is the size polynomial.
 - `Tect/Semantics/Consume.lean`: sequential consumption of occurrences and the proof that the
   conflict check is sound and complete for it.
+- `Tect/Properties/CostGrowth.lean`: cost polynomials, monotonicity in the sizes and the proof
+  that the big-O report is a sound growth bound.
 - `Tect/Properties/CostBound.lean`: the cost recursion and the proof that
   it bounds every execution.
 - `Tect/Refinement/Combine.lean`: mirror of `server/src/combine.rs` (`count`, `at`, `prune`,

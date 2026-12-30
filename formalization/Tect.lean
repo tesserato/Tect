@@ -5,6 +5,7 @@ import Tect.Semantics.Consume
 import Tect.Semantics.Execution
 import Tect.Properties.Execution
 import Tect.Properties.CostBound
+import Tect.Properties.CostGrowth
 import Tect.Refinement.RustEngine
 import Tect.Refinement.Combine
 import TuringMachine.CounterMachine
