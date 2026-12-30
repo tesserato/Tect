@@ -151,7 +151,7 @@ produced by an expanded function sets the size of the next expansion. A loop
 that can be reached has no bound and is reported with the functions in it. The
 unit is function applications, not running time, because the analyzer cannot see
 inside a component. The same data is in the `cost` field of the JSON export.
-Like any big-O bound, it assumes every collection has at least one member.
+An empty collection is read as having one member, so the bound also holds when a collection is empty.
 
 ### Linking code
 

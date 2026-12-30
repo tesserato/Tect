@@ -153,9 +153,8 @@ impl Polynomial {
 
 /// The leading terms of a polynomial, ordered from the fastest-growing.
 ///
-/// A growth bound in the usual sense: it holds when every size is at least 1. A size of 0
-/// can make the dropped constant terms matter (a program that applies one function and
-/// then `n` more is `O(n)`, yet does 1 application when `n` is 0).
+/// A growth bound: the cost at any sizes is at most a constant times these terms evaluated
+/// with every empty collection read as having one member (`Properties/CostGrowth.lean`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BigO(Vec<Monomial>);
 
