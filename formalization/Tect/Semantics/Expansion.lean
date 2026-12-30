@@ -141,6 +141,15 @@ def invocationsFor (startId : LogicalInvocationId) (function : FunctionId)
     startId (cartesianProduct (collectionInputs.map
       (fun input => input.collection.members)))
 
+/-- Summing a constant over a list multiplies it by the length. -/
+theorem sum_map_const {α : Type} (items : List α) (value : Nat) :
+    (items.map fun _ => value).sum = items.length * value := by
+  induction items with
+  | nil => simp
+  | cons _ rest hypothesis =>
+      simp only [List.map_cons, List.sum_cons, List.length_cons, hypothesis]
+      rw [Nat.succ_mul]; omega
+
 /-- Number of combinations in a Cartesian expansion. -/
 def cartesianExpansionCount : List Nat → Nat
   | [] => 1
@@ -153,7 +162,8 @@ theorem cartesianIndices_length (sizes : List Nat) :
   induction sizes with
   | nil => rfl
   | cons size rest inductionHypothesis =>
-      simp [cartesianIndices, cartesianExpansionCount, inductionHypothesis]
+      simp [cartesianIndices, cartesianExpansionCount, inductionHypothesis,
+        sum_map_const]
 
 /-- The materialized Cartesian product has the product of its dimension sizes. -/
 theorem cartesianProduct_length {α : Type} (dimensions : List (List α)) :
@@ -162,10 +172,8 @@ theorem cartesianProduct_length {α : Type} (dimensions : List (List α)) :
   induction dimensions with
   | nil => rfl
   | cons dimension rest inductionHypothesis =>
-      induction dimension with
-      | nil => simp [cartesianProduct, cartesianExpansionCount]
-      | cons member tail tailHypothesis =>
-          simp [cartesianProduct, cartesianExpansionCount, tailHypothesis, inductionHypothesis]
+      simp [cartesianProduct, cartesianExpansionCount, inductionHypothesis,
+        sum_map_const]
 
 /-- Building logical records preserves the number of supplied combinations. -/
 theorem buildInvocations_length
@@ -193,7 +201,8 @@ theorem invocationsFor_length
     (invocationsFor startId function ordinaryInputs collectionInputs group valid).length =
       cartesianExpansionCount
         (collectionInputs.map (fun input => input.collection.members.length)) := by
-  simp [invocationsFor, buildInvocations_length, cartesianProduct_length]
+  simp [invocationsFor, buildInvocations_length, cartesianProduct_length,
+    Function.comp_def]
 
 /-- No dimensions denotes one ordinary logical application. -/
 theorem cartesianExpansionCount_no_dimensions :
@@ -208,7 +217,8 @@ theorem cartesianExpansionCount_zero_dimension
   | nil =>
       simp [cartesianExpansionCount]
   | cons size rest inductionHypothesis =>
-      simp [cartesianExpansionCount, inductionHypothesis]
+      simp only [List.cons_append, cartesianExpansionCount] at inductionHypothesis ⊢
+      rw [inductionHypothesis, Nat.mul_zero]
 
 /-- Three paragraph members and four annotation members yield twelve pairs. -/
 theorem paragraphs_annotations_cartesian_count :

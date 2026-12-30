@@ -99,7 +99,7 @@ theorem single_input_core_match_effect
         , required.cardinality == Cardinality.unitary &&
             actual.cardinality == Cardinality.collection
         , if kind == ArtifactKind.constant then [actual.id] else [] ) := by
-  exact single_input_matching_effect
+  exact Tect.Properties.single_input_matching_effect
     program required actual pool.available kind candidate resolvedKind
 
 end Tect.Refinement

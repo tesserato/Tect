@@ -124,6 +124,7 @@ theorem single_input_matching_effect
         , required.cardinality == Cardinality.unitary &&
             actual.cardinality == Cardinality.collection
         , if kind == ArtifactKind.constant then [actual.id] else [] ) := by
+  simp only [List.not_mem_nil, List.contains_nil, Bool.not_false, Bool.and_true] at candidate
   simp [matchInputs, candidate, resolvedKind, consumeMatched]
 
 /-- Zero fuel preserves the analysis frontier exactly. -/

@@ -22,17 +22,17 @@ def consumeMatched (kind : ArtifactKind) (available : List Token)
 /-- Matching a constant never changes the available pool. -/
 theorem consumeMatched_constant (available : List Token) (actual : Token) :
     consumeMatched .constant available actual = available := by
-  simp [consumeMatched]
+  rfl
 
 /-- Matching a variable applies exactly one list erasure. -/
 theorem consumeMatched_variable (available : List Token) (actual : Token) :
     consumeMatched .variable available actual = available.erase actual := by
-  simp [consumeMatched]
+  rfl
 
 /-- Matching an error applies exactly one list erasure. -/
 theorem consumeMatched_error (available : List Token) (actual : Token) :
     consumeMatched .error available actual = available.erase actual := by
-  simp [consumeMatched]
+  rfl
 
 /--
 Match a function's inputs against the available abstract occurrence pool.
