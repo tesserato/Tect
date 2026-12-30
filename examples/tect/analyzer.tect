@@ -18,30 +18,24 @@ variable DepGraph
 # ------------------------------------------------------------
 
 # **Scan Imports**
-# Parses the file to find `import` statements.
+# Parses each file to find `import` statements and builds the dependency graph.
 Analyzer function ScanImports RawContent
-    > [Import]
+    > DepGraph, RawContent next DetectCycle
 
 # **Detect Cycle**
-# DFS traversal to find circular dependencies.
-Analyzer function DetectCycle DepGraph
-    > Diagnostic
+# DFS traversal to find circular dependencies; a cycle stops the analysis.
+Analyzer function DetectCycle DepGraph, RawContent
+    > RawContent next PassDefinitions
+    | Diagnostic
 
 # **Pass 1: Definitions**
 # Parses artifacts, groups, and function skeletons.
 Analyzer function PassDefinitions RawContent
-    > ProgramStructure
+    > RawContent, ProgramStructure next PassResolution
     | Diagnostic
 
 # **Pass 2: Resolution**
 # Links function contracts and branch continuations.
-Analyzer function PassResolution RawContent
-    > ProgramStructure
-    | Diagnostic
-
-# **Analyze Workspace**
-# The main coordinator function.
-# Consumes URI (from LSP) and State (from SourceManager).
-Analyzer function AnalyzeWorkspace URI, RawContent, SourceManagerState
+Analyzer function PassResolution RawContent, ProgramStructure
     > ProgramStructure next SimulateFlow
     | Diagnostic

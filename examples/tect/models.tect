@@ -13,13 +13,6 @@ constant FileId
 # *Rust Type: `Url`*
 constant URI
 
-# A module that a file imports.
-constant Import
-
-# **Span**
-# Byte-offset range in a source file.
-constant Span
-
 # **Raw Content**
 # String content of a file.
 variable RawContent
@@ -36,11 +29,3 @@ variable Graph
 # **Diagnostic**
 # Compiler errors or warnings (Syntax, Starvation, Cycles).
 error Diagnostic
-
-# **Token**
-# A specific instance of an artifact usage (Unitary/Collection).
-constant Token
-
-# **Function**
-# The definition of a contract.
-constant FunctionDefinition

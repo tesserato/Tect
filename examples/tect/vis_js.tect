@@ -12,10 +12,6 @@ group Presentation
 # JSON payload formatted for Vis.js Network.
 variable VisData
 
-# **HTML Output**
-# Standalone HTML string.
-constant HTMLOutput
-
 # ------------------------------------------------------------
 # Functions
 # ------------------------------------------------------------
@@ -24,8 +20,3 @@ constant HTMLOutput
 # Translates Logic Graph to Visual JSON.
 Presentation function ProduceVisData Graph
     > VisData next RenderGraph
-
-# **Generate HTML**
-# Embeds VisData into an HTML template.
-Presentation function GenerateHTML Graph
-    > HTMLOutput

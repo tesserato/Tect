@@ -8,24 +8,12 @@ import "./models.tect"
 
 group Engine
 
-# **Token Pool**
-# The collection of currently available architectural token occurrences.
-variable TokenPool
-
 # ------------------------------------------------------------
 # Functions
 # ------------------------------------------------------------
 
-# Match required input occurrences against the path's available pool.
-Engine function TryConsume [Token], TokenPool
-    > [Token]
-    | Diagnostic
-
-# Add one branch's outputs to the current token pool.
-Engine function ProduceTokens [Token], TokenPool
-    > TokenPool
-
 # Explore the architecture from the root main entry point.
+# Token matching and production are an internal loop, which Tect cannot express.
 Engine function SimulateFlow ProgramStructure
     > Graph next ProduceVisData
     | Diagnostic

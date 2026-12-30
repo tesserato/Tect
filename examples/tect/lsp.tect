@@ -27,9 +27,3 @@ LSP function HandleDidChange LSPEvent
 # Sends errors back to the editor.
 LSP function PublishDiagnostics [Diagnostic]
     > LSPResponse
-
-# **Get Visual Graph**
-# Custom Request handler for graph data.
-LSP function GetVisualGraph URI
-    > VisData
-    | Diagnostic

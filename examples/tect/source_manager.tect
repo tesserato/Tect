@@ -29,11 +29,6 @@ SourceManager function GetId URI, SourceManagerState
 
 # **Load File**
 # Reads from disk or updates from memory buffer.
-# *Update: Now passes `RawContent` through for the Analyzer.*
+# *Hands `RawContent` to the Analyzer.*
 SourceManager function LoadFile URI, FileId, RawContent, SourceManagerState
-    > URI, SourceManagerState, RawContent next AnalyzeWorkspace
-
-# **Get Content**
-# Retrieves string content from the cache.
-SourceManager function GetContent FileId, SourceManagerState
-    > RawContent, SourceManagerState
+    > RawContent next ScanImports
