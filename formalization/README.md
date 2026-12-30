@@ -38,6 +38,10 @@ compile was removed; it is in the git history before the commit that removed it.
   production, branching, and bounded execution.
 - `Tect/Refinement/RustEngine.lean`: normalized Rust token-pool view and the
   still-limited single-input matcher bridge.
+- `Tect/Semantics/ExpansionCount.lean`: `*` / `~` input expressions and the proof
+  that the number of combinations is the size polynomial.
+- `Tect/Properties/CostBound.lean`: the cost recursion and the proof that
+  it bounds every execution.
 - `Tect.lean`: public import entry point for the core formalization and both
   research tracks.
 

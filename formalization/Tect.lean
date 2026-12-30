@@ -1,7 +1,9 @@
 import Tect.Core.Types
 import Tect.Semantics.Expansion
+import Tect.Semantics.ExpansionCount
 import Tect.Semantics.Execution
 import Tect.Properties.Execution
+import Tect.Properties.CostBound
 import Tect.Refinement.RustEngine
 import TuringMachine.CounterMachine
 import TuringMachine.CounterMachineEncoding
