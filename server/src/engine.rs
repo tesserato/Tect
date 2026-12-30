@@ -1159,11 +1159,12 @@ impl Flow {
                 structure,
                 function.uid,
                 format!(
-                    "Implicit product: '{}' expands over {} collections that nothing combines, \
-                     so it is applied to every combination of their members.",
+                    "Implicit product: '{}' expands over {} collections that nothing combines; \
+                     say whether each member is used with every member of the others or \
+                     only with the member at its own position.",
                     function.name, expanding_items
                 ),
-                DiagnosticSeverity::WARNING,
+                DiagnosticSeverity::ERROR,
             )
             .with_code(DiagnosticCode::ImplicitProduct)
             .with_help(

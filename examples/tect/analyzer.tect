@@ -20,7 +20,7 @@ variable DepGraph
 # **Scan Imports**
 # Parses the file to find `import` statements.
 Analyzer function ScanImports RawContent
-    > [URI]
+    > [Import]
 
 # **Detect Cycle**
 # DFS traversal to find circular dependencies.

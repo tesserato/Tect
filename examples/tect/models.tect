@@ -13,6 +13,9 @@ constant FileId
 # *Rust Type: `Url`*
 constant URI
 
+# A module that a file imports.
+constant Import
+
 # **Span**
 # Byte-offset range in a source file.
 constant Span

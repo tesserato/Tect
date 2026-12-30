@@ -91,9 +91,9 @@ function Pair Paragraph ~ Annotation              # one-to-one
 function Join (Paragraph ~ Annotation) * Page, Config
 ```
 
-Several expanding inputs that nothing combines (`Paragraph, Annotation`) are
-read as a product and `tect check` warns (`implicit-product`), because reusing a
-member in several applications breaks the rule that a variable is consumed once.
+Several expanding inputs that nothing combines (`Paragraph, Annotation`) are an
+error (`implicit-product`): there is no default, so say `*` or `~`. Reusing a
+member in several applications would otherwise break the rule that a variable is consumed once.
 Mixing `*` and `~` at one level needs parentheses. The same rule makes two different
 functions taking the same variable from one output a `conflict` error: write
 the choice as alternative outputs (`>` and `|`) instead.
